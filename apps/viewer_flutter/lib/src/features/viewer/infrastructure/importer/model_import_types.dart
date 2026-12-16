@@ -269,6 +269,16 @@ String guessImageMime(String uri, [Uint8List? bytes]) {
         bytes[11] == 0x50) {
       return 'image/webp';
     }
+    if (bytes[0] == 0xAB &&
+        bytes[1] == 0x4B &&
+        bytes[2] == 0x54 &&
+        bytes[3] == 0x58 &&
+        bytes[4] == 0x20 &&
+        bytes[5] == 0x32 &&
+        bytes[6] == 0x30 &&
+        bytes[7] == 0xBB) {
+      return 'image/ktx2';
+    }
   }
   final lower = uri.toLowerCase();
   if (lower.startsWith('data:image/png') || lower.endsWith('.png')) {
@@ -276,6 +286,9 @@ String guessImageMime(String uri, [Uint8List? bytes]) {
   }
   if (lower.startsWith('data:image/webp') || lower.endsWith('.webp')) {
     return 'image/webp';
+  }
+  if (lower.startsWith('data:image/ktx2') || lower.endsWith('.ktx2')) {
+    return 'image/ktx2';
   }
   return 'image/jpeg';
 }

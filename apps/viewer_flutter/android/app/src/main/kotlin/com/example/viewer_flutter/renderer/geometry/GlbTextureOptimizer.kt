@@ -56,6 +56,7 @@ internal object GlbTextureOptimizer {
     var needsDownscale = false
     for (i in 0 until images.length()) {
       val img = images.optJSONObject(i) ?: continue
+      if (img.optString("mimeType").equals("image/ktx2", ignoreCase = true)) continue
       val bvIdx = img.optInt("bufferView", -1)
       if (bvIdx !in 0 until bufferViews.length()) continue
       val bv = bufferViews.getJSONObject(bvIdx)
@@ -116,38 +117,42 @@ internal object GlbTextureOptimizer {
           val rawBytes = ByteArray(bvLen)
           sourceData.position(bvOff)
           sourceData.get(rawBytes)
-          BitmapFactory.decodeByteArray(rawBytes, 0, rawBytes.size, boundsOpts)
-          val maxDim = max(boundsOpts.outWidth, boundsOpts.outHeight)
-          if (maxDim > 1536) {
-            var sample = 1
-            while ((maxDim / sample) > 1024) sample *= 2
-            val decOpts = BitmapFactory.Options().apply { inSampleSize = sample }
-            val decoded = BitmapFactory.decodeByteArray(rawBytes, 0, rawBytes.size, decOpts)
-            if (decoded != null) {
-              val curMax = max(decoded.width, decoded.height)
-              val scaled = if (curMax > 1024) {
-                val ratio = 1024f / curMax
-                Bitmap.createScaledBitmap(
-                  decoded,
-                  max(1, (decoded.width * ratio).roundToInt()),
-                  max(1, (decoded.height * ratio).roundToInt()),
-                  true,
-                ).also { if (it !== decoded) decoded.recycle() }
+          if (origMime.equals("image/ktx2", ignoreCase = true)) {
+            appendBin(rawBytes) to origMime
+          } else {
+            BitmapFactory.decodeByteArray(rawBytes, 0, rawBytes.size, boundsOpts)
+            val maxDim = max(boundsOpts.outWidth, boundsOpts.outHeight)
+            if (maxDim > 1536) {
+              var sample = 1
+              while ((maxDim / sample) > 1024) sample *= 2
+              val decOpts = BitmapFactory.Options().apply { inSampleSize = sample }
+              val decoded = BitmapFactory.decodeByteArray(rawBytes, 0, rawBytes.size, decOpts)
+              if (decoded != null) {
+                val curMax = max(decoded.width, decoded.height)
+                val scaled = if (curMax > 1024) {
+                  val ratio = 1024f / curMax
+                  Bitmap.createScaledBitmap(
+                    decoded,
+                    max(1, (decoded.width * ratio).roundToInt()),
+                    max(1, (decoded.height * ratio).roundToInt()),
+                    true,
+                  ).also { if (it !== decoded) decoded.recycle() }
+                } else {
+                  decoded
+                }
+                val keepLossless = scaled.hasAlpha() || imgName.contains("normal") ||
+                  imgName.contains("rough") || imgName.contains("metal") || imgName.contains("mask")
+                val encOut = ByteArrayOutputStream(256 * 1024)
+                val fmt = if (keepLossless) Bitmap.CompressFormat.PNG else Bitmap.CompressFormat.JPEG
+                scaled.compress(fmt, if (keepLossless) 100 else 92, encOut)
+                scaled.recycle()
+                appendBin(encOut.toByteArray()) to (if (keepLossless) "image/png" else "image/jpeg")
               } else {
-                decoded
+                appendBin(rawBytes) to origMime
               }
-              val keepLossless = scaled.hasAlpha() || imgName.contains("normal") ||
-                imgName.contains("rough") || imgName.contains("metal") || imgName.contains("mask")
-              val encOut = ByteArrayOutputStream(256 * 1024)
-              val fmt = if (keepLossless) Bitmap.CompressFormat.PNG else Bitmap.CompressFormat.JPEG
-              scaled.compress(fmt, if (keepLossless) 100 else 92, encOut)
-              scaled.recycle()
-              appendBin(encOut.toByteArray()) to (if (keepLossless) "image/png" else "image/jpeg")
             } else {
               appendBin(rawBytes) to origMime
             }
-          } else {
-            appendBin(rawBytes) to origMime
           }
         }
         img.put("bufferView", newBvIdx)

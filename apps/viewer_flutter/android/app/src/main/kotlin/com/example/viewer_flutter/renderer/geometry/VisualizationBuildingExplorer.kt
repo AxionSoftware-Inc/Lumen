@@ -69,8 +69,10 @@ internal class VisualizationBuildingExplorer(
     for (entity in asset.entities) {
       val name = asset.getName(entity).orEmpty()
       val lower = name.lowercase()
-      val isFloor = lower.startsWith("floor_") || lower.startsWith("level_") ||
-        lower.startsWith("qavat_") || lower.startsWith("etaj_")
+      val isFloor = (lower.startsWith("floor_") || lower.startsWith("level_") ||
+        lower.startsWith("qavat_") || lower.startsWith("etaj_") ||
+        lower.startsWith("level ") || lower.contains("ifcbuildingstorey")) &&
+        !lower.contains("lamp") && !lower.contains("tile") && !lower.contains("mat")
       if (!isFloor) continue
       val ri = rm.getInstance(entity)
       if (ri == 0) continue
@@ -126,6 +128,8 @@ internal class VisualizationBuildingExplorer(
   }
 
   fun floorForEntity(entity: Int): Int? = entityToFloorIndex[entity]
+
+  fun offsetForFloor(index: Int): Float = currentOffsets.getOrNull(index) ?: 0f
 
   fun setExplode(amount: Float) {
     targetExplode = amount.coerceIn(0f, 1f)

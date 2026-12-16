@@ -135,6 +135,25 @@ class GltfImporter {
         continue;
       }
       final tex = Map<String, dynamic>.from(item);
+      final ext = tex['extensions'] is Map
+          ? Map<String, dynamic>.from(tex['extensions'] as Map)
+          : null;
+      final basisu = ext?['KHR_texture_basisu'] is Map
+          ? Map<String, dynamic>.from(ext!['KHR_texture_basisu'] as Map)
+          : null;
+      if (basisu != null) {
+        final bSrc = (basisu['source'] as num?)?.toInt();
+        if (bSrc != null) {
+          final mapped = imageRemap[bSrc];
+          if (mapped == null) {
+            textureRemap[i] = null;
+            continue;
+          }
+          basisu['source'] = mapped;
+          ext!['KHR_texture_basisu'] = basisu;
+          tex['extensions'] = ext;
+        }
+      }
       final src = (tex['source'] as num?)?.toInt();
       if (src == null) {
         textureRemap[i] = keptTextures.length;

@@ -1,5 +1,6 @@
 package com.example.viewer_flutter.renderer.geometry
 
+import android.content.Context
 import android.content.SharedPreferences
 import android.graphics.Bitmap
 import android.util.Log
@@ -52,6 +53,10 @@ internal class TexturedGltfAsset private constructor(
   private val originalFingerprint: String?,
   private val openMaterialAsset: ((String) -> InputStream)?,
   private val floorAnchors: Map<String, FloatArray>,
+  private val appContext: Context?,
+  private val shellTexBindings: List<GlbCompressedTexturePipeline.BoundSlot>,
+  private val streamingChunks: List<InteriorStreamingController.FloorChunkMetadata>,
+  private val onStreamingChunkReady: (() -> Unit)?,
 ) {
   val roomReflectance = if (isExterior) null else RoomReflectance()
   val bounds get() = asset.boundingBox
@@ -82,6 +87,9 @@ internal class TexturedGltfAsset private constructor(
   fun isClaySurface(entity: Int, index: Int) = clayOverride.isClaySurface(entity, index)
   var buildingExplorer: VisualizationBuildingExplorer? = null
     private set
+  var streamingController: InteriorStreamingController? = null
+    private set
+  private var compressedTextures: List<Texture> = emptyList()
   private var disposed = false
 
   /** Advances uploads on the render thread; image decoding runs asynchronously. */
@@ -97,6 +105,15 @@ internal class TexturedGltfAsset private constructor(
         }.getOrNull()
       }
       materialsLayout = layout
+      if (appContext != null && shellTexBindings.isNotEmpty()) {
+        compressedTextures = GlbCompressedTexturePipeline.bindCompressedTextures(
+          context = appContext,
+          engine = engine,
+          asset = asset,
+          layout = layout,
+          bindings = shellTexBindings,
+        )
+      }
       asset.releaseSourceData()
       source = null
       val manager = engine.renderableManager
@@ -235,6 +252,17 @@ internal class TexturedGltfAsset private constructor(
         buildingExplorer = explorer
         Log.i("LumenSample", "Building explorer ready: ${explorer.floorCount} floors")
       }
+      if (appContext != null && streamingChunks.isNotEmpty()) {
+        streamingController = InteriorStreamingController(
+          context = appContext,
+          engine = engine,
+          scene = scene,
+          chunks = streamingChunks,
+          buildingBounds = asset.boundingBox,
+          onChunkReady = { onStreamingChunkReady?.invoke() },
+        )
+        Log.i("LumenSample", "Interior streaming ready: ${streamingChunks.size} on-demand floor chunks")
+      }
     }
   }
 
@@ -288,6 +316,10 @@ internal class TexturedGltfAsset private constructor(
     resources?.let { it.asyncCancelLoad(); it.destroy() }
     resources = null
     source = null
+    streamingController?.destroy()
+    streamingController = null
+    compressedTextures.forEach(engine::destroyTexture)
+    compressedTextures = emptyList()
     scene.removeEntities(asset.entities)
     assetLoader.destroyAsset(asset)
     clayOverride.destroy()
@@ -319,6 +351,10 @@ internal class TexturedGltfAsset private constructor(
       isExterior: Boolean = false,
       preOptimized: Boolean = false,
       precomputedFloorAnchors: Map<String, FloatArray> = emptyMap(),
+      context: Context? = null,
+      shellTexBindings: List<GlbCompressedTexturePipeline.BoundSlot> = emptyList(),
+      streamingChunks: List<InteriorStreamingController.FloorChunkMetadata> = emptyList(),
+      onStreamingChunkReady: (() -> Unit)? = null,
       openMaterialAsset: ((String) -> InputStream)? = null,
     ): TexturedGltfAsset {
       require(bytes.isDirect) { "GLB input must be a direct ByteBuffer" }
@@ -368,6 +404,7 @@ internal class TexturedGltfAsset private constructor(
         return TexturedGltfAsset(
           engine, scene, materials, loader, asset, resources, finalBytes,
           materialPreferences, modelKey, isExterior, origFingerprint, openMaterialAsset, floorAnchors,
+          context, shellTexBindings, streamingChunks, onStreamingChunkReady,
         )
       } catch (error: Throwable) {
         resources?.destroy()

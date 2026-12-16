@@ -107,6 +107,28 @@ internal object VisualizationFloorSlicer {
       return AccInfo(binStart + bv.optInt("byteOffset", 0) + acc.optInt("byteOffset", 0), stride, count, compType)
     }
 
+    // Quick O(primitives) triangle budget check to avoid JVM heap OOM on 300MB+ single-mesh exports.
+    var estimatedTris = 0L
+    for (inst in instances) {
+      val prims = meshes.optJSONObject(inst.meshIndex)?.optJSONArray("primitives") ?: continue
+      for (p in 0 until prims.length()) {
+        val prim = prims.optJSONObject(p) ?: continue
+        val idxAccIdx = prim.optInt("indices", -1)
+        if (idxAccIdx in 0 until accessors.length()) {
+          estimatedTris += accessors.optJSONObject(idxAccIdx)?.optInt("count", 0)?.div(3) ?: 0
+        } else {
+          val posIdx = prim.optJSONObject("attributes")?.optInt("POSITION", -1) ?: -1
+          if (posIdx in 0 until accessors.length()) {
+            estimatedTris += accessors.optJSONObject(posIdx)?.optInt("count", 0)?.div(3) ?: 0
+          }
+        }
+      }
+    }
+    if (estimatedTris > 2_000_000L) {
+      Log.i("LumenSample", "Smart floor slicer skipped for ultra-dense model ($estimatedTris tris)")
+      return source
+    }
+
     // Extract all triangles in world space grouped by material index, and find global Y bounds.
     data class TriData(
       val matIdx: Int,
@@ -302,6 +324,8 @@ internal object VisualizationFloorSlicer {
     val newMeshes = JSONArray()
     val newNodes = JSONArray()
     val newSceneNodes = JSONArray()
+    var totalRawVerts = 0L
+    var totalWeldedVerts = 0L
 
     for (f in 0 until floors) {
       val byMat = floorBuckets[f]
@@ -362,43 +386,106 @@ internal object VisualizationFloorSlicer {
 
       for ((matIdx, tris) in byMat) {
         if (tris.isEmpty()) continue
-        val vCount = tris.size * 3
-        val posBytes = ByteArray(vCount * 12)
-        val normBytes = ByteArray(vCount * 12)
-        val uvBytes = ByteArray(vCount * 8)
-        val use16 = vCount <= 65535
-        val idxBytes = ByteArray(vCount * (if (use16) 2 else 4))
+        val rawVCount = tris.size * 3
+        totalRawVerts += rawVCount
+
+        // Fast open-addressing vertex welding cuts duplicated sliced vertices by 3-5x.
+        var tableCap = 64
+        while (tableCap < rawVCount * 2) tableCap = tableCap shl 1
+        val mask = tableCap - 1
+        val buckets = IntArray(tableCap) { -1 }
+        val weldedVerts = FloatArray(rawVCount * 8)
+        val weldedIndices = IntArray(rawVCount)
+        var uniqueCount = 0
+        var minX = Float.POSITIVE_INFINITY; var minY = Float.POSITIVE_INFINITY; var minZ = Float.POSITIVE_INFINITY
+        var maxX = Float.NEGATIVE_INFINITY; var maxY = Float.NEGATIVE_INFINITY; var maxZ = Float.NEGATIVE_INFINITY
+
+        fun quantHash(x: Float, y: Float, z: Float, nx: Float, ny: Float, nz: Float, u: Float, v: Float): Int {
+          var h = (x * 10000f).toInt()
+          h = h * 31 + (y * 10000f).toInt()
+          h = h * 31 + (z * 10000f).toInt()
+          h = h * 31 + (nx * 500f).toInt()
+          h = h * 31 + (ny * 500f).toInt()
+          h = h * 31 + (nz * 500f).toInt()
+          h = h * 31 + (u * 10000f).toInt()
+          h = h * 31 + (v * 10000f).toInt()
+          return h xor (h ushr 16)
+        }
+
+        var idxOut = 0
+        for (tri in tris) {
+          for (k in 0..2) {
+            val o = k * 8
+            val x = tri[o]; val y = tri[o + 1]; val z = tri[o + 2]
+            val nx = tri[o + 3]; val ny = tri[o + 4]; val nz = tri[o + 5]
+            val u = tri[o + 6]; val v = tri[o + 7]
+            if (x < minX) minX = x; if (y < minY) minY = y; if (z < minZ) minZ = z
+            if (x > maxX) maxX = x; if (y > maxY) maxY = y; if (z > maxZ) maxZ = z
+
+            var slot = quantHash(x, y, z, nx, ny, nz, u, v) and mask
+            var found = -1
+            while (true) {
+              val candidate = buckets[slot]
+              if (candidate < 0) break
+              val co = candidate * 8
+              if (abs(weldedVerts[co] - x) < 1e-4f &&
+                abs(weldedVerts[co + 1] - y) < 1e-4f &&
+                abs(weldedVerts[co + 2] - z) < 1e-4f &&
+                abs(weldedVerts[co + 3] - nx) < 2e-3f &&
+                abs(weldedVerts[co + 4] - ny) < 2e-3f &&
+                abs(weldedVerts[co + 5] - nz) < 2e-3f &&
+                abs(weldedVerts[co + 6] - u) < 1e-4f &&
+                abs(weldedVerts[co + 7] - v) < 1e-4f
+              ) {
+                found = candidate
+                break
+              }
+              slot = (slot + 1) and mask
+            }
+            if (found >= 0) {
+              weldedIndices[idxOut++] = found
+            } else {
+              val id = uniqueCount++
+              val wo = id * 8
+              weldedVerts[wo] = x; weldedVerts[wo + 1] = y; weldedVerts[wo + 2] = z
+              weldedVerts[wo + 3] = nx; weldedVerts[wo + 4] = ny; weldedVerts[wo + 5] = nz
+              weldedVerts[wo + 6] = u; weldedVerts[wo + 7] = v
+              buckets[slot] = id
+              weldedIndices[idxOut++] = id
+            }
+          }
+        }
+        totalWeldedVerts += uniqueCount
+
+        val posBytes = ByteArray(uniqueCount * 12)
+        val normBytes = ByteArray(uniqueCount * 12)
+        val uvBytes = ByteArray(uniqueCount * 8)
+        val use16 = uniqueCount <= 65535
+        val idxBytes = ByteArray(idxOut * (if (use16) 2 else 4))
         val pBuf = ByteBuffer.wrap(posBytes).order(ByteOrder.LITTLE_ENDIAN)
         val nBuf = ByteBuffer.wrap(normBytes).order(ByteOrder.LITTLE_ENDIAN)
         val uBuf = ByteBuffer.wrap(uvBytes).order(ByteOrder.LITTLE_ENDIAN)
         val iBuf = ByteBuffer.wrap(idxBytes).order(ByteOrder.LITTLE_ENDIAN)
 
-        var minX = Float.POSITIVE_INFINITY; var minY = Float.POSITIVE_INFINITY; var minZ = Float.POSITIVE_INFINITY
-        var maxX = Float.NEGATIVE_INFINITY; var maxY = Float.NEGATIVE_INFINITY; var maxZ = Float.NEGATIVE_INFINITY
-        var vIdx = 0
-        for (tri in tris) {
-          for (k in 0..2) {
-            val o = k * 8
-            val x = tri[o]; val y = tri[o + 1]; val z = tri[o + 2]
-            pBuf.putFloat(x); pBuf.putFloat(y); pBuf.putFloat(z)
-            if (x < minX) minX = x; if (y < minY) minY = y; if (z < minZ) minZ = z
-            if (x > maxX) maxX = x; if (y > maxY) maxY = y; if (z > maxZ) maxZ = z
-            nBuf.putFloat(tri[o + 3]); nBuf.putFloat(tri[o + 4]); nBuf.putFloat(tri[o + 5])
-            uBuf.putFloat(tri[o + 6]); uBuf.putFloat(tri[o + 7])
-            if (use16) iBuf.putShort(vIdx.toShort()) else iBuf.putInt(vIdx)
-            vIdx++
-          }
+        for (vId in 0 until uniqueCount) {
+          val o = vId * 8
+          pBuf.putFloat(weldedVerts[o]); pBuf.putFloat(weldedVerts[o + 1]); pBuf.putFloat(weldedVerts[o + 2])
+          nBuf.putFloat(weldedVerts[o + 3]); nBuf.putFloat(weldedVerts[o + 4]); nBuf.putFloat(weldedVerts[o + 5])
+          uBuf.putFloat(weldedVerts[o + 6]); uBuf.putFloat(weldedVerts[o + 7])
+        }
+        for (i in 0 until idxOut) {
+          if (use16) iBuf.putShort(weldedIndices[i].toShort()) else iBuf.putInt(weldedIndices[i])
         }
 
         val posAcc = newAccessors.length()
-        newAccessors.put(JSONObject().put("bufferView", appendAlignedBin(posBytes, 34962)).put("componentType", 5126).put("count", vCount).put("type", "VEC3")
+        newAccessors.put(JSONObject().put("bufferView", appendAlignedBin(posBytes, 34962)).put("componentType", 5126).put("count", uniqueCount).put("type", "VEC3")
           .put("min", JSONArray().put(minX).put(minY).put(minZ)).put("max", JSONArray().put(maxX).put(maxY).put(maxZ)))
         val normAcc = newAccessors.length()
-        newAccessors.put(JSONObject().put("bufferView", appendAlignedBin(normBytes, 34962)).put("componentType", 5126).put("count", vCount).put("type", "VEC3"))
+        newAccessors.put(JSONObject().put("bufferView", appendAlignedBin(normBytes, 34962)).put("componentType", 5126).put("count", uniqueCount).put("type", "VEC3"))
         val uvAcc = newAccessors.length()
-        newAccessors.put(JSONObject().put("bufferView", appendAlignedBin(uvBytes, 34962)).put("componentType", 5126).put("count", vCount).put("type", "VEC2"))
+        newAccessors.put(JSONObject().put("bufferView", appendAlignedBin(uvBytes, 34962)).put("componentType", 5126).put("count", uniqueCount).put("type", "VEC2"))
         val idxAcc = newAccessors.length()
-        newAccessors.put(JSONObject().put("bufferView", appendAlignedBin(idxBytes, 34963)).put("componentType", if (use16) 5123 else 5125).put("count", vCount).put("type", "SCALAR"))
+        newAccessors.put(JSONObject().put("bufferView", appendAlignedBin(idxBytes, 34963)).put("componentType", if (use16) 5123 else 5125).put("count", idxOut).put("type", "SCALAR"))
 
         val primObj = JSONObject()
           .put("attributes", JSONObject().put("POSITION", posAcc).put("NORMAL", normAcc).put("TEXCOORD_0", uvAcc))
@@ -437,7 +524,7 @@ internal object VisualizationFloorSlicer {
     out.flip()
 
     val elapsedMs = (System.nanoTime() - startNs) / 1_000_000
-    Log.i("LumenSample", "Smart floor slicer: ${allTris.size} tris -> ${newNodes.length()} floors in ${elapsedMs}ms")
+    Log.i("LumenSample", "Smart floor slicer: ${allTris.size} tris ($totalRawVerts -> $totalWeldedVerts verts) -> ${newNodes.length()} floors in ${elapsedMs}ms")
     return out
   }
 

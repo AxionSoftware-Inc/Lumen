@@ -340,6 +340,10 @@ internal class VisualizationSampleView(
         isExterior = isExterior,
         preOptimized = opt.preOptimized,
         precomputedFloorAnchors = opt.floorAnchors,
+        context = context,
+        shellTexBindings = opt.shellTexBindings,
+        streamingChunks = opt.streamingChunks,
+        onStreamingChunkReady = { requestRender() },
       ) { path -> context.assets.open("flutter_assets/$path") }
 
       sample?.bounds?.let { rawBounds ->
@@ -663,6 +667,12 @@ internal class VisualizationSampleView(
     applyCamera()
     val lightingAnimating = lightingDirector.stepFrameAnimations(frameTimeNanos, asset, backgroundCity)
     val floorsAnimating = asset?.buildingExplorer?.update(frameTimeNanos) == true
+    val streamingBusy = asset?.streamingController?.update(
+      pose = cameraRig.currentPose(),
+      walkMode = cameraRig.walking != null,
+      selectedFloorIndex = asset.buildingExplorer?.selectedFloorIndex,
+      explodeAmount = asset.buildingExplorer?.currentExplode ?: 0f,
+    ) { floorIdx -> asset.buildingExplorer?.offsetForFloor(floorIdx) ?: 0f } == true
     if (floorsAnimating) waterReflection?.invalidate()
 
     asset?.waterPlane?.takeUnless { lightingDirector.lightingPreview }?.let { plane ->
@@ -692,7 +702,7 @@ internal class VisualizationSampleView(
         settleFrames--
         requestRender()
       }
-      if (lightingAnimating || floorsAnimating || cameraRig.isAnimating) {
+      if (lightingAnimating || floorsAnimating || streamingBusy || cameraRig.isAnimating) {
         requestRender()
       }
     } else {

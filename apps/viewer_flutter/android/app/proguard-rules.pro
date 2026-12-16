@@ -35,6 +35,10 @@
 -keep class com.example.viewer_flutter.NativeBimCacheBridge { *; }
 -keepnames class com.example.viewer_flutter.NativeBimCacheBridge
 
+# LumenTexCompressor JNI hardware ETC2 texture compressor.
+-keep class com.example.viewer_flutter.renderer.materials.LumenTexCompressor { *; }
+-keepnames class com.example.viewer_flutter.renderer.materials.LumenTexCompressor
+
 # Filament has native-backed entry points and reflective material/platform
 # bindings. Its AAR supplies additional rules; this narrow keep prevents R8
 # from stripping the public bridge classes used by the renderer.

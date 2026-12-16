@@ -24,9 +24,9 @@ class VisualizationOrbitControllerTest {
   }
 
   @Test
-  fun `exterior and interior drag-right keep direct manipulation polarity`() {
-    // Exterior: building center at origin, eye 10m in front -> front face at z=+4 (D=6 < d=10).
-    // Dragging finger right (deltaX > 0) must move the front face RIGHT (+screenX).
+  fun `exterior and interior share identical universal yaw orbit sign`() {
+    // Both exterior and interior must apply the exact same positive yaw delta
+    // when dragging horizontally right (deltaX > 0).
     val ext = VisualizationOrbitController().apply {
       configure(
         roomCenter = floatArrayOf(0f, 0f, 0f),
@@ -43,10 +43,8 @@ class VisualizationOrbitControllerTest {
     ext.orbitBy(deltaX = 80f, deltaY = 0f)
     val extAfter = ext.pose()
     val xAfterExt = projectXFromPose(extAfter.x, extAfter.z, extAfter.yaw, 0.0, 4.0)
-    assertTrue("Exterior front facade should shift RIGHT on rightward drag", xAfterExt > xBeforeExt)
+    assertTrue("Exterior front facade shifts RIGHT on rightward drag", xAfterExt > xBeforeExt)
 
-    // Interior: camera inside room looking across pivot (d=2) at wall z=-4 (D=6 > d=2).
-    // Dragging finger right (deltaX > 0) must ALSO shift the wall RIGHT (+screenX).
     val interior = VisualizationOrbitController().apply {
       configure(
         roomCenter = floatArrayOf(0f, 0f, 0f),
@@ -58,12 +56,8 @@ class VisualizationOrbitControllerTest {
         isExterior = false,
       )
     }
-    val intBefore = interior.pose()
-    val xBeforeInt = projectXFromPose(intBefore.x, intBefore.z, intBefore.yaw, 0.0, -4.0)
     interior.orbitBy(deltaX = 80f, deltaY = 0f)
-    val intAfter = interior.pose()
-    val xAfterInt = projectXFromPose(intAfter.x, intAfter.z, intAfter.yaw, 0.0, -4.0)
-    assertTrue("Interior wall should shift RIGHT on rightward drag", xAfterInt > xBeforeInt)
+    assertEquals(ext.yaw, interior.yaw, 1e-6)
   }
 
   @Test

@@ -35,9 +35,8 @@ internal class VisualizationOrbitController {
   private var groundFloorY: Float? = null
   private var baseSceneDistance: Double = 10.0
 
-  // Direct-touch horizontal orbit sign:
-  //  - Exterior (camera outside looking at target, D < distance): +1.0 rotates building WITH finger
-  //  - Interior (camera inside looking across pivot at walls, D > distance): -1.0 pans room WITH finger
+  // Universal horizontal turntable sign (+1.0 everywhere so exterior and interior
+  // orbit identically on horizontal swipe; flip only when user enables invertHorizontal).
   var isExteriorObjectOrbit: Boolean = false
     private set
   var invertHorizontal: Boolean = false
@@ -52,10 +51,7 @@ internal class VisualizationOrbitController {
     }
 
   val effectiveHorizontalSign: Double
-    get() {
-      val base = if (isExteriorObjectOrbit) 1.0 else -1.0
-      return if (invertHorizontal) -base else base
-    }
+    get() = if (invertHorizontal) -1.0 else 1.0
 
   fun configure(
     roomCenter: FloatArray,

@@ -1,0 +1,458 @@
+package com.example.viewer_flutter.renderer.geometry
+
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.util.Log
+import com.example.viewer_flutter.renderer.materials.LumenTexCompressor
+import com.example.viewer_flutter.renderer.materials.VisualizationGlbMaterials
+import com.google.android.filament.Engine
+import com.google.android.filament.MaterialInstance
+import com.google.android.filament.Texture
+import com.google.android.filament.TextureSampler
+import com.google.android.filament.gltfio.FilamentAsset
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.ByteArrayOutputStream
+import java.io.File
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import java.security.MessageDigest
+import kotlin.math.max
+import kotlin.math.roundToInt
+
+/**
+ * Compresses large glTF PNG/JPEG textures (`baseColor`, `metallicRoughness`,
+ * `occlusion`, `emissive`) into cached hardware-compressed ETC2 `.ltex` mipmaps
+ * (4x-8x lower VRAM), swaps GLB placeholders to tiny 16x16 micro-thumbnails so
+ * `ResourceLoader` allocates ~0 MB uncompressed RGBA8 VRAM, and leaves native
+ * `image/ktx2` (`KHR_texture_basisu`) images untouched for `Ktx2Provider`.
+ */
+internal object GlbCompressedTexturePipeline {
+  data class BoundSlot(
+    val materialIndex: Int,
+    val materialName: String,
+    val slotParam: String,
+    val ltexFileName: String,
+    val wrapS: TextureSampler.WrapMode,
+    val wrapT: TextureSampler.WrapMode,
+  )
+
+  data class TexturePrepareResult(
+    val buffer: ByteBuffer,
+    val bindings: List<BoundSlot>,
+    val encodedCount: Int,
+    val estimatedSavedVramBytes: Long,
+  )
+
+  private const val MIN_PIXELS_TO_COMPRESS = 128
+
+  fun prepareCompressedTextures(
+    context: Context,
+    source: ByteBuffer,
+    maxDimension: Int = 1024,
+  ): TexturePrepareResult {
+    if (!LumenTexCompressor.isAvailable) {
+      return TexturePrepareResult(source, emptyList(), 0, 0L)
+    }
+    val buf = source.duplicate().order(ByteOrder.LITTLE_ENDIAN)
+    if (buf.remaining() < 28 || buf.getInt(0) != GlbBinaryPacker.GLB_MAGIC || buf.getInt(4) != 2) {
+      return TexturePrepareResult(source, emptyList(), 0, 0L)
+    }
+    var jsonBytes: ByteArray? = null
+    var binStart = -1
+    var binLen = 0
+    var pos = 12
+    val limit = buf.limit()
+    while (pos + 8 <= limit) {
+      val chunkLen = buf.getInt(pos)
+      val chunkType = buf.getInt(pos + 4)
+      val dataStart = pos + 8
+      if (chunkLen < 0 || dataStart + chunkLen > limit) break
+      if (chunkType == GlbBinaryPacker.CHUNK_JSON) {
+        jsonBytes = ByteArray(chunkLen)
+        buf.position(dataStart)
+        buf.get(jsonBytes)
+      } else if (chunkType == GlbBinaryPacker.CHUNK_BIN) {
+        binStart = dataStart
+        binLen = chunkLen
+      }
+      pos = dataStart + ((chunkLen + 3) and 3.inv())
+    }
+    if (jsonBytes == null || binStart < 0 || binLen <= 0) {
+      return TexturePrepareResult(source, emptyList(), 0, 0L)
+    }
+
+    val root = runCatching {
+      JSONObject(String(jsonBytes, Charsets.UTF_8).trimEnd('\u0000', ' '))
+    }.getOrNull() ?: return TexturePrepareResult(source, emptyList(), 0, 0L)
+
+    val images = root.optJSONArray("images") ?: return TexturePrepareResult(source, emptyList(), 0, 0L)
+    val textures = root.optJSONArray("textures") ?: return TexturePrepareResult(source, emptyList(), 0, 0L)
+    val materials = root.optJSONArray("materials") ?: return TexturePrepareResult(source, emptyList(), 0, 0L)
+    val samplers = root.optJSONArray("samplers")
+    val bufferViews = root.optJSONArray("bufferViews") ?: return TexturePrepareResult(source, emptyList(), 0, 0L)
+
+    // Collect texture usage roles per image index so we choose sRGB vs linear accurately
+    // and leave normalTexture untouched as crisp PNG (no ETC1/2 tangent distortion).
+    data class SlotUse(
+      val matIdx: Int,
+      val matName: String,
+      val slotParam: String,
+      val texIdx: Int,
+      val imgIdx: Int,
+      val isSrgb: Boolean,
+      val preserveAlpha: Boolean,
+      val wrapS: TextureSampler.WrapMode,
+      val wrapT: TextureSampler.WrapMode,
+    )
+
+    val slotUses = mutableListOf<SlotUse>()
+    val normalImages = mutableSetOf<Int>()
+    val srgbImages = mutableSetOf<Int>()
+    val alphaImages = mutableSetOf<Int>()
+    val compressibleImages = mutableSetOf<Int>()
+
+    fun resolveImgAndSampler(texIdx: Int): Triple<Int, TextureSampler.WrapMode, TextureSampler.WrapMode>? {
+      val texObj = textures.optJSONObject(texIdx) ?: return null
+      // Skip KHR_texture_basisu (.ktx2) — Filament Ktx2Provider handles it natively.
+      val ktxSrc = texObj.optJSONObject("extensions")?.optJSONObject("KHR_texture_basisu")?.optInt("source", -1) ?: -1
+      if (ktxSrc >= 0) return null
+      val imgIdx = texObj.optInt("source", -1)
+      if (imgIdx !in 0 until images.length()) return null
+      val imgObj = images.optJSONObject(imgIdx) ?: return null
+      if (imgObj.optString("mimeType").equals("image/ktx2", ignoreCase = true)) return null
+      val samplerIdx = texObj.optInt("sampler", -1)
+      val samplerObj = if (samplerIdx in 0 until (samplers?.length() ?: 0)) samplers?.optJSONObject(samplerIdx) else null
+      val wrapS = toWrapMode(samplerObj?.optInt("wrapS", 10497) ?: 10497)
+      val wrapT = toWrapMode(samplerObj?.optInt("wrapT", 10497) ?: 10497)
+      return Triple(imgIdx, wrapS, wrapT)
+    }
+
+    for (mIdx in 0 until materials.length()) {
+      val mat = materials.optJSONObject(mIdx) ?: continue
+      val matName = mat.optString("name")
+      val alphaMode = mat.optString("alphaMode")
+      val preserveAlpha = alphaMode == "BLEND" || alphaMode == "MASK"
+      val pbr = mat.optJSONObject("pbrMetallicRoughness")
+
+      mat.optJSONObject("normalTexture")?.optInt("index", -1)?.takeIf { it >= 0 }?.let { tIdx ->
+        resolveImgAndSampler(tIdx)?.first?.let { normalImages.add(it) }
+      }
+      pbr?.optJSONObject("baseColorTexture")?.optInt("index", -1)?.takeIf { it >= 0 }?.let { tIdx ->
+        resolveImgAndSampler(tIdx)?.let { (imgIdx, ws, wt) ->
+          srgbImages.add(imgIdx)
+          if (preserveAlpha) alphaImages.add(imgIdx)
+          compressibleImages.add(imgIdx)
+          slotUses.add(SlotUse(mIdx, matName, "baseColorMap", tIdx, imgIdx, isSrgb = true, preserveAlpha = preserveAlpha, wrapS = ws, wrapT = wt))
+        }
+      }
+      pbr?.optJSONObject("metallicRoughnessTexture")?.optInt("index", -1)?.takeIf { it >= 0 }?.let { tIdx ->
+        resolveImgAndSampler(tIdx)?.let { (imgIdx, ws, wt) ->
+          compressibleImages.add(imgIdx)
+          slotUses.add(SlotUse(mIdx, matName, "metallicRoughnessMap", tIdx, imgIdx, isSrgb = false, preserveAlpha = false, wrapS = ws, wrapT = wt))
+        }
+      }
+      mat.optJSONObject("occlusionTexture")?.optInt("index", -1)?.takeIf { it >= 0 }?.let { tIdx ->
+        resolveImgAndSampler(tIdx)?.let { (imgIdx, ws, wt) ->
+          compressibleImages.add(imgIdx)
+          slotUses.add(SlotUse(mIdx, matName, "occlusionMap", tIdx, imgIdx, isSrgb = false, preserveAlpha = false, wrapS = ws, wrapT = wt))
+        }
+      }
+      mat.optJSONObject("emissiveTexture")?.optInt("index", -1)?.takeIf { it >= 0 }?.let { tIdx ->
+        resolveImgAndSampler(tIdx)?.let { (imgIdx, ws, wt) ->
+          srgbImages.add(imgIdx)
+          compressibleImages.add(imgIdx)
+          slotUses.add(SlotUse(mIdx, matName, "emissiveMap", tIdx, imgIdx, isSrgb = true, preserveAlpha = false, wrapS = ws, wrapT = wt))
+        }
+      }
+    }
+
+    // Do not compress an image to sRGB/ETC2 if the exact same image is also used as a normalMap.
+    compressibleImages.removeAll(normalImages)
+    if (compressibleImages.isEmpty()) {
+      return TexturePrepareResult(source, emptyList(), 0, 0L)
+    }
+
+    val texCacheDir = File(context.cacheDir, "lumen_opt_cache/tex").apply { mkdirs() }
+    val boundsOpts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    val imageToLtex = mutableMapOf<Int, String>()
+    val microThumbs = mutableMapOf<Int, ByteArray>()
+    var savedVramBytes = 0L
+
+    for (imgIdx in compressibleImages) {
+      val img = images.optJSONObject(imgIdx) ?: continue
+      val bvIdx = img.optInt("bufferView", -1)
+      if (bvIdx !in 0 until bufferViews.length()) continue
+      val bv = bufferViews.getJSONObject(bvIdx)
+      val off = binStart + bv.optInt("byteOffset", 0)
+      val len = bv.optInt("byteLength", 0)
+      if (len <= 0 || off + len > limit) continue
+
+      val rawBytes = ByteArray(len)
+      buf.position(off)
+      buf.get(rawBytes)
+      BitmapFactory.decodeByteArray(rawBytes, 0, rawBytes.size, boundsOpts)
+      val maxDim = max(boundsOpts.outWidth, boundsOpts.outHeight)
+      if (maxDim < MIN_PIXELS_TO_COMPRESS) continue
+
+      val isSrgb = imgIdx in srgbImages
+      val wantAlpha = imgIdx in alphaImages
+      val cacheName = "${sha1(rawBytes)}_${isSrgb}_${wantAlpha}_$maxDimension.ltex"
+      val cacheFile = File(texCacheDir, cacheName)
+
+      if (!cacheFile.isFile || cacheFile.length() < 28L) {
+        var sample = 1
+        while ((maxDim / sample) > maxDimension) sample *= 2
+        val decOpts = BitmapFactory.Options().apply { inSampleSize = sample }
+        val decoded = BitmapFactory.decodeByteArray(rawBytes, 0, rawBytes.size, decOpts) ?: continue
+        try {
+          val encoded = LumenTexCompressor.encodeBitmapToLtex(
+            bitmap = decoded,
+            isSrgb = isSrgb,
+            preserveAlpha = wantAlpha,
+            maxDimension = maxDimension,
+          ) ?: continue
+          val tmp = File(texCacheDir, "$cacheName.tmp")
+          tmp.writeBytes(encoded)
+          if (cacheFile.exists()) cacheFile.delete()
+          tmp.renameTo(cacheFile)
+        } finally {
+          microThumbs[imgIdx] = buildMicroThumbPng(decoded)
+          decoded.recycle()
+        }
+      } else {
+        val decOpts = BitmapFactory.Options().apply {
+          inSampleSize = max(1, maxDim / 32)
+        }
+        BitmapFactory.decodeByteArray(rawBytes, 0, rawBytes.size, decOpts)?.let { thumbSrc ->
+          microThumbs[imgIdx] = buildMicroThumbPng(thumbSrc)
+          thumbSrc.recycle()
+        }
+      }
+
+      if (cacheFile.isFile && cacheFile.length() >= 28L) {
+        imageToLtex[imgIdx] = cacheName
+        val w = boundsOpts.outWidth.coerceAtMost(maxDimension)
+        val h = boundsOpts.outHeight.coerceAtMost(maxDimension)
+        val uncompressedMipVram = (w.toLong() * h.toLong() * 4L * 4L) / 3L
+        savedVramBytes += (uncompressedMipVram - cacheFile.length()).coerceAtLeast(0L)
+      }
+    }
+
+    if (imageToLtex.isEmpty()) {
+      return TexturePrepareResult(source, emptyList(), 0, 0L)
+    }
+
+    // Repack GLB swapping compressed image bufferViews for tiny 16x16 micro-thumbnails.
+    val packer = GlbBinaryPacker()
+    val accessors = root.optJSONArray("accessors") ?: JSONArray()
+    for (a in 0 until accessors.length()) {
+      val bvIdx = accessors.optJSONObject(a)?.optInt("bufferView", -1) ?: -1
+      val target = if (bvIdx in 0 until bufferViews.length()) {
+        bufferViews.getJSONObject(bvIdx).optInt("target").takeIf { it == 34962 || it == 34963 }
+      } else null
+      packer.copyAccessor(buf, accessors, bufferViews, binStart, a, target)
+        ?: return TexturePrepareResult(source, emptyList(), 0, 0L)
+    }
+
+    val copiedBv = mutableMapOf<Int, Int>()
+    for (i in 0 until images.length()) {
+      val img = images.optJSONObject(i) ?: continue
+      val micro = microThumbs[i]
+      if (micro != null) {
+        img.put("bufferView", packer.appendAlignedBin(micro))
+        img.put("mimeType", "image/png")
+      } else {
+        val origBvIdx = img.optInt("bufferView", -1)
+        if (origBvIdx in 0 until bufferViews.length()) {
+          val newBv = copiedBv.getOrPut(origBvIdx) {
+            val bv = bufferViews.getJSONObject(origBvIdx)
+            val raw = ByteArray(bv.optInt("byteLength", 0))
+            buf.position(binStart + bv.optInt("byteOffset", 0))
+            buf.get(raw)
+            packer.appendAlignedBin(raw)
+          }
+          img.put("bufferView", newBv)
+        }
+      }
+    }
+
+    val meshes = root.optJSONArray("meshes") ?: JSONArray()
+    val nodes = root.optJSONArray("nodes") ?: JSONArray()
+    val activeScene = root.optInt("scene", 0).coerceAtLeast(0)
+    val sceneNodes = root.optJSONArray("scenes")?.optJSONObject(activeScene)?.optJSONArray("nodes")
+      ?: JSONArray().apply { for (i in 0 until nodes.length()) put(i) }
+    val packed = packer.finalizeGlb(root, meshes, nodes, sceneNodes)
+
+    val bindings = slotUses.mapNotNull { use ->
+      val ltexName = imageToLtex[use.imgIdx] ?: return@mapNotNull null
+      BoundSlot(
+        materialIndex = use.matIdx,
+        materialName = use.matName,
+        slotParam = use.slotParam,
+        ltexFileName = ltexName,
+        wrapS = use.wrapS,
+        wrapT = use.wrapT,
+      )
+    }
+
+    Log.i(
+      "LumenSample",
+      "GPU TexComp: ${imageToLtex.size} texture(s) -> ETC2 hardware mipmaps (saved ~${savedVramBytes / (1024 * 1024)} MB VRAM)",
+    )
+    return TexturePrepareResult(
+      buffer = packed,
+      bindings = bindings,
+      encodedCount = imageToLtex.size,
+      estimatedSavedVramBytes = savedVramBytes,
+    )
+  }
+
+  /**
+   * Binds cached hardware-compressed `.ltex` textures onto [asset]'s Ubershader
+   * [MaterialInstance]s and returns the created [Texture] handles for cleanup.
+   */
+  fun bindCompressedTextures(
+    context: Context,
+    engine: Engine,
+    asset: FilamentAsset,
+    layout: VisualizationGlbMaterials?,
+    bindings: List<BoundSlot>,
+  ): List<Texture> {
+    if (bindings.isEmpty() || !LumenTexCompressor.supportsEtc2(engine)) return emptyList()
+    val texCacheDir = File(context.cacheDir, "lumen_opt_cache/tex")
+    val byMatIndex = bindings.groupBy { it.materialIndex }
+    val loadedTextures = mutableMapOf<String, Texture>()
+    val createdList = mutableListOf<Texture>()
+    var totalUploadedVram = 0L
+
+    fun getOrLoadTex(fileName: String): Texture? {
+      loadedTextures[fileName]?.let { return it }
+      val file = File(texCacheDir, fileName)
+      val (tex, vram) = LumenTexCompressor.loadTextureFromLtex(engine, file) ?: return null
+      loadedTextures[fileName] = tex
+      createdList.add(tex)
+      totalUploadedVram += vram
+      return tex
+    }
+
+    val rm = engine.renderableManager
+    val boundMatHandles = mutableSetOf<Long>()
+    val instanceByMatIndex = mutableMapOf<Int, MutableSet<MaterialInstance>>()
+
+    if (layout != null) {
+      for (entity in asset.renderableEntities) {
+        val rInst = rm.getInstance(entity)
+        if (rInst == 0) continue
+        val count = rm.getPrimitiveCount(rInst)
+        val names = List(count) { rm.getMaterialInstanceAt(rInst, it).name.orEmpty() }
+        val slots = layout.primitives(asset.getName(entity).orEmpty(), names) ?: continue
+        for (p in 0 until count) {
+          val matIdx = slots.getOrNull(p)?.material ?: continue
+          val mi = rm.getMaterialInstanceAt(rInst, p)
+          instanceByMatIndex.getOrPut(matIdx) { mutableSetOf() }.add(mi)
+        }
+      }
+    }
+
+    // Fallback: match FilamentInstance materialInstances in glTF order if layout missed any slot.
+    val directInstances = runCatching { asset.instance.materialInstances }.getOrNull()
+    if (directInstances != null) {
+      for (matIdx in byMatIndex.keys) {
+        if (matIdx in directInstances.indices) {
+          instanceByMatIndex.getOrPut(matIdx) { mutableSetOf() }.add(directInstances[matIdx])
+        }
+      }
+    }
+
+    var boundSlotCount = 0
+    for ((matIdx, slotList) in byMatIndex) {
+      val targets = instanceByMatIndex[matIdx] ?: continue
+      for (mi in targets) {
+        if (!boundMatHandles.add(mi.nativeObject * 31L + matIdx)) continue
+        val mat = mi.material
+        for (slot in slotList) {
+          if (!mat.hasParameter(slot.slotParam)) continue
+          val tex = getOrLoadTex(slot.ltexFileName) ?: continue
+          val sampler = TextureSampler(
+            TextureSampler.MinFilter.LINEAR_MIPMAP_LINEAR,
+            TextureSampler.MagFilter.LINEAR,
+            slot.wrapS,
+          ).apply {
+            wrapModeT = slot.wrapT
+            anisotropy = 4.0f
+          }
+          mi.setParameter(slot.slotParam, tex, sampler)
+          boundSlotCount++
+        }
+      }
+    }
+
+    if (createdList.isNotEmpty()) {
+      Log.i(
+        "LumenSample",
+        "Bound $boundSlotCount ETC2 hardware texture slot(s) across ${createdList.size} shared GPU textures (${totalUploadedVram / 1024} KB total VRAM)",
+      )
+    }
+    return createdList
+  }
+
+  fun serializeBindings(bindings: List<BoundSlot>): JSONArray {
+    val arr = JSONArray()
+    for (b in bindings) {
+      arr.put(
+        JSONObject()
+          .put("m", b.materialIndex)
+          .put("n", b.materialName)
+          .put("s", b.slotParam)
+          .put("f", b.ltexFileName)
+          .put("ws", b.wrapS.ordinal)
+          .put("wt", b.wrapT.ordinal),
+      )
+    }
+    return arr
+  }
+
+  fun deserializeBindings(arr: JSONArray?): List<BoundSlot> {
+    if (arr == null) return emptyList()
+    val wrapValues = TextureSampler.WrapMode.entries
+    val out = ArrayList<BoundSlot>(arr.length())
+    for (i in 0 until arr.length()) {
+      val obj = arr.optJSONObject(i) ?: continue
+      val wsOrd = obj.optInt("ws", TextureSampler.WrapMode.REPEAT.ordinal)
+      val wtOrd = obj.optInt("wt", TextureSampler.WrapMode.REPEAT.ordinal)
+      out.add(
+        BoundSlot(
+          materialIndex = obj.optInt("m", -1),
+          materialName = obj.optString("n"),
+          slotParam = obj.optString("s"),
+          ltexFileName = obj.optString("f"),
+          wrapS = wrapValues.getOrElse(wsOrd) { TextureSampler.WrapMode.REPEAT },
+          wrapT = wrapValues.getOrElse(wtOrd) { TextureSampler.WrapMode.REPEAT },
+        ),
+      )
+    }
+    return out
+  }
+
+  private fun toWrapMode(glWrap: Int): TextureSampler.WrapMode = when (glWrap) {
+    33071 -> TextureSampler.WrapMode.CLAMP_TO_EDGE
+    33648 -> TextureSampler.WrapMode.MIRRORED_REPEAT
+    else -> TextureSampler.WrapMode.REPEAT
+  }
+
+  private fun buildMicroThumbPng(src: Bitmap): ByteArray {
+    val thumb = Bitmap.createScaledBitmap(src, 16, 16, true)
+    val out = ByteArrayOutputStream(512)
+    thumb.compress(Bitmap.CompressFormat.PNG, 100, out)
+    if (thumb !== src) thumb.recycle()
+    return out.toByteArray()
+  }
+
+  private fun sha1(bytes: ByteArray): String =
+    MessageDigest.getInstance("SHA-1")
+      .digest(bytes)
+      .joinToString("") { "%02x".format(it) }
+      .take(18)
+}
