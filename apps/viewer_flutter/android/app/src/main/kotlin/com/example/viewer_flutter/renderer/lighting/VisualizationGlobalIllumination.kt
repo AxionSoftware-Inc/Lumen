@@ -101,56 +101,78 @@ internal class VisualizationGlobalIllumination(
       aoType = View.AmbientOcclusionOptions.AmbientOcclusionType.GTAO
       this.radius = radius
       this.intensity = intensity
-      power = if (isExterior) 1.25f else 1.35f
-      bias = if (isExterior) 0.0005f else 0.0004f
+      power = if (isExterior) 1.25f else 1.28f
+      bias = if (isExterior) 0.0005f else 0.0003f
       resolution = 0.5f
-      quality = View.QualityLevel.MEDIUM
+      quality = View.QualityLevel.HIGH
       lowPassFilter = if (isExterior && motionTier) {
         View.QualityLevel.MEDIUM
-      } else if (isExterior) {
-        View.QualityLevel.HIGH
       } else {
-        View.QualityLevel.LOW
+        View.QualityLevel.HIGH
       }
-      upsampling = if (isExterior && !motionTier) View.QualityLevel.HIGH else View.QualityLevel.LOW
-      bilateralThreshold = if (isExterior) 0.06f else 0.05f
-      bentNormals = isExterior
-      gtaoSampleSliceCount = if (isExterior) 4 else 3
-      gtaoSampleStepsPerSlice = if (isExterior) 4 else 3
-      gtaoThicknessHeuristic = 0.004f
-      ssctEnabled = enabled && isExterior
+      upsampling = if (isExterior && motionTier) View.QualityLevel.LOW else View.QualityLevel.HIGH
+      bilateralThreshold = if (isExterior) 0.055f else 0.035f
+      bentNormals = true
+      gtaoSampleSliceCount = 4
+      gtaoSampleStepsPerSlice = 4
+      gtaoUseVisibilityBitmasks = true
+      gtaoConstThickness = if (isExterior) 0.50f else 0.28f
+      gtaoLinearThickness = false
+      gtaoThicknessHeuristic = if (isExterior) 0.004f else 0.008f
+      ssctEnabled = enabled
       ssctLightDirection = if (isExterior) {
         floatArrayOf(-sunDirection[0], -sunDirection[1], -sunDirection[2])
       } else {
         floatArrayOf(sunDirection[0], sunDirection[1].coerceAtMost(-0.38f), sunDirection[2])
       }
-      ssctLightConeRad = if (isExterior) 0.42f else 0.36f
-      ssctIntensity = if (isExterior) 0.65f else 0.88f
+      ssctLightConeRad = if (isExterior) 0.42f else 0.48f
+      ssctIntensity = if (isExterior) 0.65f else 0.48f
       ssctShadowDistance = if (isExterior) {
         (sceneDistance * 0.05).coerceIn(0.25, 4.0).toFloat()
       } else {
-        (sceneDistance * 0.16).coerceIn(0.45, 4.5).toFloat()
+        0.50f
       }
       ssctContactDistanceMax = if (isExterior) {
         (sceneDistance * 0.015).coerceIn(0.08, 1.5).toFloat()
       } else {
-        (sceneDistance * 0.05).coerceIn(0.18, 1.8).toFloat()
+        0.18f
       }
-      ssctSampleCount = if (isExterior || motionTier) 4 else 8
+      ssctDepthBias = 0.01f
+      ssctDepthSlopeBias = 0.01f
+      ssctSampleCount = if (isExterior || motionTier) 4 else 6
       ssctRayCount = 1
     }
   }
 
-  /** Configures distance-dependent contact-hardening DPCF shadows when settled, or fast PCF in motion. */
-  fun applySoftShadows(view: View, contactHardening: Boolean = true) {
-    if (contactHardening) {
-      view.setShadowType(View.ShadowType.DPCF)
-      view.softShadowOptions = View.SoftShadowOptions().apply {
-        penumbraScale = 1.25f
-        penumbraRatioScale = 2.2f
+  /**
+   * Configures hardware-filtered VSM soft shadows for interiors (zero stochastic
+   * stipple noise on stationary frames) and DPCF contact-hardening for exteriors.
+   */
+  fun applySoftShadows(
+    view: View,
+    contactHardening: Boolean = true,
+    isExterior: Boolean = true,
+  ) {
+    if (!contactHardening) {
+      view.setShadowType(View.ShadowType.PCF)
+      return
+    }
+    if (!isExterior) {
+      view.setShadowType(View.ShadowType.VSM)
+      view.vsmShadowOptions = View.VsmShadowOptions().apply {
+        anisotropy = 4
+        mipmapping = true
+        msaaSamples = 4
+        highPrecision = true
+        minVarianceScale = 0.5f
+        lightBleedReduction = 0.42f
       }
     } else {
-      view.setShadowType(View.ShadowType.PCF)
+      view.setShadowType(View.ShadowType.DPCF)
+      view.softShadowOptions = View.SoftShadowOptions().apply {
+        penumbraScale = 0.85f
+        penumbraRatioScale = 1.6f
+      }
     }
   }
 

@@ -38,6 +38,7 @@ internal class InteriorLightRig(
     floorY: Float,
     ceilingYBound: Float,
     windowAngle: Double,
+    portals: List<InteriorWindowPortalDetector.WindowPortal> = emptyList(),
   ) {
     // Use the actual structural floor-to-ceiling height so spotlights sit cleanly
     // near the ceiling (not at furniture/eye height) and inverse-square lux scales properly.
@@ -46,13 +47,13 @@ internal class InteriorLightRig(
     val d2 = refDist * refDist
     refD2 = d2
     val maxHoriz = max(half[0], half[2]).coerceAtLeast(1.0f)
-    val minHoriz = kotlin.math.min(half[0], half[2]).coerceAtLeast(0.6f)
     // Keep spotlights cleanly below ceiling soffits, AC ducts, and hanging lamp canopies (~2.8-3.05m).
     val ceilingY = floorY + kotlin.math.min(roomHeight * 0.66f, 3.05f)
     val windowLightY = floorY + kotlin.math.min(roomHeight * 0.62f, 2.85f)
 
-    val winDirX = cos(windowAngle).toFloat()
-    val winDirZ = sin(windowAngle).toFloat()
+    val primaryPortal = portals.firstOrNull()
+    val winDirX = if (primaryPortal != null) -primaryPortal.inwardNormal[0] else cos(windowAngle).toFloat()
+    val winDirZ = if (primaryPortal != null) -primaryPortal.inwardNormal[2] else sin(windowAngle).toFloat()
     windowDirX = winDirX
     windowDirZ = winDirZ
     val sideX = -winDirZ
@@ -62,32 +63,47 @@ internal class InteriorLightRig(
       mapSize = 1024
       shadowCascades = 1
       stable = false
-      shadowNearHint = (minHoriz * 0.10f).coerceIn(0.12f, 0.45f)
-      shadowFarHint = max(maxHoriz, roomHeight) * 5.5f
-      normalBias = 0.95f
-      constantBias = 0.0007f
-      shadowBulbRadius = 0.16f
-      screenSpaceContactShadows = false
+      shadowNearHint = 0.22f
+      shadowFarHint = max(maxHoriz, roomHeight) * 4.0f
+      normalBias = 0.22f
+      constantBias = 0.00018f
+      shadowBulbRadius = 0.42f
+      screenSpaceContactShadows = true
+      stepCount = 8
+      maxShadowDistance = 0.16f
+      elvsm = true
+      blurWidth = 9.0f
     }
     val winAim = normalize3(
-      -winDirX * 0.80f - sideX * 0.16f,
-      -0.58f,
-      -winDirZ * 0.80f - sideZ * 0.16f,
+      -winDirX * 0.82f - sideX * 0.14f,
+      -0.56f,
+      -winDirZ * 0.82f - sideZ * 0.14f,
     )
     primaryShadowDir = winAim
+    val spotX = if (primaryPortal != null) {
+      primaryPortal.center[0] + primaryPortal.inwardNormal[0] * 0.38f
+    } else {
+      center[0] + winDirX * half[0] * 0.78f + sideX * half[0] * 0.10f
+    }
+    val spotY = if (primaryPortal != null) {
+      kotlin.math.min(primaryPortal.center[1] + primaryPortal.height * 0.14f, windowLightY)
+    } else {
+      windowLightY
+    }
+    val spotZ = if (primaryPortal != null) {
+      primaryPortal.center[2] + primaryPortal.inwardNormal[2] * 0.38f
+    } else {
+      center[2] + winDirZ * half[2] * 0.78f + sideZ * half[2] * 0.10f
+    }
     val spotEntity = EntityManager.get().create()
     LightManager.Builder(LightManager.Type.FOCUSED_SPOT)
       .color(0.95f, 0.97f, 1.0f)
-      .intensity(245000f * d2)
-      .position(
-        center[0] + winDirX * half[0] * 0.78f + sideX * half[0] * 0.10f,
-        windowLightY,
-        center[2] + winDirZ * half[2] * 0.78f + sideZ * half[2] * 0.10f,
-      )
+      .intensity(225000f * d2)
+      .position(spotX, spotY, spotZ)
       .direction(winAim[0], winAim[1], winAim[2])
-      .spotLightCone(0.78f, 1.32f)
+      .spotLightCone(0.86f, 1.42f)
       .falloff(maxHoriz * 7.5f)
-      .castShadows(false)
+      .castShadows(true)
       .shadowOptions(windowShadow)
       .build(engine, spotEntity)
     scene.addEntity(spotEntity)
@@ -103,7 +119,7 @@ internal class InteriorLightRig(
     val keyEntity = EntityManager.get().create()
     LightManager.Builder(LightManager.Type.FOCUSED_SPOT)
       .color(1.0f, 0.95f, 0.88f)
-      .intensity(18000f * d2)
+      .intensity(10000f * d2)
       .position(
         center[0] + (winDirX * 0.34f + sideX * 0.22f) * half[0],
         ceilingY,
@@ -122,7 +138,7 @@ internal class InteriorLightRig(
     val ceilingFill = EntityManager.get().create()
     LightManager.Builder(LightManager.Type.POINT)
       .color(0.95f, 0.96f, 1.0f)
-      .intensity(3400f * d2)
+      .intensity(1600f * d2)
       .position(
         center[0] - winDirX * half[0] * 0.32f,
         ceilingY,
@@ -186,15 +202,15 @@ internal class InteriorLightRig(
 
     when (preset) {
       "golden" -> {
-        setWindow(1.0f, 0.76f, 0.46f, 140000f * d2 * skyGain, winAim)
+        setWindow(1.0f, 0.76f, 0.46f, 175000f * d2 * skyGain, winAim)
         if (keyInst != 0) {
           lm.setDirection(keyInst, keyAim[0], keyAim[1], keyAim[2])
           lm.setColor(keyInst, 1.0f, 0.82f, 0.56f)
-          lm.setIntensity(keyInst, 15000f * d2 * skyGain)
+          lm.setIntensity(keyInst, 9000f * d2 * skyGain)
         }
         if (ceilInst != 0) {
           lm.setColor(ceilInst, lampR, lampG, lampB)
-          lm.setIntensity(ceilInst, 2400f * d2 * clampedScale)
+          lm.setIntensity(ceilInst, 1700f * d2 * clampedScale)
         }
       }
       "evening" -> {
@@ -202,11 +218,11 @@ internal class InteriorLightRig(
         if (keyInst != 0) {
           lm.setDirection(keyInst, keyAim[0], keyAim[1], keyAim[2])
           lm.setColor(keyInst, lampR, lampG, lampB)
-          lm.setIntensity(keyInst, 270000f * d2 * clampedScale)
+          lm.setIntensity(keyInst, 260000f * d2 * clampedScale)
         }
         if (ceilInst != 0) {
           lm.setColor(ceilInst, lampR, lampG, lampB)
-          lm.setIntensity(ceilInst, 3400f * d2 * clampedScale)
+          lm.setIntensity(ceilInst, 3200f * d2 * clampedScale)
         }
       }
       "night" -> {
@@ -214,35 +230,35 @@ internal class InteriorLightRig(
         if (keyInst != 0) {
           lm.setDirection(keyInst, keyAim[0], keyAim[1], keyAim[2])
           lm.setColor(keyInst, lampR, lampG, lampB)
-          lm.setIntensity(keyInst, 290000f * d2 * clampedScale)
+          lm.setIntensity(keyInst, 280000f * d2 * clampedScale)
         }
         if (ceilInst != 0) {
           lm.setColor(ceilInst, lampR, lampG, lampB)
-          lm.setIntensity(ceilInst, 3800f * d2 * clampedScale)
+          lm.setIntensity(ceilInst, 3500f * d2 * clampedScale)
         }
       }
       "studio" -> {
-        setWindow(0.96f, 0.98f, 1.0f, 220000f * d2, winAim)
+        setWindow(0.96f, 0.98f, 1.0f, 235000f * d2, winAim)
         if (keyInst != 0) {
           lm.setDirection(keyInst, keyAim[0], keyAim[1], keyAim[2])
           lm.setColor(keyInst, 0.99f, 0.98f, 0.96f)
-          lm.setIntensity(keyInst, 52000f * d2)
+          lm.setIntensity(keyInst, 28000f * d2)
         }
         if (ceilInst != 0) {
           lm.setColor(ceilInst, 0.98f, 0.97f, 0.95f)
-          lm.setIntensity(ceilInst, 2600f * d2 * clampedScale)
+          lm.setIntensity(ceilInst, 1900f * d2 * clampedScale)
         }
       }
       else -> {
-        setWindow(0.94f, 0.97f, 1.0f, 175000f * d2 * skyGain, winAim)
+        setWindow(0.94f, 0.97f, 1.0f, 225000f * d2 * skyGain, winAim)
         if (keyInst != 0) {
           lm.setDirection(keyInst, keyAim[0], keyAim[1], keyAim[2])
           lm.setColor(keyInst, 1.0f, 0.96f, 0.89f)
-          lm.setIntensity(keyInst, 18000f * d2 * skyGain)
+          lm.setIntensity(keyInst, 10000f * d2 * skyGain)
         }
         if (ceilInst != 0) {
           lm.setColor(ceilInst, lampR, lampG, lampB)
-          lm.setIntensity(ceilInst, 2200f * d2 * clampedScale)
+          lm.setIntensity(ceilInst, 1600f * d2 * clampedScale)
         }
       }
     }

@@ -50,10 +50,10 @@ internal class ClayMaterialOverride(
             """
             void material(inout MaterialInputs material) {
                 prepareMaterial(material);
-                material.baseColor = float4(0.76, 0.76, 0.75, 1.0);
-                material.roughness = 0.88;
+                material.baseColor = float4(0.64, 0.635, 0.625, 1.0);
+                material.roughness = 0.86;
                 material.metallic = 0.0;
-                material.reflectance = 0.32;
+                material.reflectance = 0.28;
             }
             """.trimIndent(),
           )
@@ -105,10 +105,10 @@ internal class ClayMaterialOverride(
             val matKey = mat.nativeObject
             val inst = perMaterialClay.getOrPut(matKey) {
               mat.createInstance().apply {
-                setParameter("baseColorFactor", 0.76f, 0.76f, 0.75f, 1.0f)
+                setParameter("baseColorFactor", 0.64f, 0.635f, 0.625f, 1.0f)
                 if (mat.hasParameter("baseColorIndex")) setParameter("baseColorIndex", -1)
                 if (mat.hasParameter("metallicFactor")) setParameter("metallicFactor", 0.0f)
-                if (mat.hasParameter("roughnessFactor")) setParameter("roughnessFactor", 0.88f)
+                if (mat.hasParameter("roughnessFactor")) setParameter("roughnessFactor", 0.86f)
                 if (mat.hasParameter("metallicRoughnessIndex")) setParameter("metallicRoughnessIndex", -1)
                 if (mat.hasParameter("normalIndex")) setParameter("normalIndex", -1)
                 if (mat.hasParameter("aoIndex")) setParameter("aoIndex", -1)
@@ -118,7 +118,7 @@ internal class ClayMaterialOverride(
                 if (mat.hasParameter("clearcoatFactor")) setParameter("clearcoatFactor", 0f)
                 if (mat.hasParameter("clearCoatFactor")) setParameter("clearCoatFactor", 0f)
                 if (mat.hasParameter("sheenColorFactor")) setParameter("sheenColorFactor", 0f, 0f, 0f)
-                if (mat.hasParameter("reflectance")) setParameter("reflectance", 0.32f)
+                if (mat.hasParameter("reflectance")) setParameter("reflectance", 0.28f)
               }.also(createdClayInstances::add)
             }
             savedClayMaterials[entity to pIndex] = cur

@@ -70,7 +70,7 @@ internal class SceneLightingDirector(
   fun initializeView() {
     postProcessing.installInitial(isExterior)
     updateBloom()
-    globalIllumination.applySoftShadows(view, contactHardening = false)
+    globalIllumination.applySoftShadows(view, contactHardening = true, isExterior = isExterior)
     globalIllumination.applyGtao(
       view = view,
       enabled = true,
@@ -123,13 +123,13 @@ internal class SceneLightingDirector(
   }
 
   fun configureAoForBounds(half: FloatArray) {
-    // Strong contact AO proportional to room/model height so objects feel grounded on the floor.
+    // Tight, sculpted contact AO proportional to room/model height so furniture bases anchor crisply.
     aoRadius = if (isExterior) {
       (half[1] * 0.085f).coerceIn(0.18f, 2.5f)
     } else {
-      (half[1] * 0.19f).coerceIn(0.20f, 0.48f)
+      (half[1] * 0.13f).coerceIn(0.15f, 0.32f)
     }
-    aoIntensity = if (isExterior) 1.65f else 1.56f
+    aoIntensity = if (isExterior) 1.45f else 1.15f
     globalIllumination.applyGtao(
       view = view,
       enabled = true,
@@ -158,7 +158,7 @@ internal class SceneLightingDirector(
       altitude = 38.0,
       preset = "day",
     )
-    interiorLightRig.install(center, half, interiorFloorY, interiorCeilingY, windowAngle)
+    interiorLightRig.install(center, half, interiorFloorY, interiorCeilingY, windowAngle, portals)
     bounceRig.install(
       center = center,
       half = half,

@@ -22,8 +22,8 @@ internal class SunLightController(
     private set
 
   fun install(baseSceneDistance: Double) {
-    val resolution = if (isExterior) 2048 else 1024
-    val cascades = if (isExterior) 3 else 1
+    val resolution = 2048
+    val cascades = if (isExterior) 3 else 2
     val shadowOptions = LightManager.ShadowOptions().apply {
       mapSize = resolution
       shadowCascades = cascades
@@ -31,17 +31,20 @@ internal class SunLightController(
       shadowFar = if (isExterior) {
         (baseSceneDistance * 2.2).coerceIn(45.0, 5000.0).toFloat()
       } else {
-        (baseSceneDistance * 5.0).coerceIn(14.0, 45.0).toFloat()
+        (baseSceneDistance * 2.4).coerceIn(10.0, 24.0).toFloat()
       }
-      cascadeSplitPositions = if (isExterior) floatArrayOf(0.28f, 0.62f) else floatArrayOf(0.5f)
-      normalBias = if (isExterior) 0.90f else 0.8f
-      constantBias = if (isExterior) 0.0008f else 0.0006f
-      shadowBulbRadius = if (isExterior) 0.03f else 0.026f
-      // Disable LiSPSM perspective warping & SSCS raymarching so directional shadow edges stay rock-steady while orbiting.
+      cascadeSplitPositions = if (isExterior) floatArrayOf(0.28f, 0.62f) else floatArrayOf(0.32f)
+      normalBias = if (isExterior) 0.55f else 0.24f
+      constantBias = if (isExterior) 0.00045f else 0.00022f
+      shadowBulbRadius = if (isExterior) 0.038f else 0.065f
+      // Keep LiSPSM disabled so shadow edges stay rock-steady during orbit; enable tight
+      // screen-space contact shadows and ELVSM on interiors for dot-free Gaussian penumbras.
       lispsm = false
-      screenSpaceContactShadows = false
-      elvsm = false
-      blurWidth = 1.6f
+      screenSpaceContactShadows = !isExterior
+      stepCount = 10
+      maxShadowDistance = 0.16f
+      elvsm = !isExterior
+      blurWidth = if (isExterior) 1.6f else 4.2f
     }
     direction = floatArrayOf(-0.42f, -0.78f, -0.46f)
     LightManager.Builder(LightManager.Type.SUN)
