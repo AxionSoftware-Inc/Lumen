@@ -73,8 +73,25 @@ class _LumenStartScreenState extends State<LumenStartScreen> {
                   SliverToBoxAdapter(child: _hero(palette, compact)),
                   SliverToBoxAdapter(child: _listHeader(palette)),
                   if (widget.loading || widget.busy)
-                    const SliverToBoxAdapter(
-                        child: LinearProgressIndicator(minHeight: 2)),
+                    SliverToBoxAdapter(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          const LinearProgressIndicator(minHeight: 2),
+                          if (widget.busy)
+                            Padding(
+                              padding: const EdgeInsets.only(top: 6),
+                              child: Text(
+                                'Model konvertatsiya qilinmoqda…',
+                                style: TextStyle(
+                                  color: palette.muted,
+                                  fontSize: 12,
+                                ),
+                              ),
+                            ),
+                        ],
+                      ),
+                    ),
                   if (entries.isEmpty && !widget.loading)
                     SliverToBoxAdapter(
                       child: Padding(
@@ -145,7 +162,8 @@ class _LumenStartScreenState extends State<LumenStartScreen> {
                 fontSize: compact ? 32 : 43,
               )),
           const SizedBox(height: 8),
-          Text('Yangi sahna yarating yoki GLB modelini oching.',
+          Text(
+              'Yangi sahna yarating yoki 3D modelni oching (GLB, glTF, OBJ, FBX, STL, PLY, DAE, IFC, DXF, ZIP).',
               style: TextStyle(
                   color: palette.heroMuted, fontSize: 14, height: 1.5)),
           SizedBox(height: compact ? 17 : 25),

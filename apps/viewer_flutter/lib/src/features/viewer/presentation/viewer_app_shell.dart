@@ -1,13 +1,14 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:flutter/material.dart';
-import 'package:file_selector/file_selector.dart';
 import 'package:flutter/services.dart';
 
 import '../../../app/settings/app_settings_model.dart';
 import '../../../app/settings/app_settings_presentation.dart';
 import '../../../app/settings/app_settings_store.dart';
 import '../../../core/presentation/design_system/lumen_brand.dart';
+import '../infrastructure/importer/platform_file_picker.dart';
 import '../infrastructure/lumen_model_importer.dart';
 import '../infrastructure/lumen_project_store.dart';
 import 'lumen_start_screen.dart';
@@ -933,7 +934,9 @@ class _VisualizationSamplePageState extends State<_VisualizationSamplePage> {
       subtitle: project.isEmpty
           ? 'Bo‘sh sahna'
           : template == null
-              ? 'Import qilingan GLB'
+              ? (project.sourceFormat != null
+                  ? 'Import qilingan ${project.sourceFormat}'
+                  : 'Import qilingan 3D model')
               : 'Namuna asosidagi loyiha',
       category: project.isExterior ? 'Eksteryer' : 'Interyer',
       sizeLabel: size,
@@ -1040,37 +1043,36 @@ class _VisualizationSamplePageState extends State<_VisualizationSamplePage> {
   }
 
   Future<void> _pickModel({LumenProject? into}) => _saveAndOpen(() async {
-        final selected = await openFile(acceptedTypeGroups: const [
-          XTypeGroup(
-            label: '3D Modellar (GLB, glTF, OBJ, STL, PLY, ZIP)',
-            extensions: LumenModelImporter.supportedExtensions,
-            mimeTypes: [
-              'model/gltf-binary',
-              'model/gltf+json',
-              'model/obj',
-              'model/stl',
-              'application/zip',
-              'application/octet-stream',
-            ],
-          ),
-        ]);
-        if (selected == null) return null;
-        if (into != null) return _projectStore.addModel(into, selected);
-        final name = LumenModelImporter.stripExtension(selected.name);
-        final lower = name.toLowerCase();
-        final exterior = ![
-          'interior', 'interyer', 'apartment', 'bedroom', 'room', 'xona',
-          'oshxona', 'mehmonxona', 'zal', 'office', 'ofis', 'kitchen',
-          'living', 'lobby', 'salon', 'hall', 'showroom', 'studio', 'kabinet',
-          'cafe', 'kafe', 'shop', 'store', 'boutique', 'reception', 'corridor',
-        ].any(lower.contains);
-        return _projectStore.create(
-          name: name.isEmpty
-              ? 'Import qilingan loyiha'
-            : String.fromCharCodes(name.runes.take(64)),
-          isExterior: exterior,
-          model: selected,
-        );
+        final selection = await PlatformFilePicker.pickModelFiles();
+        if (selection == null) return null;
+        try {
+          final selected = selection.primary;
+          if (into != null) {
+            return await _projectStore.addModel(
+              into,
+              selected,
+              companionFiles: selection.companions,
+            );
+          }
+          final name = LumenModelImporter.stripExtension(selected.name);
+          final lower = name.toLowerCase();
+          final exterior = ![
+            'interior', 'interyer', 'apartment', 'bedroom', 'room', 'xona',
+            'oshxona', 'mehmonxona', 'zal', 'office', 'ofis', 'kitchen',
+            'living', 'lobby', 'salon', 'hall', 'showroom', 'studio', 'kabinet',
+            'cafe', 'kafe', 'shop', 'store', 'boutique', 'reception', 'corridor',
+          ].any(lower.contains);
+          return await _projectStore.create(
+            name: name.isEmpty
+                ? 'Import qilingan loyiha'
+                : String.fromCharCodes(name.runes.take(64)),
+            isExterior: exterior,
+            model: selected,
+            companionFiles: selection.companions,
+          );
+        } finally {
+          await PlatformFilePicker.cleanupStaging(selection.stagingDir);
+        }
       });
 
   Future<void> _saveAndOpen(Future<LumenProject?> Function() action) async {
@@ -1086,8 +1088,15 @@ class _VisualizationSamplePageState extends State<_VisualizationSamplePage> {
       _openProject(_savedItem(project));
     } on FormatException catch (error) {
       _showToast(error.message);
-    } catch (_) {
-      _showToast('Loyihani saqlab bo‘lmadi.');
+    } on PlatformException catch (error, stackTrace) {
+      debugPrint('Lumen import platform error: $error\n$stackTrace');
+      _showToast(error.message ?? 'Fayl tanlashda xatolik yuz berdi.');
+    } on FileSystemException catch (error, stackTrace) {
+      debugPrint('Lumen import IO error: $error\n$stackTrace');
+      _showToast('Faylni o‘qib yoki saqlab bo‘lmadi.');
+    } catch (error, stackTrace) {
+      debugPrint('Lumen import failed: $error\n$stackTrace');
+      _showToast('Modelni import qilib bo‘lmadi.');
     } finally {
       if (mounted) setState(() => _projectBusy = false);
     }
@@ -1114,14 +1123,14 @@ class _VisualizationSamplePageState extends State<_VisualizationSamplePage> {
                     style: LumenBrand.display.copyWith(fontSize: 35)),
                 const SizedBox(height: 8),
                 const Text(
-                    'Vizualizatsiyani boshlash uchun GLB modelini qo‘shing.',
+                    'Vizualizatsiyani boshlash uchun 3D modelni qo‘shing (GLB, glTF, OBJ, FBX, STL, PLY, DAE, IFC, DXF, ZIP).',
                     textAlign: TextAlign.center),
                 const SizedBox(height: 20),
                 FilledButton(
                   onPressed: _projectBusy
                       ? null
                       : () => unawaited(_pickModel(into: project)),
-                  child: const Text('GLB modelini qo‘shish'),
+                  child: const Text('3D model qo‘shish'),
                 ),
                 if (_projectBusy)
                   const Padding(

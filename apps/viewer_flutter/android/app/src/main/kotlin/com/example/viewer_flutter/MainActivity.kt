@@ -12,6 +12,7 @@ import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.plugin.common.MethodChannel
 import io.flutter.plugin.platform.PlatformViewRegistry
+import com.example.viewer_flutter.importer.NativeFileImportPicker
 import com.example.viewer_flutter.renderer.viewport.VisualizationSampleFactory
 
 class MainActivity : FlutterActivity() {
@@ -26,6 +27,7 @@ class MainActivity : FlutterActivity() {
   }
 
   private var pendingExport: PendingExport? = null
+  private var fileImportPicker: NativeFileImportPicker? = null
 
   override fun onCreate(savedInstanceState: Bundle?) {
     // Strictly lock orientation to landscape (horizontal) mode across all Android tablets and versions
@@ -173,6 +175,18 @@ class MainActivity : FlutterActivity() {
           else -> result.notImplemented()
         }
       }
+    val picker = fileImportPicker ?: NativeFileImportPicker(this).also { fileImportPicker = it }
+    MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "lumen/file_import")
+      .setMethodCallHandler { call, result ->
+        when (call.method) {
+          "pickModelFiles" -> picker.pickModelFiles(result)
+          "clearStagingDir" -> {
+            picker.clearStagingDir(call.argument<String>("path"))
+            result.success(null)
+          }
+          else -> result.notImplemented()
+        }
+      }
   }
 
   private fun beginTextFileExport(arguments: Any?, result: MethodChannel.Result) {
@@ -232,6 +246,9 @@ class MainActivity : FlutterActivity() {
   }
 
   override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+    if (fileImportPicker?.handleActivityResult(requestCode, resultCode, data) == true) {
+      return
+    }
     if (requestCode == FILE_EXPORT_REQUEST_CODE) {
       val pending = pendingExport
       pendingExport = null
@@ -258,5 +275,11 @@ class MainActivity : FlutterActivity() {
       }
     }
     super.onActivityResult(requestCode, resultCode, data)
+  }
+
+  override fun onDestroy() {
+    fileImportPicker?.dispose()
+    fileImportPicker = null
+    super.onDestroy()
   }
 }

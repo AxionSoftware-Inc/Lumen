@@ -6,6 +6,7 @@ import 'package:file_selector/file_selector.dart';
 
 import '../../../core/infrastructure/io/atomic_file_writer.dart';
 import '../../../core/infrastructure/storage/app_project_storage.dart';
+import 'importer/model_import_types.dart';
 import 'lumen_model_importer.dart';
 
 class LumenProject {
@@ -16,6 +17,7 @@ class LumenProject {
     this.templateId,
     this.modelPath,
     this.sizeBytes = 0,
+    this.sourceFormat,
   });
 
   final String id;
@@ -24,6 +26,7 @@ class LumenProject {
   final String? templateId;
   final String? modelPath;
   final int sizeBytes;
+  final String? sourceFormat;
 
   bool get isEmpty => templateId == null && modelPath == null;
 }
@@ -66,6 +69,7 @@ class LumenProjectStore {
     required bool isExterior,
     String? templateId,
     XFile? model,
+    List<XFile> companionFiles = const <XFile>[],
   }) async {
     final title = name.trim();
     if (title.isEmpty || title.runes.length > 64) {
@@ -74,9 +78,17 @@ class LumenProjectStore {
     }
     final directory = await (await _directory()).createTemp('project-');
     try {
-      final filename =
-          model == null ? null : await _copyModel(directory, model);
-      await _write(directory, title, isExterior, templateId, filename);
+      final copied = model == null
+          ? null
+          : await _copyModel(directory, model, companionFiles);
+      await _write(
+        directory,
+        title,
+        isExterior,
+        templateId,
+        copied?.$1,
+        sourceFormat: copied?.$2,
+      );
       return await _read(directory);
     } catch (_) {
       await directory.delete(recursive: true);
@@ -84,7 +96,11 @@ class LumenProjectStore {
     }
   }
 
-  Future<LumenProject> addModel(LumenProject project, XFile model) async {
+  Future<LumenProject> addModel(
+    LumenProject project,
+    XFile model, {
+    List<XFile> companionFiles = const <XFile>[],
+  }) async {
     if (!project.isEmpty ||
         !RegExp(r'^project-[A-Za-z0-9_-]+$').hasMatch(project.id)) {
       throw const FormatException('Bu loyihada sahna mavjud.');
@@ -94,9 +110,17 @@ class LumenProjectStore {
     if (!latest.isEmpty) {
       throw const FormatException('Bu loyihada sahna mavjud.');
     }
-    final filename = await _copyModel(directory, model);
+    final (filename, sourceFormat) =
+        await _copyModel(directory, model, companionFiles);
     try {
-      await _write(directory, latest.name, latest.isExterior, null, filename);
+      await _write(
+        directory,
+        latest.name,
+        latest.isExterior,
+        null,
+        filename,
+        sourceFormat: sourceFormat,
+      );
     } catch (_) {
       await File(_join(directory.path, filename)).delete();
       rethrow;
@@ -104,27 +128,42 @@ class LumenProjectStore {
     return _read(directory);
   }
 
-  Future<String> _copyModel(Directory directory, XFile source) async {
-    final name = source.name.split(RegExp(r'[/\\]')).last;
-    if (!LumenModelImporter.isSupportedFilename(name)) {
+  Future<(String, String)> _copyModel(
+    Directory directory,
+    XFile source,
+    List<XFile> explicitCompanions,
+  ) async {
+    final rawName = source.name.split(RegExp(r'[/\\]')).last.trim();
+    final headerSnippet = await _readHeaderSnippet(source);
+    final format = LumenModelImporter.detectFormat(
+      filename: rawName,
+      headerBytes: headerSnippet,
+    );
+    if (format == null) {
       throw const FormatException(
-        'Qo‘llab-quvvatlanadigan 3D modelni tanlang: GLB, glTF, OBJ, STL, PLY yoki ZIP.',
+        'Qo‘llab-quvvatlanadigan 3D modelni tanlang: GLB, glTF, OBJ, FBX, STL, PLY, DAE, IFC, DXF yoki ZIP.',
       );
     }
-    final isNativeGlb = name.toLowerCase().endsWith('.glb');
-    final baseName = LumenModelImporter.stripExtension(name)
+
+    final stripped = LumenModelImporter.stripExtension(rawName)
         .replaceAll(RegExp(r'[^a-zA-Z0-9_.-]'), '_');
-    final filename = '${baseName.isEmpty ? 'model' : baseName}.glb';
+    final safeBase = stripped.isEmpty ? 'model' : stripped;
+    final filename = '$safeBase.glb';
+    final effectiveFilename = LumenModelImporter.isSupportedFilename(rawName)
+        ? rawName
+        : '$safeBase.${format.extension}';
+
     final target = File(_join(directory.path, filename));
     final staged = File(_join(directory.path, 'model.part'));
     try {
-      if (isNativeGlb) {
+      if (format == ModelImportFormat.glb) {
         final output = staged.openWrite();
         try {
           await output.addStream(source.openRead());
         } finally {
           await output.close();
         }
+        int? trimLength;
         final input = await staged.open();
         try {
           final header = await input.read(20);
@@ -132,25 +171,41 @@ class LumenProjectStore {
             throw const FormatException('GLB fayli to‘liq emas.');
           }
           final data = ByteData.sublistView(header);
-          final length = await input.length();
+          final fileLength = await input.length();
+          final declaredLength = data.getUint32(8, Endian.little);
           final jsonLength = data.getUint32(12, Endian.little);
+          final trailing = fileLength - declaredLength;
           if (data.getUint32(0, Endian.little) != 0x46546c67 ||
               data.getUint32(4, Endian.little) != 2 ||
-              data.getUint32(8, Endian.little) != length ||
+              declaredLength < 20 ||
+              declaredLength > fileLength ||
+              trailing > 4 ||
               data.getUint32(16, Endian.little) != 0x4e4f534a ||
               jsonLength == 0 ||
               jsonLength % 4 != 0 ||
-              jsonLength > length - 20) {
+              jsonLength > declaredLength - 20) {
             throw const FormatException('GLB fayli yaroqsiz yoki to‘liq emas.');
           }
+          if (trailing > 0) trimLength = declaredLength;
         } finally {
           await input.close();
         }
+        if (trimLength != null) {
+          final raf = await staged.open(mode: FileMode.append);
+          try {
+            await raf.truncate(trimLength);
+          } finally {
+            await raf.close();
+          }
+        }
       } else {
         final rawBytes = await source.readAsBytes();
-        final companions = await _loadCompanionFiles(source.path);
-        final glbBytes = LumenModelImporter.convertToGlb(
-          filename: name,
+        final companions = await _loadCompanionFiles(
+          source.path,
+          explicitCompanions,
+        );
+        final glbBytes = await LumenModelImporter.convertToGlbAsync(
+          filename: effectiveFilename,
           bytes: rawBytes,
           companionFiles: companions,
         );
@@ -158,44 +213,81 @@ class LumenProjectStore {
         await staged.writeAsBytes(glbBytes, flush: true);
       }
       await staged.rename(target.path);
-      return filename;
+      return (filename, format.label);
     } finally {
       if (await staged.exists()) await staged.delete();
     }
   }
 
-  Future<Map<String, Uint8List>> _loadCompanionFiles(String path) async {
-    if (path.isEmpty) return const <String, Uint8List>{};
-    final result = <String, Uint8List>{};
+  Future<Uint8List> _readHeaderSnippet(XFile source) async {
     try {
-      final parent = File(path).parent;
-      if (!await parent.exists()) return result;
-      await for (final entity in parent.list(followLinks: false)) {
-        if (entity is! File) continue;
-        final lower = entity.path.toLowerCase();
-        if (lower.endsWith('.bin') ||
-            lower.endsWith('.mtl') ||
-            lower.endsWith('.png') ||
-            lower.endsWith('.jpg') ||
-            lower.endsWith('.jpeg') ||
-            lower.endsWith('.webp')) {
-          final len = await entity.length();
-          if (len > 0 && len <= 64 * 1024 * 1024) {
-            final bytes = await entity.readAsBytes();
-            final base = entity.path.split(RegExp(r'[/\\]')).last;
-            result[base] = bytes;
-            result[base.toLowerCase()] = bytes;
+      final builder = BytesBuilder(copy: false);
+      await for (final chunk in source.openRead(0, 8192)) {
+        builder.add(chunk);
+        if (builder.length >= 8192) break;
+      }
+      return builder.toBytes();
+    } catch (_) {
+      return Uint8List(0);
+    }
+  }
+
+  Future<Map<String, Uint8List>> _loadCompanionFiles(
+    String path,
+    List<XFile> explicitCompanions,
+  ) async {
+    final result = <String, Uint8List>{};
+    if (path.isNotEmpty) {
+      try {
+        final parent = File(path).parent;
+        if (await parent.exists()) {
+          await for (final entity in parent.list(followLinks: false)) {
+            if (entity is! File) continue;
+            final lower = entity.path.toLowerCase();
+            if (lower.endsWith('.bin') ||
+                lower.endsWith('.mtl') ||
+                lower.endsWith('.png') ||
+                lower.endsWith('.jpg') ||
+                lower.endsWith('.jpeg') ||
+                lower.endsWith('.webp')) {
+              final len = await entity.length();
+              if (len > 0 && len <= 64 * 1024 * 1024) {
+                final bytes = await entity.readAsBytes();
+                final base = entity.path.split(RegExp(r'[/\\]')).last;
+                result[base] = bytes;
+                result[base.toLowerCase()] = bytes;
+              }
+            }
           }
         }
+      } catch (_) {
+        // Android content:// URIs or restricted folders may not expose siblings.
       }
-    } catch (_) {
-      // Android content:// URIs may not expose sibling files; ZIP bundles handle those.
+    }
+
+    for (final companion in explicitCompanions) {
+      try {
+        final bytes = await companion.readAsBytes();
+        if (bytes.isEmpty || bytes.length > 64 * 1024 * 1024) continue;
+        final base = companion.name.split(RegExp(r'[/\\]')).last;
+        if (base.isEmpty) continue;
+        result[base] = bytes;
+        result[base.toLowerCase()] = bytes;
+      } catch (_) {
+        // Ignore unreadable explicit companion.
+      }
     }
     return result;
   }
 
-  Future<void> _write(Directory directory, String name, bool exterior,
-          String? template, String? model) =>
+  Future<void> _write(
+    Directory directory,
+    String name,
+    bool exterior,
+    String? template,
+    String? model, {
+    String? sourceFormat,
+  }) =>
       atomicWriteString(
           File(_join(directory.path, 'project.json')),
           jsonEncode({
@@ -203,6 +295,7 @@ class LumenProjectStore {
             'exterior': exterior,
             'template': template,
             'model': model,
+            if (sourceFormat != null) 'sourceFormat': sourceFormat,
           }));
 
   Future<LumenProject> _read(Directory directory) async {
@@ -226,6 +319,9 @@ class LumenProjectStore {
           data['template'] is String ? data['template'] as String : null,
       modelPath: file?.path,
       sizeBytes: file == null ? 0 : await file.length(),
+      sourceFormat: data['sourceFormat'] is String
+          ? data['sourceFormat'] as String
+          : null,
     );
   }
 
