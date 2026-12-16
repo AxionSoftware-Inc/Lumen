@@ -6,6 +6,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.io.ByteArrayOutputStream
 import java.nio.ByteBuffer
+import java.nio.ByteOrder
 import java.util.Locale
 import kotlin.math.max
 import kotlin.math.roundToInt
@@ -16,6 +17,82 @@ import kotlin.math.roundToInt
  * normal, roughness, metallic, and mask maps lossless.
  */
 internal object GlbTextureOptimizer {
+  /**
+   * Checks a standalone GLB [source] buffer and downscales any embedded textures
+   * wider/taller than 1536px to <= 1024px. Returns [source] untouched in <5ms
+   * when all textures are already mobile-sized.
+   */
+  fun optimizeStandaloneGlb(source: ByteBuffer): ByteBuffer {
+    val buf = source.duplicate().order(ByteOrder.LITTLE_ENDIAN)
+    if (buf.remaining() < 28) return source
+    if (buf.getInt(0) != GlbBinaryPacker.GLB_MAGIC || buf.getInt(4) != 2) return source
+    var jsonBytes: ByteArray? = null
+    var binStart = -1
+    var binLength = 0
+    var pos = 12
+    val limit = buf.limit()
+    while (pos + 8 <= limit) {
+      val chunkLen = buf.getInt(pos)
+      val chunkType = buf.getInt(pos + 4)
+      val dataStart = pos + 8
+      if (chunkLen < 0 || dataStart + chunkLen > limit) break
+      if (chunkType == GlbBinaryPacker.CHUNK_JSON) {
+        jsonBytes = ByteArray(chunkLen)
+        buf.position(dataStart)
+        buf.get(jsonBytes)
+      } else if (chunkType == GlbBinaryPacker.CHUNK_BIN) {
+        binStart = dataStart
+        binLength = chunkLen
+      }
+      pos = dataStart + ((chunkLen + 3) and 3.inv())
+    }
+    if (jsonBytes == null || binStart < 0 || binLength <= 0) return source
+    val root = runCatching {
+      JSONObject(String(jsonBytes, Charsets.UTF_8).trimEnd('\u0000', ' '))
+    }.getOrNull() ?: return source
+    val images = root.optJSONArray("images") ?: return source
+    val bufferViews = root.optJSONArray("bufferViews") ?: return source
+    val boundsOpts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    var needsDownscale = false
+    for (i in 0 until images.length()) {
+      val img = images.optJSONObject(i) ?: continue
+      val bvIdx = img.optInt("bufferView", -1)
+      if (bvIdx !in 0 until bufferViews.length()) continue
+      val bv = bufferViews.getJSONObject(bvIdx)
+      val bvOff = binStart + bv.optInt("byteOffset", 0)
+      val bvLen = bv.optInt("byteLength", 0)
+      if (bvLen <= 0 || bvOff + bvLen > limit) continue
+      val raw = ByteArray(bvLen)
+      buf.position(bvOff)
+      buf.get(raw)
+      BitmapFactory.decodeByteArray(raw, 0, raw.size, boundsOpts)
+      if (max(boundsOpts.outWidth, boundsOpts.outHeight) > 1536) {
+        needsDownscale = true
+        break
+      }
+    }
+    if (!needsDownscale) return source
+
+    val packer = GlbBinaryPacker()
+    val accessors = root.optJSONArray("accessors") ?: JSONArray()
+    for (a in 0 until accessors.length()) {
+      val bvIdx = accessors.optJSONObject(a)?.optInt("bufferView", -1) ?: -1
+      val target = if (bvIdx in 0 until bufferViews.length()) {
+        bufferViews.getJSONObject(bvIdx).optInt("target").takeIf { it == 34962 || it == 34963 }
+      } else {
+        null
+      }
+      packer.copyAccessor(buf, accessors, bufferViews, binStart, a, target) ?: return source
+    }
+    copyAndDownscaleImages(root, buf, bufferViews, binStart) { bytes -> packer.appendAlignedBin(bytes) }
+    val meshes = root.optJSONArray("meshes") ?: JSONArray()
+    val nodes = root.optJSONArray("nodes") ?: JSONArray()
+    val activeScene = root.optInt("scene", 0).coerceAtLeast(0)
+    val sceneNodes = root.optJSONArray("scenes")?.optJSONObject(activeScene)?.optJSONArray("nodes")
+      ?: JSONArray().apply { for (i in 0 until nodes.length()) put(i) }
+    return packer.finalizeGlb(root, meshes, nodes, sceneNodes)
+  }
+
   fun copyAndDownscaleImages(
     root: JSONObject,
     sourceData: ByteBuffer,

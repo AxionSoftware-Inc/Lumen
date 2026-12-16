@@ -70,6 +70,7 @@ final class ViewerAppSettings {
     this.orbitMode = 'turntable',
     this.cameraFov = 45.0,
     this.invertZoom = false,
+    this.invertHorizontalOrbit = false,
     this.orbitSensitivity = 1.0,
     this.showViewCube = true,
     this.default3DProjection = 'perspective',
@@ -145,6 +146,7 @@ final class ViewerAppSettings {
         orbitMode = 'turntable',
         cameraFov = 45.0,
         invertZoom = false,
+        invertHorizontalOrbit = false,
         orbitSensitivity = 1.0,
         showViewCube = true,
         default3DProjection = 'perspective',
@@ -226,6 +228,7 @@ final class ViewerAppSettings {
   final String orbitMode;
   final double cameraFov;
   final bool invertZoom;
+  final bool invertHorizontalOrbit;
   final double orbitSensitivity;
   final bool showViewCube;
   final String default3DProjection;
@@ -304,6 +307,7 @@ final class ViewerAppSettings {
     String? orbitMode,
     double? cameraFov,
     bool? invertZoom,
+    bool? invertHorizontalOrbit,
     double? orbitSensitivity,
     bool? showViewCube,
     String? default3DProjection,
@@ -375,6 +379,8 @@ final class ViewerAppSettings {
       orbitMode: orbitMode ?? this.orbitMode,
       cameraFov: cameraFov ?? this.cameraFov,
       invertZoom: invertZoom ?? this.invertZoom,
+      invertHorizontalOrbit:
+          invertHorizontalOrbit ?? this.invertHorizontalOrbit,
       orbitSensitivity: orbitSensitivity ?? this.orbitSensitivity,
       showViewCube: showViewCube ?? this.showViewCube,
       default3DProjection: default3DProjection ?? this.default3DProjection,
@@ -449,6 +455,7 @@ final class ViewerAppSettings {
         'orbitMode': orbitMode,
         'cameraFov': cameraFov,
         'invertZoom': invertZoom,
+        'invertHorizontalOrbit': invertHorizontalOrbit,
         'orbitSensitivity': orbitSensitivity,
         'showViewCube': showViewCube,
         'default3DProjection': default3DProjection,
@@ -538,6 +545,7 @@ final class ViewerAppSettings {
       orbitMode: json['orbitMode']?.toString() ?? 'turntable',
       cameraFov: (json['cameraFov'] as num?)?.toDouble() ?? 45.0,
       invertZoom: json['invertZoom'] == true,
+      invertHorizontalOrbit: json['invertHorizontalOrbit'] == true,
       orbitSensitivity:
           (json['orbitSensitivity'] as num?)?.toDouble() ?? 1.0,
       showViewCube: json['showViewCube'] != false,

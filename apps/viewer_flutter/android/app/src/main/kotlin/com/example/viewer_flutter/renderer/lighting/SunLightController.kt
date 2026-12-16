@@ -31,18 +31,18 @@ internal class SunLightController(
       shadowFar = if (isExterior) {
         (baseSceneDistance * 2.2).coerceIn(45.0, 5000.0).toFloat()
       } else {
-        (baseSceneDistance * 2.0).coerceIn(8.0, 16.0).toFloat()
+        (baseSceneDistance * 3.5).coerceIn(18.0, 28.0).toFloat()
       }
       cascadeSplitPositions = if (isExterior) floatArrayOf(0.28f, 0.62f) else floatArrayOf(0.5f)
-      normalBias = if (isExterior) 0.55f else 0.24f
-      constantBias = if (isExterior) 0.00045f else 0.00022f
+      normalBias = if (isExterior) (0.55 + baseSceneDistance * 0.0025).coerceIn(0.55, 1.35).toFloat() else 0.24f
+      constantBias = if (isExterior) (baseSceneDistance * 0.000014).coerceIn(0.00045, 0.0032).toFloat() else 0.00022f
       shadowBulbRadius = if (isExterior) 0.038f else 0.065f
       // Keep LiSPSM disabled so shadow edges stay rock-steady during orbit; half-res SSCT
       // handles tight contact grounding while FP16 VSM delivers dot-free Gaussian penumbras.
       lispsm = false
       screenSpaceContactShadows = false
       elvsm = false
-      blurWidth = if (isExterior) 1.6f else 3.0f
+      blurWidth = if (isExterior) 1.5f else 3.2f
     }
     direction = floatArrayOf(-0.42f, -0.78f, -0.46f)
     LightManager.Builder(LightManager.Type.SUN)

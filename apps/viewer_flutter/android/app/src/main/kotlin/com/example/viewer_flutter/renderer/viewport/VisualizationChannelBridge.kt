@@ -134,6 +134,17 @@ internal class VisualizationChannelBridge(
           host.touchController.resetPointers()
           result.success(null)
         }
+        "setOrbitPreferences" -> {
+          val args = call.arguments as? Map<*, *>
+          host.cameraRig.updateOrbitPreferences(
+            orbitMode = args?.get("orbitMode") as? String,
+            sensitivity = (args?.get("orbitSensitivity") as? Number)?.toDouble(),
+            invertZoom = args?.get("invertZoom") as? Boolean,
+            invertHorizontal = args?.get("invertHorizontalOrbit") as? Boolean,
+            fov = (args?.get("cameraFov") as? Number)?.toDouble(),
+          )
+          result.success(null)
+        }
         "setClayRender" -> {
           val clayEnabled = call.arguments == true
           host.lightingDirector.setClayMode(clayEnabled)

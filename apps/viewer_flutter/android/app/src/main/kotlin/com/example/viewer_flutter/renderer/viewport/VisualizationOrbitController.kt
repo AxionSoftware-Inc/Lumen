@@ -35,6 +35,28 @@ internal class VisualizationOrbitController {
   private var groundFloorY: Float? = null
   private var baseSceneDistance: Double = 10.0
 
+  // Direct-touch horizontal orbit sign:
+  //  - Exterior (camera outside looking at target, D < distance): +1.0 rotates building WITH finger
+  //  - Interior (camera inside looking across pivot at walls, D > distance): -1.0 pans room WITH finger
+  var isExteriorObjectOrbit: Boolean = false
+    private set
+  var invertHorizontal: Boolean = false
+  var invertZoom: Boolean = false
+  var sensitivityMultiplier: Double = 1.0
+  var freeOrbit: Boolean = false
+    set(value) {
+      field = value
+      minPitch = if (value) -1.45 else -0.75
+      maxPitch = 1.48
+      pitch = clampPitchForGround(pitch)
+    }
+
+  val effectiveHorizontalSign: Double
+    get() {
+      val base = if (isExteriorObjectOrbit) 1.0 else -1.0
+      return if (invertHorizontal) -base else base
+    }
+
   fun configure(
     roomCenter: FloatArray,
     initialYaw: Double,
@@ -43,10 +65,12 @@ internal class VisualizationOrbitController {
     minDist: Double,
     maxDist: Double,
     floorY: Float? = null,
+    isExterior: Boolean = isExteriorObjectOrbit,
   ) {
     center = roomCenter.copyOf()
+    isExteriorObjectOrbit = isExterior
     yaw = initialYaw
-    minPitch = -0.75
+    minPitch = if (freeOrbit) -1.45 else -0.75
     maxPitch = 1.48
     pitch = initialPitch.coerceIn(minPitch, maxPitch)
     minDistance = minDist.coerceAtLeast(0.15)
@@ -59,10 +83,11 @@ internal class VisualizationOrbitController {
     panZ = 0.0
   }
 
-  /** Unified 1-finger orbit gesture (identical direction & feel inside and outside). */
+  /** Unified 1-finger orbit gesture across all bundled and imported projects. */
   fun orbitBy(deltaX: Float, deltaY: Float) {
-    yaw -= deltaX * ORBIT_SENSITIVITY
-    pitch = clampPitchForGround(pitch + deltaY * ORBIT_SENSITIVITY)
+    val step = ORBIT_SENSITIVITY * sensitivityMultiplier.coerceIn(0.35, 3.0)
+    yaw += deltaX * step * effectiveHorizontalSign
+    pitch = clampPitchForGround(pitch + deltaY * step)
   }
 
   /** Unified 2-finger pinch-zoom + screen-space pan, or 1-finger pan mode. */
@@ -75,7 +100,8 @@ internal class VisualizationOrbitController {
     viewportHeight: Int,
     zoomRatio: Float = 1f,
   ) {
-    val nextDistance = (distance * zoomRatio.coerceIn(0.67f, 1.5f))
+    val safeRatio = if (invertZoom && zoomRatio > 0.01f) 1f / zoomRatio else zoomRatio
+    val nextDistance = (distance * safeRatio.coerceIn(0.67f, 1.5f))
       .coerceIn(minDistance, maxDistance)
     val vh = viewportHeight.coerceAtLeast(1)
     val units = 2.0 * tan(Math.PI / 8.0) / vh
@@ -96,6 +122,7 @@ internal class VisualizationOrbitController {
 
   private fun clampPitchForGround(candidatePitch: Double): Double {
     var clamped = candidatePitch.coerceIn(minPitch, maxPitch)
+    if (freeOrbit) return clamped
     val floor = groundFloorY ?: return clamped
     val minEyeY = floor + 0.25
     val targetY = center[1] + panY
@@ -132,6 +159,6 @@ internal class VisualizationOrbitController {
   }
 
   companion object {
-    private const val ORBIT_SENSITIVITY = 0.0032
+    internal const val ORBIT_SENSITIVITY = 0.0032
   }
 }

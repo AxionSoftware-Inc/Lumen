@@ -409,6 +409,15 @@ extension _ViewerSettingsSections on _ViewerSettingsDialogState {
             onChanged: (val) => _applyChange(_current.copyWith(invertZoom: val)),
           ),
           const Divider(),
+          SwitchListTile.adaptive(
+            contentPadding: EdgeInsets.zero,
+            value: _current.invertHorizontalOrbit,
+            title: const Text('Gorizontal orbitni teskarisiga o‘girish'),
+            subtitle: const Text('Barmoqni chap-o‘ngga surganda aylanish yo‘nalishini almashtirish'),
+            onChanged: (val) =>
+                _applyChange(_current.copyWith(invertHorizontalOrbit: val)),
+          ),
+          const Divider(),
           _dropdownTile<double>(
             title: 'Aylantirish sezgirligi (Orbit Sensitivity)',
             subtitle: 'Barmog‘ingiz harakatiga kameraning javob tezligi',

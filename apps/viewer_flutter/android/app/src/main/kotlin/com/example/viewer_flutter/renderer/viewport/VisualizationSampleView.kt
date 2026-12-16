@@ -16,6 +16,7 @@ import com.example.viewer_flutter.renderer.environment.VisualizationWaterReflect
 import com.example.viewer_flutter.renderer.environment.WATER_LAYER
 import com.example.viewer_flutter.renderer.export.VisualizationMediaExporter
 import com.example.viewer_flutter.renderer.geometry.TexturedGltfAsset
+import com.example.viewer_flutter.renderer.geometry.VisualizationAutoOptimizer
 import com.example.viewer_flutter.renderer.lighting.SceneLightingDirector
 import com.example.viewer_flutter.renderer.materials.MaterialFinish
 import com.google.android.filament.Camera
@@ -59,6 +60,11 @@ internal class VisualizationSampleFactory(
       filePath = filePath,
       projectKey = map?.get("projectKey") as? String,
       isExterior = isExterior,
+      orbitMode = map?.get("orbitMode") as? String,
+      orbitSensitivity = (map?.get("orbitSensitivity") as? Number)?.toDouble(),
+      invertZoom = map?.get("invertZoom") as? Boolean ?: false,
+      invertHorizontalOrbit = map?.get("invertHorizontalOrbit") as? Boolean ?: false,
+      cameraFov = (map?.get("cameraFov") as? Number)?.toDouble(),
     )
   }
 }
@@ -76,6 +82,11 @@ internal class VisualizationSampleView(
   private val filePath: String? = null,
   private val projectKey: String? = null,
   private val isExterior: Boolean = false,
+  private val orbitMode: String? = null,
+  private val orbitSensitivity: Double? = null,
+  private val invertZoom: Boolean = false,
+  private val invertHorizontalOrbit: Boolean = false,
+  private val cameraFov: Double? = null,
 ) : PlatformView, UiHelper.RendererCallback, Choreographer.FrameCallback, VisualizationChannelBridge.Host {
   private val container = FrameLayout(context)
   override val surface = SurfaceView(context)
@@ -201,11 +212,19 @@ internal class VisualizationSampleView(
     container.addView(surface, FrameLayout.LayoutParams(-1, -1))
     loadingLabel.apply {
       text = "Sahna yuklanmoqda…"
-      textSize = 18f
-      setTextColor(android.graphics.Color.DKGRAY)
-      setPadding(32, 100, 32, 32)
+      textSize = 15f
+      setTextColor(0xFFF4F6FA.toInt())
+      setBackgroundColor(0xB8141820.toInt())
+      setPadding(36, 20, 36, 20)
     }
-    container.addView(loadingLabel)
+    container.addView(
+      loadingLabel,
+      FrameLayout.LayoutParams(
+        FrameLayout.LayoutParams.WRAP_CONTENT,
+        FrameLayout.LayoutParams.WRAP_CONTENT,
+        android.view.Gravity.CENTER,
+      ),
+    )
     Filament.init()
     Utils.init()
     engine = Engine.create(Engine.Backend.OPENGL)
@@ -251,8 +270,9 @@ internal class VisualizationSampleView(
     view.antiAliasing = View.AntiAliasing.NONE
     view.temporalAntiAliasingOptions = View.TemporalAntiAliasingOptions().apply {
       enabled = true
-      feedback = 0.25f
-      filterWidth = 1.0f
+      feedback = 0.34f
+      filterWidth = 1.15f
+      boxClipping = View.TemporalAntiAliasingOptions.BoxClipping.ACCURATE
       preventFlickering = true
       useYCoCg = true
     }
@@ -260,6 +280,13 @@ internal class VisualizationSampleView(
       enabled = false
     }
     lightingDirector.initializeView()
+    cameraRig.updateOrbitPreferences(
+      orbitMode = orbitMode,
+      sensitivity = orbitSensitivity,
+      invertZoom = invertZoom,
+      invertHorizontal = invertHorizontalOrbit,
+      fov = cameraFov,
+    )
     loadInitialScene()
     touchController.attachTo(surface)
     channelBridge = VisualizationChannelBridge(messenger, platformViewId, this)
@@ -269,13 +296,50 @@ internal class VisualizationSampleView(
   }
 
   private fun loadInitialScene() {
+    val cacheIdentity = buildCacheIdentity()
+    Thread({
+      try {
+        val rawBytes = openSceneBytes()
+        val opt = VisualizationAutoOptimizer.optimize(
+          context = context,
+          cacheIdentity = cacheIdentity,
+          sourceBytes = rawBytes,
+          isExterior = isExterior,
+          isCity = isCity,
+        ) { stage, fraction ->
+          val pct = (fraction * 100f).toInt().coerceIn(0, 100)
+          container.post {
+            if (!isDisposed) loadingLabel.text = "$stage ($pct%)"
+          }
+        }
+        container.post {
+          if (!isDisposed) finishSceneInitialization(opt)
+        }
+      } catch (error: Throwable) {
+        Log.e("LumenSample", "Could not prepare visualization sample", error)
+        container.post {
+          if (!isDisposed) {
+            loadingLabel.text = "Sahnani ochib bo‘lmadi: ${error.message ?: "noma’lum xato"}"
+          }
+        }
+      }
+    }, "lumen-scene-opt").apply { isDaemon = true }.start()
+  }
+
+  private fun finishSceneInitialization(opt: VisualizationAutoOptimizer.OptimizedModel) {
     try {
       val initialIblIntensity = lightingDirector.loadInitialEnvironmentLight(::readAsset)
-      val bytes = openSceneBytes()
       val prefs = context.getSharedPreferences("visualization_materials", Context.MODE_PRIVATE)
       val materialScope = projectKey?.let { "lumen-project:$it" } ?: filePath ?: assetPath ?: sceneId
       sample = TexturedGltfAsset.load(
-        engine, scene, bytes, prefs, materialScope, isExterior,
+        engine = engine,
+        scene = scene,
+        bytes = opt.buffer,
+        materialPreferences = prefs,
+        modelKey = materialScope,
+        isExterior = isExterior,
+        preOptimized = opt.preOptimized,
+        precomputedFloorAnchors = opt.floorAnchors,
       ) { path -> context.assets.open("flutter_assets/$path") }
 
       sample?.bounds?.let { rawBounds ->
@@ -303,7 +367,7 @@ internal class VisualizationSampleView(
         lightingDirector.setScreenSpaceReflections(true)
         Log.i(
           "LumenSample",
-          "Loaded $sceneId (exterior=$isExterior) center=${bounds.center.contentToString()} half=${bounds.halfExtent.contentToString()} distance=${cameraRig.orbit.distance}",
+          "Loaded $sceneId (exterior=$isExterior, cached=${opt.fromCache}) center=${bounds.center.contentToString()} half=${bounds.halfExtent.contentToString()} distance=${cameraRig.orbit.distance}",
         )
       }
       if (exteriorEnvironment == null) {
@@ -317,10 +381,17 @@ internal class VisualizationSampleView(
         lightingDirector.applyInitialLighting()
       }
       cameraRig.markDirty()
+      requestRender()
     } catch (error: Throwable) {
       Log.e("LumenSample", "Could not load visualization sample", error)
       loadingLabel.text = "Sahnani ochib bo‘lmadi: ${error.message ?: "noma’lum xato"}"
     }
+  }
+
+  private fun buildCacheIdentity(): String = when {
+    !filePath.isNullOrBlank() -> File(filePath).let { f -> "$filePath|${f.length()}|${f.lastModified()}" }
+    !assetPath.isNullOrBlank() -> "asset:$assetPath"
+    else -> "scene:$sceneId"
   }
 
   private fun openSceneBytes(): ByteBuffer = when {
@@ -452,7 +523,24 @@ internal class VisualizationSampleView(
       sharpness = 0.50f
       quality = View.QualityLevel.MEDIUM
     }
-    if (!motion && settleFrames < 2) settleFrames = 2
+    view.temporalAntiAliasingOptions = View.TemporalAntiAliasingOptions().apply {
+      enabled = true
+      feedback = when {
+        drag -> 0.14f
+        motion -> 0.22f
+        else -> 0.34f
+      }
+      filterWidth = when {
+        drag -> 0.95f
+        motion -> 1.05f
+        else -> 1.15f
+      }
+      boxClipping = View.TemporalAntiAliasingOptions.BoxClipping.ACCURATE
+      preventFlickering = true
+      useYCoCg = true
+    }
+    val settleTarget = if (isExterior) 6 else 10
+    if (!motion && settleFrames < settleTarget) settleFrames = settleTarget
     requestRender()
   }
 
@@ -562,7 +650,7 @@ internal class VisualizationSampleView(
           }
           updateWaterReflection(asset)
           lightingDirector.onAssetFinishedLoading(asset, interactionResolution)
-          settleFrames = if (isExterior) 4 else 12
+          settleFrames = if (isExterior) 6 else 10
           Log.i("LumenSample", "Finished loading $sceneId")
         }
       } catch (error: Throwable) {

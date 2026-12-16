@@ -63,8 +63,11 @@ internal class VisualizationCameraRig(
   private var lastNavigationFrame = 0L
 
   var cameraDirty = true
+  var fovDegrees = 45.0
+    private set
   private var projectionAspect = 0.0
   private var projectionDistance = 0.0
+  private var projectionFov = 0.0
 
   var presentationMode = false
     private set
@@ -111,6 +114,7 @@ internal class VisualizationCameraRig(
         minDist = 0.15,
         maxDist = unifiedMaxDist,
         floorY = groundY,
+        isExterior = false,
       )
     } else {
       val maxExtent = max(half[0], max(half[1], half[2])).toDouble().coerceAtLeast(1.0)
@@ -122,6 +126,7 @@ internal class VisualizationCameraRig(
         minDist = (maxExtent * 0.02).coerceIn(0.15, 25.0),
         maxDist = unifiedMaxDist,
         floorY = groundY,
+        isExterior = true,
       )
     }
     baseSceneDistance = orbit.distance
@@ -155,6 +160,25 @@ internal class VisualizationCameraRig(
   fun orbitPose(): VisualizationCameraPose = orbit.pose()
 
   fun currentPose(): VisualizationCameraPose = flightPose ?: walking ?: orbitPose()
+
+  fun updateOrbitPreferences(
+    orbitMode: String?,
+    sensitivity: Double?,
+    invertZoom: Boolean?,
+    invertHorizontal: Boolean?,
+    fov: Double?,
+  ) {
+    if (orbitMode != null) orbit.freeOrbit = orbitMode == "free"
+    if (sensitivity != null && sensitivity.isFinite()) {
+      orbit.sensitivityMultiplier = sensitivity.coerceIn(0.35, 3.0)
+    }
+    if (invertZoom != null) orbit.invertZoom = invertZoom
+    if (invertHorizontal != null) orbit.invertHorizontal = invertHorizontal
+    if (fov != null && fov.isFinite()) {
+      fovDegrees = fov.coerceIn(30.0, 100.0)
+    }
+    markDirty()
+  }
 
   fun setPose(pose: VisualizationCameraPose) {
     if (pose.walk) {
@@ -334,7 +358,7 @@ internal class VisualizationCameraRig(
     cameraDirty = false
     val aspect = viewportWidth.toDouble() / viewportHeight.toDouble()
     val pose = currentPose()
-    if (projectionAspect != aspect || projectionDistance != pose.focusDistance) {
+    if (projectionAspect != aspect || projectionDistance != pose.focusDistance || projectionFov != fovDegrees) {
       val nearPlane = if (isExterior) {
         max(0.05, pose.focusDistance / 500.0)
       } else {
@@ -345,9 +369,10 @@ internal class VisualizationCameraRig(
       } else {
         max(max(420.0, pose.focusDistance * 24.0), baseSceneDistance * 6.0)
       }
-      camera.setProjection(45.0, aspect, nearPlane, farPlane, Camera.Fov.VERTICAL)
+      camera.setProjection(fovDegrees, aspect, nearPlane, farPlane, Camera.Fov.VERTICAL)
       projectionAspect = aspect
       projectionDistance = pose.focusDistance
+      projectionFov = fovDegrees
     }
     val effectivePitch: Double
     val yShift: Double

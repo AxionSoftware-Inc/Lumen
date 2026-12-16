@@ -224,10 +224,13 @@ internal class VisualizationViewportTouchController(
     if (applyMovement && count == lastPointerCount && (x != lastX || y != lastY || span != lastSpan)) {
       val (viewportWidth, viewportHeight) = viewportSizeProvider()
       if (cameraRig.walking != null) {
+        val sens = VisualizationOrbitController.ORBIT_SENSITIVITY * cameraRig.orbit.sensitivityMultiplier
+        val horizSign = if (cameraRig.orbit.invertHorizontal) 1.0 else -1.0
         if (count == 1) {
-          cameraRig.updateWalkLook(-(x - lastX) * 0.0032, (y - lastY) * 0.0032)
+          cameraRig.updateWalkLook((x - lastX) * sens * horizSign, (y - lastY) * sens)
         } else if (count == 2 && span > 0f && lastSpan > 0f) {
-          cameraRig.moveWalkForward((span - lastSpan) * 0.012)
+          val zoomSign = if (cameraRig.orbit.invertZoom) -1.0 else 1.0
+          cameraRig.moveWalkForward((span - lastSpan) * 0.012 * zoomSign)
         }
       } else if (count == 2 || panMode) {
         val zoomRatio = if (count == 2 && span > 0f) lastSpan / span else 1f

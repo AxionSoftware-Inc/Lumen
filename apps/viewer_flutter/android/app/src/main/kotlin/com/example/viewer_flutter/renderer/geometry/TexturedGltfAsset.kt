@@ -317,6 +317,8 @@ internal class TexturedGltfAsset private constructor(
       materialPreferences: SharedPreferences? = null,
       modelKey: String = "",
       isExterior: Boolean = false,
+      preOptimized: Boolean = false,
+      precomputedFloorAnchors: Map<String, FloatArray> = emptyMap(),
       openMaterialAsset: ((String) -> InputStream)? = null,
     ): TexturedGltfAsset {
       require(bytes.isDirect) { "GLB input must be a direct ByteBuffer" }
@@ -327,31 +329,35 @@ internal class TexturedGltfAsset private constructor(
       var resources: ResourceLoader? = null
       try {
         val origFingerprint = runCatching { VisualizationGlbMaterials.readFingerprint(bytes) }.getOrNull()
-        val floorAnchors = mutableMapOf<String, FloatArray>()
-        val slicedBytes = if (isExterior && !modelKey.contains("city", ignoreCase = true)) {
-          runCatching {
-            VisualizationFloorSlicer.sliceIntoFloorsIfNeeded(bytes, targetFloors = 8, outFloorAnchors = floorAnchors)
-          }.getOrElse { error ->
-            Log.w("LumenSample", "Floor slicing skipped", error)
+        val floorAnchors = mutableMapOf<String, FloatArray>().apply { putAll(precomputedFloorAnchors) }
+        val finalBytes = if (preOptimized) {
+          bytes
+        } else {
+          val slicedBytes = if (isExterior && !modelKey.contains("city", ignoreCase = true)) {
+            runCatching {
+              VisualizationFloorSlicer.sliceIntoFloorsIfNeeded(bytes, targetFloors = 8, outFloorAnchors = floorAnchors)
+            }.getOrElse { error ->
+              Log.w("LumenSample", "Floor slicing skipped", error)
+              bytes
+            }
+          } else {
             bytes
           }
-        } else {
-          bytes
-        }
-        val batchedBytes = runCatching {
-          VisualizationGlbBatcher.mergeByMaterialIfBeneficial(slicedBytes)
-        }.getOrElse { error ->
-          Log.w("LumenSample", "GLB static batching skipped", error)
-          slicedBytes
-        }
-        val finalBytes = if (batchedBytes !== slicedBytes) {
-          batchedBytes
-        } else {
-          runCatching {
-            VisualizationTransmissionSanitizer.sanitize(batchedBytes)
+          val batchedBytes = runCatching {
+            VisualizationGlbBatcher.mergeByMaterialIfBeneficial(slicedBytes)
           }.getOrElse { error ->
-            Log.w("LumenSample", "Transmission optimization skipped", error)
+            Log.w("LumenSample", "GLB static batching skipped", error)
+            slicedBytes
+          }
+          if (batchedBytes !== slicedBytes) {
             batchedBytes
+          } else {
+            runCatching {
+              VisualizationTransmissionSanitizer.sanitize(batchedBytes)
+            }.getOrElse { error ->
+              Log.w("LumenSample", "Transmission optimization skipped", error)
+              batchedBytes
+            }
           }
         }
         asset = loader.createAsset(finalBytes)

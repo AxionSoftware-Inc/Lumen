@@ -66,6 +66,7 @@ class _ViewerAppState extends State<ViewerApp> {
         );
       },
       home: _VisualizationSamplePage(
+        settings: _settings,
         onSettings: (context) => showDialog<void>(
           context: context,
           builder: (context) => LumenStartSettings(
@@ -104,9 +105,15 @@ class _VisualizationProjectItem {
   final String? filePath;
   final LumenProject? project;
 
-  Map<String, Object> toCreationParams() => <String, Object>{
+  Map<String, Object> toCreationParams(ViewerAppSettings settings) =>
+      <String, Object>{
         'scene': id,
         'isExterior': isExterior,
+        'orbitMode': settings.orbitMode,
+        'orbitSensitivity': settings.orbitSensitivity,
+        'invertZoom': settings.invertZoom,
+        'invertHorizontalOrbit': settings.invertHorizontalOrbit,
+        'cameraFov': settings.cameraFov,
         if (project != null) 'projectKey': project!.id,
         if (assetPath != null) 'assetPath': assetPath!,
         if (filePath != null) 'filePath': filePath!,
@@ -116,8 +123,12 @@ class _VisualizationProjectItem {
 enum _ViewportInspector { lighting, materials, floors, presentation }
 
 class _VisualizationSamplePage extends StatefulWidget {
-  const _VisualizationSamplePage({required this.onSettings});
+  const _VisualizationSamplePage({
+    required this.settings,
+    required this.onSettings,
+  });
 
+  final ViewerAppSettings settings;
   final ValueChanged<BuildContext> onSettings;
 
   @override
@@ -217,6 +228,35 @@ class _VisualizationSamplePageState extends State<_VisualizationSamplePage> {
   List<String> _floorLabels = const [];
   int? _selectedFloor;
   double _floorExplode = 0;
+
+  @override
+  void didUpdateWidget(covariant _VisualizationSamplePage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (_activeProject != null &&
+        (oldWidget.settings.orbitMode != widget.settings.orbitMode ||
+            oldWidget.settings.orbitSensitivity !=
+                widget.settings.orbitSensitivity ||
+            oldWidget.settings.invertZoom != widget.settings.invertZoom ||
+            oldWidget.settings.invertHorizontalOrbit !=
+                widget.settings.invertHorizontalOrbit ||
+            oldWidget.settings.cameraFov != widget.settings.cameraFov)) {
+      unawaited(_syncOrbitPreferences());
+    }
+  }
+
+  Future<void> _syncOrbitPreferences() async {
+    try {
+      await _lightingChannel.invokeMethod<void>('setOrbitPreferences', <String, Object>{
+        'orbitMode': widget.settings.orbitMode,
+        'orbitSensitivity': widget.settings.orbitSensitivity,
+        'invertZoom': widget.settings.invertZoom,
+        'invertHorizontalOrbit': widget.settings.invertHorizontalOrbit,
+        'cameraFov': widget.settings.cameraFov,
+      });
+    } on MissingPluginException {
+      // Viewport may not be mounted.
+    }
+  }
 
   void _openProject(_VisualizationProjectItem project) {
     setState(() {
@@ -1228,7 +1268,7 @@ class _VisualizationSamplePageState extends State<_VisualizationSamplePage> {
                 child: AndroidView(
                   key: ValueKey<String>(active.id),
                   viewType: 'lumen/visualization_sample',
-                  creationParams: active.toCreationParams(),
+                  creationParams: active.toCreationParams(widget.settings),
                   creationParamsCodec: const StandardMessageCodec(),
                   onPlatformViewCreated: (id) =>
                       _attachMaterialControls(active, id),

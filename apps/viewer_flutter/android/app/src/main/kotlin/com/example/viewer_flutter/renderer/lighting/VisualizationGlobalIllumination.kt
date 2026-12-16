@@ -105,9 +105,9 @@ internal class VisualizationGlobalIllumination(
       bias = if (isExterior) 0.0005f else 0.0003f
       resolution = 0.5f
       quality = View.QualityLevel.MEDIUM
-      lowPassFilter = View.QualityLevel.MEDIUM
+      lowPassFilter = if (motionTier) View.QualityLevel.LOW else View.QualityLevel.HIGH
       upsampling = if (isExterior && motionTier) View.QualityLevel.LOW else View.QualityLevel.HIGH
-      bilateralThreshold = if (isExterior) 0.055f else 0.035f
+      bilateralThreshold = if (isExterior) 0.048f else 0.030f
       bentNormals = true
       gtaoSampleSliceCount = if (isExterior) 3 else 2
       gtaoSampleStepsPerSlice = if (isExterior) 3 else 2
@@ -133,8 +133,8 @@ internal class VisualizationGlobalIllumination(
       } else {
         0.18f
       }
-      ssctDepthBias = 0.01f
-      ssctDepthSlopeBias = 0.01f
+      ssctDepthBias = if (isExterior) (sceneDistance * 0.00028).coerceIn(0.01, 0.055).toFloat() else 0.01f
+      ssctDepthSlopeBias = if (isExterior) 0.02f else 0.01f
       ssctSampleCount = if (isExterior) 4 else 3
       ssctRayCount = 1
     }
@@ -156,18 +156,18 @@ internal class VisualizationGlobalIllumination(
     if (!isExterior) {
       view.setShadowType(View.ShadowType.VSM)
       view.vsmShadowOptions = View.VsmShadowOptions().apply {
-        anisotropy = 0
+        anisotropy = 2
         mipmapping = false
         msaaSamples = 1
         highPrecision = false
-        minVarianceScale = 0.5f
-        lightBleedReduction = 0.38f
+        minVarianceScale = 0.65f
+        lightBleedReduction = 0.40f
       }
     } else {
       view.setShadowType(View.ShadowType.DPCF)
       view.softShadowOptions = View.SoftShadowOptions().apply {
-        penumbraScale = 0.85f
-        penumbraRatioScale = 1.6f
+        penumbraScale = 0.72f
+        penumbraRatioScale = 1.40f
       }
     }
   }
