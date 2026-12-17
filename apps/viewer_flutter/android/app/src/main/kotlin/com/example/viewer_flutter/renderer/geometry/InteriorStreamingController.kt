@@ -5,6 +5,7 @@ import android.os.Handler
 import android.os.Looper
 import android.util.Log
 import com.example.viewer_flutter.renderer.materials.VisualizationGlbMaterials
+import com.example.viewer_flutter.renderer.optimizer.GlbCompressedTexturePipeline
 import com.example.viewer_flutter.renderer.viewport.VisualizationCameraPose
 import com.google.android.filament.Box
 import com.google.android.filament.Engine

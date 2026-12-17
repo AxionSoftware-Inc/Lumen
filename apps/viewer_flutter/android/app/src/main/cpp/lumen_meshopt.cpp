@@ -87,7 +87,7 @@ static void writeBytes(std::vector<uint8_t>& out, const void* src, size_t n) {
 } // namespace
 
 extern "C" JNIEXPORT jbyteArray JNICALL
-Java_com_example_viewer_1flutter_renderer_geometry_LumenMeshOptimizer_nativeDecimatePrimitive(
+Java_com_example_viewer_1flutter_renderer_optimizer_LumenMeshOptimizer_nativeDecimatePrimitive(
     JNIEnv* env,
     jclass /*clazz*/,
     jfloatArray posArr,

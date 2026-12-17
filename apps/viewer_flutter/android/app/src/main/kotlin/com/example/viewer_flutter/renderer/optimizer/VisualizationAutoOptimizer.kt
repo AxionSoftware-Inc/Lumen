@@ -1,5 +1,7 @@
-package com.example.viewer_flutter.renderer.geometry
+﻿package com.example.viewer_flutter.renderer.optimizer
+import com.example.viewer_flutter.renderer.geometry.InteriorStreamingController
 
+import com.example.viewer_flutter.renderer.geometry.GlbBinaryPacker
 import android.content.Context
 import android.util.Log
 import com.example.viewer_flutter.renderer.materials.VisualizationTransmissionSanitizer
@@ -33,7 +35,7 @@ internal object VisualizationAutoOptimizer {
     val preOptimized: Boolean,
   )
 
-  private const val CACHE_VERSION = "opt_v10"
+  private const val CACHE_VERSION = "opt_v12"
   private const val MAX_CACHE_BYTES = 320L * 1024L * 1024L
 
   fun optimize(
@@ -41,12 +43,12 @@ internal object VisualizationAutoOptimizer {
     cacheIdentity: String,
     sourceBytes: ByteBuffer,
     isExterior: Boolean,
-    isCity: Boolean,
+    enableStreamingSplit: Boolean = isExterior,
     onProgress: (stage: String, fraction: Float) -> Unit,
   ): OptimizedModel {
     val startNs = System.nanoTime()
     val cacheDir = File(context.cacheDir, "lumen_opt_cache").apply { mkdirs() }
-    val key = sha1("$CACHE_VERSION|$isExterior|$isCity|$cacheIdentity")
+    val key = sha1("$CACHE_VERSION|$isExterior|$enableStreamingSplit|$cacheIdentity")
     val cachedGlb = File(cacheDir, "$key.opt.glb")
     val cachedAnchors = File(cacheDir, "$key.anchors.json")
     val cachedTexMap = File(cacheDir, "$key.ltexmap.json")
@@ -83,8 +85,8 @@ internal object VisualizationAutoOptimizer {
 
     onProgress("Model tahlil qilinmoqda…", 0.12f)
     // Stage 1: Extract interior furnishings into per-floor streaming chunks BEFORE floor slicing
-    // so Revit/Unreal exterior buildings keep 0 MB interior furniture in VRAM while outside.
-    val split = if (isExterior && !isCity && sourceBytes.remaining() >= 512 * 1024) {
+    // so multi-floor architectural exterior models keep interior furniture off VRAM while outside.
+    val split = if (enableStreamingSplit && sourceBytes.remaining() >= 512 * 1024) {
       onProgress("Interyer va tashqi qobiq ajratilmoqda…", 0.20f)
       runCatching { BuildingStreamingSplitter.splitBuildingIfBeneficial(sourceBytes) }.getOrElse { err ->
         Log.w("LumenSample", "AutoOptimizer streaming split skipped", err)
@@ -103,14 +105,14 @@ internal object VisualizationAutoOptimizer {
       reportSubProgress: Boolean,
     ): Pair<ByteBuffer, List<GlbCompressedTexturePipeline.BoundSlot>> {
       var buf = input
-      if (reportSubProgress) onProgress("Draw-call va statik geometriya optimizatsiyasi…", 0.45f)
+      if (reportSubProgress) onProgress("Draw-call va uchburchaklar optimizatsiyasi…", 0.45f)
       val batched = runCatching {
-        VisualizationGlbBatcher.mergeByMaterialIfBeneficial(
+        GlbDrawCallConsolidator.mergeByMaterialIfBeneficial(
           buf,
-          maxDrawCalls = VisualizationGlbBatcher.DEFAULT_MAX_DRAW_CALLS,
+          maxDrawCalls = GlbDrawCallConsolidator.DEFAULT_MAX_DRAW_CALLS,
         )
       }.getOrElse { error ->
-        Log.w("LumenSample", "AutoOptimizer batching skipped", error)
+        Log.w("LumenSample", "AutoOptimizer draw-call/triangle optimization skipped", error)
         buf
       }
       val wasBatched = batched !== buf
@@ -195,7 +197,7 @@ internal object VisualizationAutoOptimizer {
 
     onProgress("Keshga saqlanmoqda…", 0.95f)
     val modified = current !== sourceBytes || shellBindings.isNotEmpty() || finalChunks.isNotEmpty()
-    if (modified && sourceBytes.remaining() >= 256 * 1024) {
+    if (modified && sourceBytes.remaining() >= 64 * 1024) {
       runCatching {
         writeCacheAtomically(
           glbTarget = cachedGlb,

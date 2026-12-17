@@ -16,7 +16,7 @@ import com.example.viewer_flutter.renderer.environment.VisualizationWaterReflect
 import com.example.viewer_flutter.renderer.environment.WATER_LAYER
 import com.example.viewer_flutter.renderer.export.VisualizationMediaExporter
 import com.example.viewer_flutter.renderer.geometry.TexturedGltfAsset
-import com.example.viewer_flutter.renderer.geometry.VisualizationAutoOptimizer
+import com.example.viewer_flutter.renderer.optimizer.VisualizationAutoOptimizer
 import com.example.viewer_flutter.renderer.lighting.SceneLightingDirector
 import com.example.viewer_flutter.renderer.materials.MaterialFinish
 import com.google.android.filament.Camera
@@ -109,9 +109,8 @@ internal class VisualizationSampleView(
   override var waterReflection: VisualizationWaterReflection? = null
   override var mediaExporter: VisualizationMediaExporter? = null
 
-  private val isCity = isExterior && listOfNotNull(filePath, assetPath, sceneId).any {
-    File(it).nameWithoutExtension.equals("city", ignoreCase = true)
-  }
+  private val isCity = isExterior && filePath == null &&
+    (sceneId == "city" || assetPath?.endsWith("/city.glb", ignoreCase = true) == true)
 
   override var isDisposed = false
   override var viewportWidth = 1
@@ -305,7 +304,7 @@ internal class VisualizationSampleView(
           cacheIdentity = cacheIdentity,
           sourceBytes = rawBytes,
           isExterior = isExterior,
-          isCity = isCity,
+          enableStreamingSplit = isExterior && !isCity,
         ) { stage, fraction ->
           val pct = (fraction * 100f).toInt().coerceIn(0, 100)
           container.post {

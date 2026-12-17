@@ -1,5 +1,6 @@
-package com.example.viewer_flutter.renderer.geometry
+﻿package com.example.viewer_flutter.renderer.optimizer
 
+import com.example.viewer_flutter.renderer.geometry.GlbBinaryPacker
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import org.json.JSONArray

@@ -1,7 +1,7 @@
 package com.example.viewer_flutter
 
 import com.example.viewer_flutter.renderer.geometry.GlbBinaryPacker
-import com.example.viewer_flutter.renderer.geometry.VisualizationGlbBatcher
+import com.example.viewer_flutter.renderer.optimizer.GlbDrawCallConsolidator
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertTrue
@@ -65,7 +65,7 @@ class GlbMinimalDrawCallConsolidatorTest {
       .put("materials", materials)
     val srcGlb = packer.finalizeGlb(root, meshes, nodes, sceneNodes)
 
-    val outGlb = VisualizationGlbBatcher.mergeByMaterialIfBeneficial(srcGlb, maxDrawCalls = 30)
+    val outGlb = GlbDrawCallConsolidator.mergeByMaterialIfBeneficial(srcGlb, maxDrawCalls = 30)
     val outLe = outGlb.duplicate().order(ByteOrder.LITTLE_ENDIAN)
     val jsonLen = outLe.getInt(12)
     val jsonBytes = ByteArray(jsonLen)
@@ -83,5 +83,88 @@ class GlbMinimalDrawCallConsolidatorTest {
       .getJSONArray("primitives").getJSONObject(0)
       .getJSONObject("attributes")
     assertTrue("Expected COLOR_0 baked for multi-material merge", firstPrimAttrs.has("COLOR_0"))
+  }
+
+  @Test
+  fun optimizesDenseSingleMeshWithDuplicateVerticesWithoutSkipping() {
+    val packer = GlbBinaryPacker()
+    val tris = 2600
+    val pos = FloatArray(tris * 9)
+    val norm = FloatArray(tris * 9)
+    val uniqueSrc = IntArray(tris * 3) { it }
+    val idx = IntArray(tris * 3) { it }
+    for (t in 0 until tris) {
+      val x = (t % 50).toFloat()
+      val y = (t / 50).toFloat()
+      val b = t * 9
+      pos[b] = x; pos[b + 1] = y; pos[b + 2] = 0f
+      pos[b + 3] = x + 1f; pos[b + 4] = y; pos[b + 5] = 0f
+      pos[b + 6] = x; pos[b + 7] = y + 1f; pos[b + 8] = 0f
+      norm[b + 2] = 1f; norm[b + 5] = 1f; norm[b + 8] = 1f
+    }
+    val prim = packer.packMeshPrimitive(pos, norm, null, uniqueSrc, tris * 3, idx, tris * 3, 0)
+    val meshes = JSONArray().put(JSONObject().put("name", "SingleDenseMesh").put("primitives", JSONArray().put(prim)))
+    val nodes = JSONArray().put(JSONObject().put("name", "RootDense").put("mesh", 0))
+    val sceneNodes = JSONArray().put(0)
+    val mats = JSONArray().put(
+      JSONObject().put("name", "Mat").put(
+        "pbrMetallicRoughness",
+        JSONObject().put("baseColorFactor", JSONArray().put(0.8).put(0.8).put(0.8).put(1.0)),
+      ),
+    )
+    val srcGlb = packer.finalizeGlb(JSONObject().put("asset", JSONObject().put("version", "2.0")).put("materials", mats), meshes, nodes, sceneNodes)
+
+    val outGlb = GlbDrawCallConsolidator.mergeByMaterialIfBeneficial(srcGlb, maxDrawCalls = 30)
+    assertTrue("Expected single-mesh dense model to be optimized/repacked", outGlb !== srcGlb)
+    val outLe = outGlb.duplicate().order(ByteOrder.LITTLE_ENDIAN)
+    val jsonLen = outLe.getInt(12)
+    val jsonBytes = ByteArray(jsonLen)
+    outLe.position(20)
+    outLe.get(jsonBytes)
+    val outRoot = JSONObject(String(jsonBytes, Charsets.UTF_8).trimEnd('\u0000', ' '))
+    val outPosAccIdx = outRoot.getJSONArray("meshes").getJSONObject(0)
+      .getJSONArray("primitives").getJSONObject(0)
+      .getJSONObject("attributes").getInt("POSITION")
+    val outVerts = outRoot.getJSONArray("accessors").getJSONObject(outPosAccIdx).getInt("count")
+    assertTrue("Expected vertex welding to shrink ${tris * 3} verts, got $outVerts", outVerts < tris * 3)
+  }
+
+  @Test
+  fun resolvesCoplanarZFightingDuplicatesAndOverlays() {
+    val packer = GlbBinaryPacker()
+    // Base wall: 10m x 4m at z = 0 (2 triangles, matte)
+    val wallPos = floatArrayOf(0f, 0f, 0f, 10f, 0f, 0f, 10f, 4f, 0f, 0f, 4f, 0f)
+    val wallNorm = floatArrayOf(0f, 0f, 1f, 0f, 0f, 1f, 0f, 0f, 1f, 0f, 0f, 1f)
+    val wallIdx = intArrayOf(0, 1, 2, 0, 2, 3)
+
+    // Duplicate + partial overlapping flush panel (2m x 2m at z = 0.0002m, satin/metal priority 1)
+    val panelPos = floatArrayOf(
+      2f, 1f, 0.0002f, 4f, 1f, 0.0002f, 4f, 3f, 0.0002f, 2f, 3f, 0.0002f,
+      // Exact duplicate of the first triangle on the panel
+      2f, 1f, 0.0002f, 4f, 1f, 0.0002f, 4f, 3f, 0.0002f,
+    )
+    val panelNorm = FloatArray(7 * 3) { i -> if (i % 3 == 2) 1f else 0f }
+    val panelIdx = intArrayOf(0, 1, 2, 0, 2, 3, 4, 5, 6)
+
+    val buckets = listOf(
+      com.example.viewer_flutter.renderer.optimizer.GlbZFightingResolver.ResolvableBucket(
+        name = "BaseWall", priority = 0, doubleSided = false,
+        positions = wallPos, normals = wallNorm, uvs = null, colors = null,
+        vertexCount = 4, indices = wallIdx, indexCount = 6,
+        rawVerts = 4, weldedVerts = 4, rawTris = 2, validTris = 2, outMatIdx = 0,
+      ),
+      com.example.viewer_flutter.renderer.optimizer.GlbZFightingResolver.ResolvableBucket(
+        name = "OverlayPanel", priority = 1, doubleSided = false,
+        positions = panelPos, normals = panelNorm, uvs = null, colors = null,
+        vertexCount = 7, indices = panelIdx, indexCount = 9,
+        rawVerts = 7, weldedVerts = 4, rawTris = 3, validTris = 3, outMatIdx = 1,
+      ),
+    )
+
+    val stats = com.example.viewer_flutter.renderer.optimizer.GlbZFightingResolver.resolveIfNeeded(buckets)
+    assertTrue("Expected 1 exact duplicate removed, got ${stats.removedDuplicates}", stats.removedDuplicates == 1)
+    assertTrue("Expected overlay panel shifted along normal, got ${stats.shiftedVertices}", stats.shiftedVertices >= 4)
+    val shiftedZ = buckets[1].positions[2]
+    assertTrue("Expected overlay panel pushed >= 1.5mm away from z=0 wall, got z=$shiftedZ", shiftedZ > 0.0015f)
   }
 }

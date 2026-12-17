@@ -20,6 +20,8 @@ import com.example.viewer_flutter.renderer.materials.VisualizationOptics
 import com.example.viewer_flutter.renderer.materials.VisualizationTransmissionSanitizer
 import com.example.viewer_flutter.renderer.materials.detail.VisualizationInteriorDetail
 import com.example.viewer_flutter.renderer.materials.detail.VisualizationPbrCalibrator
+import com.example.viewer_flutter.renderer.optimizer.GlbCompressedTexturePipeline
+import com.example.viewer_flutter.renderer.optimizer.GlbDrawCallConsolidator
 import com.example.viewer_flutter.renderer.shadows.ShadowCasterLodPolicy
 import com.example.viewer_flutter.renderer.viewport.VisualizationInteriorNavigator
 import com.google.android.filament.Box
@@ -369,7 +371,7 @@ internal class TexturedGltfAsset private constructor(
         val finalBytes = if (preOptimized) {
           bytes
         } else {
-          val slicedBytes = if (isExterior && !modelKey.contains("city", ignoreCase = true)) {
+          val slicedBytes = if (isExterior && modelKey != "city") {
             runCatching {
               VisualizationFloorSlicer.sliceIntoFloorsIfNeeded(bytes, targetFloors = 8, outFloorAnchors = floorAnchors)
             }.getOrElse { error ->
@@ -380,7 +382,7 @@ internal class TexturedGltfAsset private constructor(
             bytes
           }
           val batchedBytes = runCatching {
-            VisualizationGlbBatcher.mergeByMaterialIfBeneficial(slicedBytes)
+            GlbDrawCallConsolidator.mergeByMaterialIfBeneficial(slicedBytes)
           }.getOrElse { error ->
             Log.w("LumenSample", "GLB static batching skipped", error)
             slicedBytes
