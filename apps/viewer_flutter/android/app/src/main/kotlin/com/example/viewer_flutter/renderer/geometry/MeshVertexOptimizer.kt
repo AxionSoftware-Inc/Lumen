@@ -75,6 +75,7 @@ internal object MeshVertexOptimizer {
     vertexCount: Int,
     indexCount: Int,
     clusterDense: Boolean,
+    colors: FloatArray? = null,
   ): WeldResult {
     val normScale = if (clusterDense) 16f else 1000f
     val uvScale = if (clusterDense) 64f else 4096f
@@ -95,17 +96,36 @@ internal object MeshVertexOptimizer {
       val nz = if (normals != null) (normals[v * 3 + 2] * normScale).roundToInt() else 0
       val ux = if (uvs != null) (uvs[v * 2] * uvScale).roundToInt() else 0
       val uy = if (uvs != null) (uvs[v * 2 + 1] * uvScale).roundToInt() else 0
+      val colPack = if (colors != null) {
+        val r = (colors[v * 4].coerceIn(0f, 1f) * 255f).roundToInt()
+        val g = (colors[v * 4 + 1].coerceIn(0f, 1f) * 255f).roundToInt()
+        val b = (colors[v * 4 + 2].coerceIn(0f, 1f) * 255f).roundToInt()
+        val a = (colors[v * 4 + 3].coerceIn(0f, 1f) * 255f).roundToInt()
+        (r shl 24) or (g shl 16) or (b shl 8) or a
+      } else {
+        0
+      }
 
       var h = px * 73856093 xor py * 19349663 xor pz * 83492791
       h = h xor (nx * 2654435761L.toInt() xor ny * 1597334677 xor nz * 3812015801L.toInt())
-      h = h xor (ux * 2246822519L.toInt() xor uy * 3266489917L.toInt())
+      h = h xor (ux * 2246822519L.toInt() xor uy * 3266489917L.toInt() xor colPack)
       var slot = h and tableMask
       var found = -1
       while (true) {
         val cand = buckets[slot]
         if (cand < 0) break
         val sv = uniqueSrc[cand]
-        if ((positions[sv * 3] * 10000f).roundToInt() == px &&
+        val svColPack = if (colors != null) {
+          val r = (colors[sv * 4].coerceIn(0f, 1f) * 255f).roundToInt()
+          val g = (colors[sv * 4 + 1].coerceIn(0f, 1f) * 255f).roundToInt()
+          val b = (colors[sv * 4 + 2].coerceIn(0f, 1f) * 255f).roundToInt()
+          val a = (colors[sv * 4 + 3].coerceIn(0f, 1f) * 255f).roundToInt()
+          (r shl 24) or (g shl 16) or (b shl 8) or a
+        } else {
+          0
+        }
+        if (svColPack == colPack &&
+          (positions[sv * 3] * 10000f).roundToInt() == px &&
           (positions[sv * 3 + 1] * 10000f).roundToInt() == py &&
           (positions[sv * 3 + 2] * 10000f).roundToInt() == pz &&
           (normals == null || (

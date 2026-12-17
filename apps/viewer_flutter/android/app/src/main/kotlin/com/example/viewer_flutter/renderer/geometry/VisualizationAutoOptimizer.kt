@@ -33,7 +33,7 @@ internal object VisualizationAutoOptimizer {
     val preOptimized: Boolean,
   )
 
-  private const val CACHE_VERSION = "opt_v2"
+  private const val CACHE_VERSION = "opt_v10"
   private const val MAX_CACHE_BYTES = 320L * 1024L * 1024L
 
   fun optimize(
@@ -96,19 +96,6 @@ internal object VisualizationAutoOptimizer {
 
     var current = split.shellBuffer
     val floorAnchors = mutableMapOf<String, FloatArray>()
-    if (isExterior && !isCity) {
-      onProgress("Qavatlar tahlil qilinmoqda…", 0.30f)
-      current = runCatching {
-        VisualizationFloorSlicer.sliceIntoFloorsIfNeeded(
-          current,
-          targetFloors = 8,
-          outFloorAnchors = floorAnchors,
-        )
-      }.getOrElse { error ->
-        Log.w("LumenSample", "AutoOptimizer floor slicing skipped", error)
-        current
-      }
-    }
 
     fun optimizeGeometryAndTextures(
       input: ByteBuffer,
@@ -118,7 +105,10 @@ internal object VisualizationAutoOptimizer {
       var buf = input
       if (reportSubProgress) onProgress("Draw-call va statik geometriya optimizatsiyasi…", 0.45f)
       val batched = runCatching {
-        VisualizationGlbBatcher.mergeByMaterialIfBeneficial(buf)
+        VisualizationGlbBatcher.mergeByMaterialIfBeneficial(
+          buf,
+          maxDrawCalls = VisualizationGlbBatcher.DEFAULT_MAX_DRAW_CALLS,
+        )
       }.getOrElse { error ->
         Log.w("LumenSample", "AutoOptimizer batching skipped", error)
         buf
@@ -126,19 +116,21 @@ internal object VisualizationAutoOptimizer {
       val wasBatched = batched !== buf
       buf = batched
 
-      if (reportSubProgress) onProgress("Takroriy obyektlar instancing qilinmoqda…", 0.60f)
-      val instanced = runCatching {
-        GlbMeshInstancer.instancingIfBeneficial(buf)
-      }.getOrElse { error ->
-        Log.w("LumenSample", "AutoOptimizer instancing skipped", error)
-        GlbMeshInstancer.Result(buf, 0, 0, 0, false)
-      }
-      if (instanced.modified) {
-        Log.i(
-          "LumenSample",
-          "Instanced GLB: ${instanced.originalMeshes} -> ${instanced.uniqueMeshes} unique meshes across ${instanced.totalMeshNodes} nodes",
-        )
-        buf = instanced.buffer
+      if (!wasBatched) {
+        if (reportSubProgress) onProgress("Takroriy obyektlar instancing qilinmoqda…", 0.60f)
+        val instanced = runCatching {
+          GlbMeshInstancer.instancingIfBeneficial(buf)
+        }.getOrElse { error ->
+          Log.w("LumenSample", "AutoOptimizer instancing skipped", error)
+          GlbMeshInstancer.Result(buf, 0, 0, 0, false)
+        }
+        if (instanced.modified) {
+          Log.i(
+            "LumenSample",
+            "Instanced GLB: ${instanced.originalMeshes} -> ${instanced.uniqueMeshes} unique meshes across ${instanced.totalMeshNodes} nodes",
+          )
+          buf = instanced.buffer
+        }
       }
 
       if (!wasBatched) {

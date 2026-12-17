@@ -515,13 +515,13 @@ internal class VisualizationSampleView(
       enabled = true
       homogeneousScaling = true
       minScale = when {
-        drag -> if (isExterior) 0.45f else 0.40f
-        motion -> if (isExterior) 0.55f else 0.44f
+        drag -> if (isExterior) 0.35f else 0.38f
+        motion -> if (isExterior) 0.48f else 0.44f
         else -> if (isExterior) 0.55f else 0.78f
       }
       maxScale = when {
-        drag -> if (isExterior) 0.60f else 0.52f
-        motion -> if (isExterior) 0.74f else 0.58f
+        drag -> if (isExterior) 0.46f else 0.48f
+        motion -> if (isExterior) 0.64f else 0.58f
         else -> if (isExterior) 1.0f else 0.90f
       }
       sharpness = 0.50f
@@ -530,21 +530,26 @@ internal class VisualizationSampleView(
     view.temporalAntiAliasingOptions = View.TemporalAntiAliasingOptions().apply {
       enabled = true
       feedback = when {
-        drag -> 0.14f
+        drag -> 0.12f
         motion -> 0.22f
         else -> 0.34f
       }
       filterWidth = when {
-        drag -> 0.95f
+        drag -> 0.90f
         motion -> 1.05f
         else -> 1.15f
       }
-      boxClipping = View.TemporalAntiAliasingOptions.BoxClipping.ACCURATE
-      preventFlickering = true
-      useYCoCg = true
+      boxClipping = if (drag) {
+        View.TemporalAntiAliasingOptions.BoxClipping.NONE
+      } else {
+        View.TemporalAntiAliasingOptions.BoxClipping.ACCURATE
+      }
+      preventFlickering = !drag
+      useYCoCg = !drag
     }
     val settleTarget = if (isExterior) 6 else 10
     if (!motion && settleFrames < settleTarget) settleFrames = settleTarget
+    lightingDirector.updateInteractiveEffects()
     requestRender()
   }
 

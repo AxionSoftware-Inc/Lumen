@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<RevitAddIns>
+  <AddIn Type="Application">
+    <Name>Lumen 3D Exporter</Name>
+    <Assembly>LumenRevitExporter.dll</Assembly>
+    <ClientId>4F9B3A12-8C44-4E81-A1B2-9D6E7F3C2026</ClientId>
+    <FullClassName>LumenRevitExporter.LumenApp</FullClassName>
+    <VendorId>LUMEN</VendorId>
+    <VendorDescription>Lumen 3D Visualization for Tablets</VendorDescription>
+  </AddIn>
+  <AddIn Type="Command">
+    <Name>Lumen GLB Eksport</Name>
+    <Assembly>LumenRevitExporter.dll</Assembly>
+    <ClientId>8D12C450-19A7-42B6-9A11-3E7B54D91001</ClientId>
+    <FullClassName>LumenRevitExporter.ExportLumenGlbCommand</FullClassName>
+    <Text>Lumen GLB Eksport</Text>
+    <Description>Revit loyihasini PBR teksturalar, instancing va qavatlar bilan Lumen GLB formatida saqlash</Description>
+    <VisibilityMode>AlwaysVisible</VisibilityMode>
+    <VendorId>LUMEN</VendorId>
+  </AddIn>
+  <AddIn Type="Command">
+    <Name>Lumen Planshetga Yuborish</Name>
+    <Assembly>LumenRevitExporter.dll</Assembly>
+    <ClientId>C7A4E918-53F2-4D90-B621-81A39E4D2002</ClientId>
+    <FullClassName>LumenRevitExporter.PushToTabletCommand</FullClassName>
+    <Text>Planshetga Yuborish (ADB)</Text>
+    <Description>Loyihani GLB ga eksport qilib, ulangan Lumen planshetiga to'g'ridan-to'g'ri yuborish</Description>
+    <VisibilityMode>AlwaysVisible</VisibilityMode>
+    <VendorId>LUMEN</VendorId>
+  </AddIn>
+</RevitAddIns>

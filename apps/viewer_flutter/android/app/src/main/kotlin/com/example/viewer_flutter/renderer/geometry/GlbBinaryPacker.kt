@@ -87,6 +87,7 @@ internal class GlbBinaryPacker {
     validIdx: IntArray,
     validIndexCount: Int,
     matIdx: Int,
+    tmpColor: FloatArray? = null,
   ): JSONObject {
     val posBytes = ByteArray(uniqueVerts * 12)
     val posBuf = ByteBuffer.wrap(posBytes).order(ByteOrder.LITTLE_ENDIAN)
@@ -94,6 +95,7 @@ internal class GlbBinaryPacker {
     val normBuf = normBytes?.let { ByteBuffer.wrap(it).order(ByteOrder.LITTLE_ENDIAN) }
     val uvBytes = if (tmpUv != null) ByteArray(uniqueVerts * 8) else null
     val uvBuf = uvBytes?.let { ByteBuffer.wrap(it).order(ByteOrder.LITTLE_ENDIAN) }
+    val colBytes = if (tmpColor != null) ByteArray(uniqueVerts * 4) else null
     val use16Bit = uniqueVerts <= 65535
     val idxBytes = ByteArray(validIndexCount * (if (use16Bit) 2 else 4))
     val idxBuf = ByteBuffer.wrap(idxBytes).order(ByteOrder.LITTLE_ENDIAN)
@@ -125,6 +127,14 @@ internal class GlbBinaryPacker {
       if (uvBuf != null && tmpUv != null) {
         uvBuf.putFloat(tmpUv[sv * 2])
         uvBuf.putFloat(tmpUv[sv * 2 + 1])
+      }
+      if (colBytes != null && tmpColor != null) {
+        val cBase = sv * 4
+        val oBase = u * 4
+        colBytes[oBase] = (tmpColor[cBase].coerceIn(0f, 1f) * 255f + 0.5f).toInt().coerceIn(0, 255).toByte()
+        colBytes[oBase + 1] = (tmpColor[cBase + 1].coerceIn(0f, 1f) * 255f + 0.5f).toInt().coerceIn(0, 255).toByte()
+        colBytes[oBase + 2] = (tmpColor[cBase + 2].coerceIn(0f, 1f) * 255f + 0.5f).toInt().coerceIn(0, 255).toByte()
+        colBytes[oBase + 3] = (tmpColor[cBase + 3].coerceIn(0f, 1f) * 255f + 0.5f).toInt().coerceIn(0, 255).toByte()
       }
     }
     for (i in 0 until validIndexCount) {
@@ -170,6 +180,20 @@ internal class GlbBinaryPacker {
           .put("type", "VEC2"),
       )
       primAttrs.put("TEXCOORD_0", uvAccIdx)
+    }
+
+    if (colBytes != null) {
+      val colBv = appendAlignedBin(colBytes, 34962)
+      val colAccIdx = newAccessors.length()
+      newAccessors.put(
+        JSONObject()
+          .put("bufferView", colBv)
+          .put("componentType", 5121)
+          .put("normalized", true)
+          .put("count", uniqueVerts)
+          .put("type", "VEC4"),
+      )
+      primAttrs.put("COLOR_0", colAccIdx)
     }
 
     val idxBv = appendAlignedBin(idxBytes, 34963)

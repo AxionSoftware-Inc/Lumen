@@ -44,7 +44,9 @@ internal object BuildingStreamingSplitter {
     "floor_", "level_", "qavat_", "etaj_", "storey", "ifcwall", "ifcslab",
     "ifcroof", "ifcwindow", "ifccurtainwall", "ifcdoor", "ifccolumn",
     "ifcbeam", "ifcstair", "ifcbuilding", "ifcsite", "curtain", "mullion",
-    "window", "oyna", "glaz", "glass", "shisha", "stair", "zina",
+    "window", "oyna", "glaz", "glass", "shisha", "stair", "zina", "ramp",
+    "door", "eshik", "panel", "parapet", "sweep", "skylight", "canopy",
+    "signage", "generic", "frame", "ram", "louver", "sunshade",
     "balcony", "balkon", "terrace", "column", "kolon", "beam", "railing",
     "ground", "terrain", "site", "road", "paving", "grass", "water", "batched_large",
   )
@@ -218,8 +220,9 @@ internal object BuildingStreamingSplitter {
       val nodeChildren = nodes.optJSONObject(gn.nodeIdx)?.optJSONArray("children")
       val hasChildren = (nodeChildren?.length() ?: 0) > 0
       val combined = "${gn.name} ${gn.matNames}"
-      val isNamedShell = SHELL_PROTECTED_KEYWORDS.any { combined.contains(it) }
-      val isNamedInterior = INTERIOR_CONTENT_KEYWORDS.any { combined.contains(it) }
+      val isExplicitInteriorNode = gn.name.contains("interior_") || gn.name.contains("_interior")
+      val isNamedShell = !isExplicitInteriorNode && SHELL_PROTECTED_KEYWORDS.any { combined.contains(it) }
+      val isNamedInterior = isExplicitInteriorNode || INTERIOR_CONTENT_KEYWORDS.any { combined.contains(it) }
 
       val insetX = max(0.75f, (gMaxX - gMinX) * 0.04f)
       val insetZ = max(0.75f, (gMaxZ - gMinZ) * 0.04f)
@@ -229,7 +232,10 @@ internal object BuildingStreamingSplitter {
           gn.minY > gMinY + 0.12f && gn.maxY < gMaxY - 0.45f
       val isPropSize = gn.span < buildingSpan * 0.22f && gn.span < 5.5f
 
-      val isInterior = !hasChildren && !isNamedShell && (isNamedInterior || (strictlyInsideEnvelope && isPropSize))
+      // Require explicit interior classification (or Revit Interior_ scope) so architectural
+      // shell elements (doors, storefront panels, skylights, canopies, unnamed structural meshes)
+      // sitting inside the overall building/site envelope are never mistakenly split away.
+      val isInterior = !hasChildren && !isNamedShell && isNamedInterior
       if (isInterior) interiorNodes.add(gn) else shellNodes.add(gn)
     }
 

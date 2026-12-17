@@ -446,8 +446,10 @@ internal class SceneLightingDirector(
   }
 
   fun updateInteractiveEffects() {
-    val ssrEnabled = isExterior && !lightingPreview && !isInteractingOrPresenting()
-    val aoEnabled = !lightingPreview
+    val motion = isInteractingOrPresenting()
+    val ssrEnabled = isExterior && !lightingPreview && !motion
+    val aoEnabled = !lightingPreview && !(motion && isExterior)
+    sunController.setMotionTier(motion)
     setScreenSpaceReflections(ssrEnabled)
     globalIllumination.applyGtao(
       view = view,
@@ -457,7 +459,7 @@ internal class SceneLightingDirector(
       sunDirection = if (isExterior) sunController.direction else interiorLightRig.primaryShadowDir,
       sceneDistance = baseSceneDistanceProvider(),
       isExterior = isExterior,
-      motionTier = false,
+      motionTier = motion,
     )
   }
 
