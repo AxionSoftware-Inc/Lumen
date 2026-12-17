@@ -1,6 +1,7 @@
 package com.example.viewer_flutter.renderer.materials
 
 import org.json.JSONObject
+import com.example.viewer_flutter.renderer.optimizer.ShadowProxyOptimizer
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.util.zip.CRC32
@@ -73,6 +74,7 @@ internal class VisualizationGlbMaterials private constructor(
     val indexed: Boolean,
     val mode: Int,
     val uvDensity: UvDensity? = null,
+    val deformed: Boolean = false,
   )
 
   fun name(id: Int): String = names.getOrNull(id)?.takeIf { it.isNotBlank() } ?: "Material ${id + 1}"
@@ -89,6 +91,60 @@ internal class VisualizationGlbMaterials private constructor(
       }
     }
     return if (named.isNotEmpty()) named.singleOrNull() else byMaterialNames[materialNames]?.singleOrNull()
+  }
+
+  fun shadowProxyPrimitives(node: String, materialNames: List<String>): List<Primitive>? {
+    // Material signatures alone cannot establish which geometry is attached to a renderable.
+    if (node.isBlank()) return null
+    val slots = byNodeName[node]?.singleOrNull() ?: return null
+    return slots.takeIf { slots.size == materialNames.size && slots.indices.all { i ->
+      val name = names.getOrNull(slots[i].material).orEmpty()
+      name.isEmpty() || name == materialNames[i]
+    } }
+  }
+
+  fun shadowTriangleCount(primitive: Primitive): Int {
+    if (primitive.deformed || primitive.mode != 4) return 0
+    val positions = primitive.positions ?: return 0
+    val indices = primitive.indices
+    if (primitive.indexed && indices == null) return 0
+    val count = indices?.count ?: positions.count
+    if (count % 3 != 0 || count / 3 > ShadowProxyOptimizer.MAX_TRIANGLES_PER_PRIMITIVE ||
+      positions.count.toLong() > count.toLong() * 2
+    ) return 0
+    return count / 3
+  }
+
+  fun readShadowMesh(primitive: Primitive): ShadowProxyOptimizer.Mesh? {
+    val triangleCount = shadowTriangleCount(primitive)
+    if (triangleCount == 0) return null
+    val data = binary ?: return null
+    val accessor = primitive.positions ?: return null
+    val positions = FloatArray(accessor.count * 3)
+    for (i in 0 until accessor.count) {
+      val offset = accessor.offset + i * accessor.stride
+      for (axis in 0..2) {
+        val value = data.getFloat(offset + axis * 4)
+        if (!value.isFinite()) return null
+        positions[3*i + axis] = value
+      }
+    }
+    val indices = IntArray(triangleCount * 3)
+    val indexAccessor = primitive.indices
+    for (i in indices.indices) {
+      val index = if (indexAccessor == null) i else {
+        val offset = indexAccessor.offset + i * indexAccessor.stride
+        when (indexAccessor.type) {
+          5121 -> data.get(offset).toInt() and 0xff
+          5123 -> data.getShort(offset).toInt() and 0xffff
+          5125 -> data.getInt(offset)
+          else -> return null
+        }
+      }
+      if (index !in 0 until accessor.count) return null
+      indices[i] = index
+    }
+    return ShadowProxyOptimizer.Mesh(positions, indices)
   }
 
   fun hit(primitive: Primitive, origin: FloatArray, direction: FloatArray, depth: Float): Float? {
@@ -347,6 +403,7 @@ internal class VisualizationGlbMaterials private constructor(
             primitive.has("indices"),
             primitive.optInt("mode", 4),
             uvDensity,
+            deformed = primitive.has("targets") || attrs?.has("JOINTS_0") == true,
           )
         }
       }
