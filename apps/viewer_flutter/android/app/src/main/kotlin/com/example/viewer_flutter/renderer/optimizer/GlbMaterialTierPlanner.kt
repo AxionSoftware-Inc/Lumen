@@ -61,6 +61,7 @@ internal object GlbMaterialTierPlanner {
     val bakeVertexColor: Boolean,
     val texCoordIndex: Int,
     val refs: MutableList<PrimRef> = mutableListOf(),
+    val atlasRegions: MutableMap<Int, GlbTextureAtlas.Region> = HashMap(),
     val overrideColorPerRef: MutableMap<PrimRef, FloatArray> = HashMap(),
     var anyDoubleSided: Boolean = false,
     var totalTris: Int = 0,

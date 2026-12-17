@@ -1,4 +1,4 @@
-﻿package com.example.viewer_flutter.renderer.optimizer
+package com.example.viewer_flutter.renderer.optimizer
 import com.example.viewer_flutter.renderer.geometry.InteriorStreamingController
 
 import com.example.viewer_flutter.renderer.geometry.GlbBinaryPacker
@@ -35,7 +35,7 @@ internal object VisualizationAutoOptimizer {
     val preOptimized: Boolean,
   )
 
-  private const val CACHE_VERSION = "opt_v12"
+  private const val CACHE_VERSION = "opt_v13_atlas"
   private const val MAX_CACHE_BYTES = 320L * 1024L * 1024L
 
   fun optimize(
@@ -67,19 +67,25 @@ internal object VisualizationAutoOptimizer {
         val anchors = readAnchors(cachedAnchors)
         val texBindings = readTexBindings(cachedTexMap)
         val streamChunks = readStreamChunks(cachedStreamMeta, streamDir)
-        onProgress("Sahna tayyorlanmoqda…", 0.90f)
-        Log.i(
-          "LumenSample",
-          "AutoOptimizer cache hit ($key): ${cachedGlb.length() / 1024}KB (streamChunks=${streamChunks.size}, compressedTex=${texBindings.size})",
-        )
-        return OptimizedModel(
-          buffer = mapped,
-          floorAnchors = anchors,
-          shellTexBindings = texBindings,
-          streamingChunks = streamChunks,
-          fromCache = true,
-          preOptimized = true,
-        )
+        val compressedFiles = File(cacheDir, "tex")
+        val atlasPagesAvailable = (texBindings + streamChunks.flatMap { it.texBindings })
+          .filter { it.maxMipLevels != Int.MAX_VALUE }
+          .all { File(compressedFiles, it.ltexFileName).length() >= 28L }
+        if (atlasPagesAvailable) {
+          onProgress("Sahna tayyorlanmoqda…", 0.90f)
+          Log.i(
+            "LumenSample",
+            "AutoOptimizer cache hit ($key): ${cachedGlb.length() / 1024}KB (streamChunks=${streamChunks.size}, compressedTex=${texBindings.size})",
+          )
+          return OptimizedModel(
+            buffer = mapped,
+            floorAnchors = anchors,
+            shellTexBindings = texBindings,
+            streamingChunks = streamChunks,
+            fromCache = true,
+            preOptimized = true,
+          )
+        }
       }
     }
 

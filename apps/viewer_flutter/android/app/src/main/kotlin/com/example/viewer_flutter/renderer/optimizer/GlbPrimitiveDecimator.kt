@@ -67,6 +67,7 @@ internal object GlbPrimitiveDecimator {
         GlbBinaryPacker.readAccInfo(accessors, bufferViews, binStart, attrs.optInt("COLOR_0", -1))
       } else null
 
+      val atlasRegion = bucket.atlasRegions[ref.srcMatIdx]
       val m = ref.world
       val nm = GlbMatrixMath.normalMatrix3(m)
       val tintRgba = bucket.overrideColorPerRef[ref] ?: floatArrayOf(1f, 1f, 1f, 1f)
@@ -123,6 +124,11 @@ internal object GlbPrimitiveDecimator {
           } else {
             tmpUv[vi * 2] = 0f; tmpUv[vi * 2 + 1] = 0f
           }
+        }
+
+        if (atlasRegion != null && tmpUv != null) {
+          tmpUv[vi * 2] = atlasRegion.u(tmpUv[vi * 2])
+          tmpUv[vi * 2 + 1] = atlasRegion.v(tmpUv[vi * 2 + 1])
         }
 
         if (tmpColor != null) {

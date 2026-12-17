@@ -1,4 +1,4 @@
-﻿package com.example.viewer_flutter.renderer.optimizer
+package com.example.viewer_flutter.renderer.optimizer
 
 import com.example.viewer_flutter.renderer.geometry.GlbBinaryPacker
 import android.graphics.Bitmap
@@ -57,7 +57,7 @@ internal object GlbTextureOptimizer {
     var needsDownscale = false
     for (i in 0 until images.length()) {
       val img = images.optJSONObject(i) ?: continue
-      if (img.optString("mimeType").equals("image/ktx2", ignoreCase = true)) continue
+      if (GlbTextureAtlas.isAtlasImage(img) || img.optString("mimeType").equals("image/ktx2", ignoreCase = true)) continue
       val bvIdx = img.optInt("bufferView", -1)
       if (bvIdx !in 0 until bufferViews.length()) continue
       val bv = bufferViews.getJSONObject(bvIdx)
@@ -100,6 +100,7 @@ internal object GlbTextureOptimizer {
     sourceData: ByteBuffer,
     sourceBufferViews: JSONArray,
     binStart: Int,
+    alreadyPacked: Set<JSONObject> = emptySet(),
     appendBin: (ByteArray) -> Int,
   ) {
     val images = root.optJSONArray("images") ?: return
@@ -107,6 +108,7 @@ internal object GlbTextureOptimizer {
     val boundsOpts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
     for (i in 0 until images.length()) {
       val img = images.optJSONObject(i) ?: continue
+      if (img in alreadyPacked) continue
       val origBvIdx = img.optInt("bufferView", -1)
       if (origBvIdx >= 0 && origBvIdx < sourceBufferViews.length()) {
         val imgName = img.optString("name").lowercase(Locale.ROOT)
@@ -118,7 +120,7 @@ internal object GlbTextureOptimizer {
           val rawBytes = ByteArray(bvLen)
           sourceData.position(bvOff)
           sourceData.get(rawBytes)
-          if (origMime.equals("image/ktx2", ignoreCase = true)) {
+          if (GlbTextureAtlas.isAtlasImage(img) || origMime.equals("image/ktx2", ignoreCase = true)) {
             appendBin(rawBytes) to origMime
           } else {
             BitmapFactory.decodeByteArray(rawBytes, 0, rawBytes.size, boundsOpts)
