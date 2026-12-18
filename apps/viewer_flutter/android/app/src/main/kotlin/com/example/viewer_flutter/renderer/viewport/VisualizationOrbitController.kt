@@ -1,7 +1,9 @@
 package com.example.viewer_flutter.renderer.viewport
 
+import kotlin.math.abs
 import kotlin.math.atan2
 import kotlin.math.cos
+import kotlin.math.exp
 import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.sin
@@ -50,8 +52,19 @@ internal class VisualizationOrbitController {
       pitch = clampPitchForGround(pitch)
     }
 
+  private var velocityYaw = 0.0
+  private var velocityPitch = 0.0
+
+  val isCoasting: Boolean
+    get() = abs(velocityYaw) > INERTIA_STOP_EPS || abs(velocityPitch) > INERTIA_STOP_EPS
+
   val effectiveHorizontalSign: Double
     get() = if (invertHorizontal) -1.0 else 1.0
+
+  fun stopInertia() {
+    velocityYaw = 0.0
+    velocityPitch = 0.0
+  }
 
   fun configure(
     roomCenter: FloatArray,
@@ -77,6 +90,7 @@ internal class VisualizationOrbitController {
     panX = 0.0
     panY = 0.0
     panZ = 0.0
+    stopInertia()
   }
 
   /** Unified 1-finger orbit gesture across all bundled and imported projects. */
@@ -84,6 +98,33 @@ internal class VisualizationOrbitController {
     val step = ORBIT_SENSITIVITY * sensitivityMultiplier.coerceIn(0.35, 3.0)
     yaw += deltaX * step * effectiveHorizontalSign
     pitch = clampPitchForGround(pitch + deltaY * step)
+  }
+
+  /** Samples angular velocity during a 1-finger orbit drag for smooth post-release coasting. */
+  fun recordOrbitVelocity(deltaX: Float, deltaY: Float, dtSeconds: Double) {
+    if (!dtSeconds.isFinite() || dtSeconds < 0.002 || dtSeconds > 0.12) return
+    val step = ORBIT_SENSITIVITY * sensitivityMultiplier.coerceIn(0.35, 3.0)
+    val instYaw = (deltaX * step * effectiveHorizontalSign / dtSeconds).coerceIn(-MAX_INERTIA_RAD_PER_SEC, MAX_INERTIA_RAD_PER_SEC)
+    val instPitch = (deltaY * step / dtSeconds).coerceIn(-MAX_INERTIA_RAD_PER_SEC, MAX_INERTIA_RAD_PER_SEC)
+    velocityYaw = velocityYaw * 0.55 + instYaw * 0.45
+    velocityPitch = velocityPitch * 0.55 + instPitch * 0.45
+  }
+
+  /** Advances post-release orbital inertia by [dtSeconds]; returns true while still coasting. */
+  fun stepInertia(dtSeconds: Double): Boolean {
+    if (!isCoasting) return false
+    val dt = dtSeconds.coerceIn(0.001, 0.05)
+    yaw += velocityYaw * dt
+    val candidatePitch = pitch + velocityPitch * dt
+    val clampedPitch = clampPitchForGround(candidatePitch)
+    pitch = clampedPitch
+    if (clampedPitch != candidatePitch) velocityPitch = 0.0
+    val decay = exp(-INERTIA_DAMPING * dt)
+    velocityYaw *= decay
+    velocityPitch *= decay
+    if (abs(velocityYaw) <= INERTIA_STOP_EPS) velocityYaw = 0.0
+    if (abs(velocityPitch) <= INERTIA_STOP_EPS) velocityPitch = 0.0
+    return true
   }
 
   /** Unified 2-finger pinch-zoom + screen-space pan, or 1-finger pan mode. */
@@ -95,12 +136,14 @@ internal class VisualizationOrbitController {
     viewportWidth: Int,
     viewportHeight: Int,
     zoomRatio: Float = 1f,
+    fovDegrees: Double = 45.0,
   ) {
+    stopInertia()
     val safeRatio = if (invertZoom && zoomRatio > 0.01f) 1f / zoomRatio else zoomRatio
     val nextDistance = (distance * safeRatio.coerceIn(0.67f, 1.5f))
       .coerceIn(minDistance, maxDistance)
     val vh = viewportHeight.coerceAtLeast(1)
-    val units = 2.0 * tan(Math.PI / 8.0) / vh
+    val units = 2.0 * tan(Math.toRadians(fovDegrees.coerceIn(20.0, 110.0) * 0.5)) / vh
     val midX = viewportWidth * 0.5
     val midY = vh * 0.5
     val right = ((fromX - midX) * distance - (toX - midX) * nextDistance) * units
@@ -114,6 +157,14 @@ internal class VisualizationOrbitController {
     }
     distance = nextDistance
     pitch = clampPitchForGround(pitch)
+  }
+
+  fun clampTargetYForPose(candidateY: Double, candidateDistance: Double, candidatePitch: Double): Double {
+    val floor = groundFloorY ?: return candidateY
+    if (freeOrbit) return candidateY
+    val minEyeY = floor + 0.25
+    val minTargetY = minEyeY - candidateDistance * sin(candidatePitch)
+    return max(candidateY, max(floor + 0.15, minTargetY))
   }
 
   private fun clampPitchForGround(candidatePitch: Double): Double {
@@ -145,6 +196,7 @@ internal class VisualizationOrbitController {
   }
 
   fun setFromPose(pose: VisualizationCameraPose) {
+    stopInertia()
     yaw = pose.yaw
     pitch = pose.pitch.coerceIn(minPitch, maxPitch)
     distance = pose.focusDistance.coerceIn(minDistance, maxDistance)
@@ -156,5 +208,8 @@ internal class VisualizationOrbitController {
 
   companion object {
     internal const val ORBIT_SENSITIVITY = 0.0032
+    private const val MAX_INERTIA_RAD_PER_SEC = 4.5
+    private const val INERTIA_DAMPING = 7.5
+    private const val INERTIA_STOP_EPS = 1e-3
   }
 }

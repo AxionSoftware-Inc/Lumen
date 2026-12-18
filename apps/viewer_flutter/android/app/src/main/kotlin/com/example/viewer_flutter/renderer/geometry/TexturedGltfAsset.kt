@@ -231,7 +231,7 @@ internal class TexturedGltfAsset private constructor(
       Log.i("LumenSample", "Mapped untextured architectural surfaces: $scannedPrimitives")
       Log.i("LumenSample", "Disabled opaque shadows for $transparentCasters transparent renderables; screen-space materials: $screenSpaceMaterials")
       scene.addEntities(asset.entities)
-      val explorer = VisualizationBuildingExplorer(engine, asset, floorAnchors, shadowProxy::setVisible)
+      val explorer = VisualizationBuildingExplorer(engine, asset, floorAnchors, streamingChunks, shadowProxy::setVisible)
       if (explorer.floorCount >= 2) {
         buildingExplorer = explorer
         Log.i("LumenSample", "Building explorer ready: ${explorer.floorCount} floors")

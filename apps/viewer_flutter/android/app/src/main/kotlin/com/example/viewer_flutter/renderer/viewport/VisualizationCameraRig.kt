@@ -61,6 +61,7 @@ internal class VisualizationCameraRig(
   var walkRight = 0.0
   var walkForward = 0.0
   private var lastNavigationFrame = 0L
+  private var lastInertiaFrame = 0L
 
   var cameraDirty = true
   var fovDegrees = 45.0
@@ -83,7 +84,7 @@ internal class VisualizationCameraRig(
     get() = walking != null && (walkRight != 0.0 || walkForward != 0.0)
 
   val isAnimating: Boolean
-    get() = presentationMode || isFlying || isWalkMoving
+    get() = presentationMode || isFlying || isWalkMoving || orbit.isCoasting
 
   fun configureForScene(
     asset: TexturedGltfAsset,
@@ -181,6 +182,8 @@ internal class VisualizationCameraRig(
   }
 
   fun setPose(pose: VisualizationCameraPose) {
+    orbit.stopInertia()
+    lastInertiaFrame = 0L
     if (pose.walk) {
       if (walking == null && orbitBeforeWalk == null) orbitBeforeWalk = orbitPose()
       walking = pose
@@ -217,6 +220,8 @@ internal class VisualizationCameraRig(
 
   fun setWalk(enabled: Boolean): Boolean {
     stopFlight()
+    orbit.stopInertia()
+    lastInertiaFrame = 0L
     val spawn = entrance
     if (enabled && spawn != null && walking == null) {
       orbitBeforeWalk = orbitPose()
@@ -243,6 +248,8 @@ internal class VisualizationCameraRig(
   }
 
   fun beginFlight(route: List<VisualizationCameraPose>, durationNs: Double = 1_850_000_000.0) {
+    orbit.stopInertia()
+    lastInertiaFrame = 0L
     val from = currentPose()
     flightQueue.clear()
     flightQueue.addAll(route.drop(1))
@@ -265,7 +272,33 @@ internal class VisualizationCameraRig(
     markDirty()
   }
 
+  fun focusOnWorldPoint(wx: Double, wy: Double, wz: Double, durationNs: Double = 620_000_000.0) {
+    val yaw = orbit.yaw
+    val pitch = orbit.pitch
+    val nextDist = (orbit.distance * 0.55).coerceIn(orbit.minDistance, orbit.maxDistance)
+    val safeTargetY = orbit.clampTargetYForPose(wy, nextDist, pitch)
+    val flat = nextDist * cos(pitch)
+    val targetPose = VisualizationCameraPose(
+      x = wx + flat * cos(yaw),
+      y = safeTargetY + nextDist * sin(pitch),
+      z = wz + flat * sin(yaw),
+      yaw = yaw,
+      pitch = pitch,
+      focusDistance = nextDist,
+      walk = false,
+    )
+    beginFlight(listOf(targetPose), durationNs)
+  }
+
+  fun flyToOverview(durationNs: Double = 750_000_000.0): Boolean {
+    val overview = bookmarks?.all()?.firstOrNull { it.id == "overview" }?.pose ?: return false
+    beginFlight(listOf(overview), durationNs)
+    return true
+  }
+
   fun setPresentation(enabled: Boolean) {
+    orbit.stopInertia()
+    lastInertiaFrame = 0L
     presentationMode = enabled
     presentationLastNanos = 0L
     presentationElapsed = 0.0
@@ -300,7 +333,8 @@ internal class VisualizationCameraRig(
           onNavigationStateChanged(walking != null, false)
         }
       }
-    } else {
+    } else if (walking != null) {
+      lastInertiaFrame = 0L
       val walk = walking ?: return
       if (walkRight == 0.0 && walkForward == 0.0) return
       val delta = if (lastNavigationFrame == 0L) 0.0 else ((time - lastNavigationFrame) * 1e-9).coerceIn(0.0, 0.05)
@@ -318,6 +352,16 @@ internal class VisualizationCameraRig(
           z = next.z.coerceIn(center[2] - range, center[2] + range),
         )
       }
+    } else if (!presentationMode && orbit.isCoasting) {
+      val dt = if (lastInertiaFrame == 0L) 0.016 else ((time - lastInertiaFrame) * 1e-9).coerceIn(0.001, 0.05)
+      lastInertiaFrame = time
+      if (!orbit.stepInertia(dt)) {
+        lastInertiaFrame = 0L
+        return
+      }
+    } else {
+      lastInertiaFrame = 0L
+      return
     }
     cameraDirty = true
     onCameraInvalidated()

@@ -250,6 +250,7 @@ internal class VisualizationChannelBridge(
               "labels" to (explorer?.floorLabels ?: emptyList<String>()),
               "selected" to explorer?.selectedFloorIndex,
               "explode" to (explorer?.targetExplode ?: 0f).toDouble(),
+              "supportsExplode" to (explorer?.supportsExplode ?: false),
             ),
           )
         }
@@ -269,7 +270,9 @@ internal class VisualizationChannelBridge(
               host.cameraRig.beginFlight(listOf(it))
             }
           } else {
-            host.cameraRig.beginFlight(listOf(host.cameraRig.orbitPose()))
+            if (!host.cameraRig.flyToOverview()) {
+              host.cameraRig.beginFlight(listOf(host.cameraRig.orbitPose()))
+            }
           }
           host.waterReflection?.invalidate()
           host.onSettleAndRender(4)

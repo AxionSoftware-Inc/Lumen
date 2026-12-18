@@ -49,6 +49,10 @@ internal class VisualizationViewportTouchController(
   private var lastY = 0f
   private var lastSpan = 0f
   private var lastPointerCount = 0
+  private var lastMoveTimeNs = 0L
+  private var lastTapUpMs = 0L
+  private var lastTapUpX = 0f
+  private var lastTapUpY = 0f
   private val minimumPinchSpan = 24f * context.resources.displayMetrics.density
 
   fun attachTo(surface: SurfaceView) {
@@ -57,6 +61,8 @@ internal class VisualizationViewportTouchController(
       when (event.actionMasked) {
         MotionEvent.ACTION_DOWN -> {
           onTouchDown()
+          cameraRig.orbit.stopInertia()
+          lastMoveTimeNs = 0L
           if (cameraRig.cancelPresentationIfActive()) {
             onPresentationCancelled()
           }
@@ -68,10 +74,16 @@ internal class VisualizationViewportTouchController(
           onInteractionChange(true)
         }
         MotionEvent.ACTION_POINTER_DOWN -> {
+          cameraRig.orbit.stopInertia()
+          lastMoveTimeNs = 0L
           touchMoved = true
           updateGesture(event, applyMovement = false)
         }
-        MotionEvent.ACTION_POINTER_UP -> updateGesture(event, applyMovement = false, skip = event.actionIndex)
+        MotionEvent.ACTION_POINTER_UP -> {
+          cameraRig.orbit.stopInertia()
+          lastMoveTimeNs = 0L
+          updateGesture(event, applyMovement = false, skip = event.actionIndex)
+        }
         MotionEvent.ACTION_MOVE -> {
           if (!materialMode || touchMoved) {
             updateGesture(event, applyMovement = true)
@@ -81,6 +93,13 @@ internal class VisualizationViewportTouchController(
           }
         }
         MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+          val wasOrbitDrag = event.actionMasked == MotionEvent.ACTION_UP &&
+            touchMoved && !panMode && cameraRig.walking == null && lastPointerCount == 1
+          val timeSinceMoveNs = System.nanoTime() - lastMoveTimeNs
+          if (!wasOrbitDrag || lastMoveTimeNs == 0L || timeSinceMoveNs > 90_000_000L) {
+            cameraRig.orbit.stopInertia()
+          }
+          lastMoveTimeNs = 0L
           lastPointerCount = 0
           onScheduleSettle()
           if (event.actionMasked == MotionEvent.ACTION_UP && !touchMoved) {
@@ -90,6 +109,19 @@ internal class VisualizationViewportTouchController(
               }
             } else if (cameraRig.walking != null) {
               teleportToTap(event.x.toInt(), event.y.toInt())
+            } else {
+              val nowMs = android.os.SystemClock.uptimeMillis()
+              val isDoubleTap = lastTapUpMs != 0L &&
+                (nowMs - lastTapUpMs) <= 280L &&
+                hypot(event.x - lastTapUpX, event.y - lastTapUpY) <= touchSlop * 2.5f
+              if (isDoubleTap) {
+                lastTapUpMs = 0L
+                focusOrResetOnDoubleTap(event.x.toInt(), event.y.toInt())
+              } else {
+                lastTapUpMs = nowMs
+                lastTapUpX = event.x
+                lastTapUpY = event.y
+              }
             }
           }
         }
@@ -129,7 +161,7 @@ internal class VisualizationViewportTouchController(
     onApplyCameraNow()
     val model = camera.getModelMatrix(FloatArray(16))
     val origin = floatArrayOf(model[12], model[13], model[14], 1f)
-    val fov = tan(Math.PI / 8.0).toFloat()
+    val fov = tan(Math.toRadians(cameraRig.fovDegrees * 0.5)).toFloat()
     val horizontal = (2f * (x + 0.5f) - viewportWidth) / viewportHeight * fov
     val vertical = (viewportHeight - 2f * (y + 0.5f)) / viewportHeight * fov
     val ray = FloatArray(4)
@@ -158,7 +190,7 @@ internal class VisualizationViewportTouchController(
     }
     onApplyCameraNow()
     val model = camera.getModelMatrix(FloatArray(16))
-    val fov = tan(Math.PI / 8.0).toFloat()
+    val fov = tan(Math.toRadians(cameraRig.fovDegrees * 0.5)).toFloat()
     val horizontal = (2f * (x + 0.5f) - viewportWidth) / viewportHeight * fov
     val vertical = (viewportHeight - 2f * (y + 0.5f)) / viewportHeight * fov
     val ray = FloatArray(3)
@@ -203,6 +235,43 @@ internal class VisualizationViewportTouchController(
     onRequestPickRender()
   }
 
+  private fun focusOrResetOnDoubleTap(x: Int, y: Int) {
+    val asset = sampleProvider()?.takeUnless { it.isLoading }
+    val (viewportWidth, viewportHeight) = viewportSizeProvider()
+    if (asset == null || !hasSwapChain() || x !in 0 until viewportWidth || y !in 0 until viewportHeight) {
+      return
+    }
+    onApplyCameraNow()
+    val model = camera.getModelMatrix(FloatArray(16))
+    val fov = tan(Math.toRadians(cameraRig.fovDegrees * 0.5)).toFloat()
+    val horizontal = (2f * (x + 0.5f) - viewportWidth) / viewportHeight * fov
+    val vertical = (viewportHeight - 2f * (y + 0.5f)) / viewportHeight * fov
+    val ray = FloatArray(3)
+    for (axis in 0..2) {
+      ray[axis] = model[axis] * horizontal + model[4 + axis] * vertical - model[8 + axis]
+    }
+    val near = camera.near
+    val generation = ++pickGeneration
+    view.pick(x, viewportHeight - 1 - y, pickHandler) { hit ->
+      if (isDisposed() || materialMode || cameraRig.walking != null ||
+        generation != pickGeneration || sampleProvider() !== asset
+      ) {
+        return@pick
+      }
+      val maxReach = max(120.0, cameraRig.baseSceneDistance * 4.0)
+      val depth = if (hit.renderable != 0 && hit.depth > 0f) (near / hit.depth).toDouble() else Double.NaN
+      if (depth.isFinite() && depth in 0.2..maxReach) {
+        val hx = model[12] + ray[0] * depth
+        val hy = model[13] + ray[1] * depth
+        val hz = model[14] + ray[2] * depth
+        cameraRig.focusOnWorldPoint(hx, hy, hz)
+      } else {
+        cameraRig.flyToOverview()
+      }
+    }
+    onRequestPickRender()
+  }
+
   private fun updateGesture(event: MotionEvent, applyMovement: Boolean, skip: Int = -1) {
     val count = event.pointerCount - if (skip >= 0) 1 else 0
     if (count !in 1..2) {
@@ -233,10 +302,28 @@ internal class VisualizationViewportTouchController(
           cameraRig.moveWalkForward((span - lastSpan) * 0.012 * zoomSign)
         }
       } else if (count == 2 || panMode) {
+        cameraRig.orbit.stopInertia()
+        lastMoveTimeNs = 0L
         val zoomRatio = if (count == 2 && span > 0f) lastSpan / span else 1f
-        cameraRig.orbit.panAndZoom(lastX, lastY, x, y, viewportWidth, viewportHeight, zoomRatio)
+        cameraRig.orbit.panAndZoom(
+          lastX,
+          lastY,
+          x,
+          y,
+          viewportWidth,
+          viewportHeight,
+          zoomRatio,
+          fovDegrees = cameraRig.fovDegrees,
+        )
       } else {
-        cameraRig.orbit.orbitBy(x - lastX, y - lastY)
+        val nowNs = System.nanoTime()
+        val dx = x - lastX
+        val dy = y - lastY
+        cameraRig.orbit.orbitBy(dx, dy)
+        if (lastMoveTimeNs != 0L) {
+          cameraRig.orbit.recordOrbitVelocity(dx, dy, (nowNs - lastMoveTimeNs) * 1e-9)
+        }
+        lastMoveTimeNs = nowNs
       }
       cameraRig.markDirty()
     }

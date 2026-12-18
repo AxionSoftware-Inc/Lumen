@@ -15,10 +15,12 @@ internal class VisualizationBuildingExplorer(
   private val engine: Engine,
   asset: FilamentAsset,
   floorAnchors: Map<String, FloatArray> = emptyMap(),
+  streamingChunks: List<InteriorStreamingController.FloorChunkMetadata> = emptyList(),
   private val onFloorVisibilityChanged: (Int, Boolean) -> Unit = { _, _ -> },
 ) {
   data class FloorNode(
     val index: Int,
+    val streamFloorIndex: Int = index,
     val name: String,
     val label: String,
     val entity: Int,
@@ -38,12 +40,15 @@ internal class VisualizationBuildingExplorer(
   private val floorStep: Float
   private val workingTransform = FloatArray(16)
 
+  val supportsExplode: Boolean
   var targetExplode: Float = 0f
     private set
   var currentExplode: Float = 0f
     private set
   var selectedFloorIndex: Int? = null
     private set
+  val selectedStreamFloorIndex: Int?
+    get() = selectedFloorIndex?.let { floors.getOrNull(it)?.streamFloorIndex }
   private var lastFrameNanos: Long = 0L
 
   // Per-floor animated Y offset and visibility.
@@ -112,11 +117,37 @@ internal class VisualizationBuildingExplorer(
     }
 
     // Sort bottom-to-top by world Y so Floor 1 is ground floor.
-    discovered.sortBy { it.centerY }
+    if (discovered.size < 2 && streamingChunks.size >= 2) {
+      discovered.clear()
+      val ident = FloatArray(16).apply { this[0] = 1f; this[5] = 1f; this[10] = 1f; this[15] = 1f }
+      streamingChunks.sortedBy { it.centerY }.forEachIndexed { idx, chunk ->
+        discovered.add(
+          FloorNode(
+            index = idx,
+            streamFloorIndex = chunk.floorIndex,
+            name = "chunk_${chunk.floorIndex}",
+            label = "${idx + 1}-qavat",
+            entity = 0,
+            baseTransform = ident,
+            centerX = chunk.centerX,
+            centerY = chunk.centerY,
+            centerZ = chunk.centerZ,
+            halfX = max(chunk.halfX, 0.5f),
+            halfY = max(chunk.halfY, 0.5f),
+            halfZ = max(chunk.halfZ, 0.5f),
+            anchorX = chunk.centerX,
+            anchorZ = chunk.centerZ,
+          ),
+        )
+      }
+    } else {
+      discovered.sortBy { it.centerY }
+    }
     floors = discovered.mapIndexed { idx, node ->
-      entityToFloorIndex[node.entity] = idx
+      if (node.entity != 0) entityToFloorIndex[node.entity] = idx
       node.copy(index = idx, label = "${idx + 1}-qavat")
     }
+    supportsExplode = floors.any { it.entity != 0 }
     currentOffsets = FloatArray(floors.size)
     targetOffsets = FloatArray(floors.size)
 
@@ -148,9 +179,11 @@ internal class VisualizationBuildingExplorer(
     for (i in floors.indices) {
       val entity = floors[i].entity
       val visible = sel == null || i <= sel
-      val instance = rm.getInstance(entity)
-      if (instance != 0) rm.setLayerMask(instance, 0xff, if (visible) 1 else 0)
-      onFloorVisibilityChanged(entity, visible)
+      if (entity != 0) {
+        val instance = rm.getInstance(entity)
+        if (instance != 0) rm.setLayerMask(instance, 0xff, if (visible) 1 else 0)
+        onFloorVisibilityChanged(entity, visible)
+      }
       val explodeOffset = i * floorStep * targetExplode
       if (sel == null) {
         targetOffsets[i] = explodeOffset
@@ -186,11 +219,13 @@ internal class VisualizationBuildingExplorer(
         currentOffsets[i] = targetOffsets[i]
       }
       val node = floors[i]
-      val ti = tm.getInstance(node.entity)
-      if (ti != 0) {
-        System.arraycopy(node.baseTransform, 0, workingTransform, 0, 16)
-        workingTransform[13] += currentOffsets[i]
-        tm.setTransform(ti, workingTransform)
+      if (node.entity != 0) {
+        val ti = tm.getInstance(node.entity)
+        if (ti != 0) {
+          System.arraycopy(node.baseTransform, 0, workingTransform, 0, 16)
+          workingTransform[13] += currentOffsets[i]
+          tm.setTransform(ti, workingTransform)
+        }
       }
     }
     return moving

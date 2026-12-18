@@ -92,4 +92,44 @@ class VisualizationOrbitControllerTest {
     c.orbitBy(0f, -1000f)
     assertTrue("freeOrbit should allow steep upward pitch beyond -0.75", c.pitch < -1.0)
   }
+
+  @Test
+  fun `orbitInertiaCoastsSmoothlyAndStopsCleanly`() {
+    val c = VisualizationOrbitController().apply {
+      configure(floatArrayOf(0f, 0f, 0f), 0.0, 0.25, 10.0, 0.2, 100.0, isExterior = true)
+    }
+    c.recordOrbitVelocity(deltaX = 48f, deltaY = 0f, dtSeconds = 0.016)
+    c.recordOrbitVelocity(deltaX = 48f, deltaY = 0f, dtSeconds = 0.016)
+    assertTrue("Controller should enter coasting state after active drag velocity", c.isCoasting)
+
+    val yawAfterDrag = c.yaw
+    assertTrue("stepInertia should advance yaw", c.stepInertia(0.016))
+    val yawStep1 = c.yaw
+    assertTrue("Yaw should advance in drag direction during coasting", yawStep1 > yawAfterDrag)
+
+    for (i in 0 until 80) {
+      c.stepInertia(0.03)
+    }
+    assertTrue("Inertia should naturally damp to stop", !c.isCoasting)
+
+    c.recordOrbitVelocity(deltaX = 40f, deltaY = 0f, dtSeconds = 0.016)
+    c.stopInertia()
+    assertTrue("stopInertia must clear coasting immediately", !c.isCoasting)
+  }
+
+  @Test
+  fun `panAndZoomScalesAccuratelyWithCustomFov`() {
+    val narrow = VisualizationOrbitController().apply {
+      configure(floatArrayOf(0f, 0f, 0f), 0.0, 0.0, 10.0, 0.2, 100.0, isExterior = true)
+    }
+    val wide = VisualizationOrbitController().apply {
+      configure(floatArrayOf(0f, 0f, 0f), 0.0, 0.0, 10.0, 0.2, 100.0, isExterior = true)
+    }
+    narrow.panAndZoom(100f, 500f, 200f, 500f, 1000, 1000, zoomRatio = 1f, fovDegrees = 35.0)
+    wide.panAndZoom(100f, 500f, 200f, 500f, 1000, 1000, zoomRatio = 1f, fovDegrees = 75.0)
+    assertTrue(
+      "Wider FOV should pan farther in world units for same screen drag (wide=${kotlin.math.abs(wide.panZ)} narrow=${kotlin.math.abs(narrow.panZ)})",
+      kotlin.math.abs(wide.panZ) > kotlin.math.abs(narrow.panZ) * 2.0,
+    )
+  }
 }

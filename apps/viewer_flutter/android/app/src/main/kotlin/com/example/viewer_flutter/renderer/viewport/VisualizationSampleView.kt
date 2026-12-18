@@ -1,13 +1,17 @@
 package com.example.viewer_flutter.renderer.viewport
 
 import android.content.Context
+import android.content.res.ColorStateList
 import android.graphics.BitmapFactory
+import android.graphics.drawable.GradientDrawable
 import android.util.Log
 import android.view.Choreographer
 import android.view.Surface
 import android.view.SurfaceView
 import android.view.View as AndroidView
 import android.widget.FrameLayout
+import android.widget.LinearLayout
+import android.widget.ProgressBar
 import android.widget.TextView
 import com.example.viewer_flutter.renderer.city.VisualizationBackgroundCity
 import com.example.viewer_flutter.renderer.environment.PROCEDURAL_SKY_LAYER
@@ -95,7 +99,9 @@ internal class VisualizationSampleView(
 ) : PlatformView, UiHelper.RendererCallback, Choreographer.FrameCallback, VisualizationChannelBridge.Host {
   private val container = FrameLayout(context)
   override val surface = SurfaceView(context)
+  private val loadingPill = LinearLayout(context)
   private val loadingLabel = TextView(context)
+  private val loadingProgress = ProgressBar(context, null, android.R.attr.progressBarStyleHorizontal)
   private val ui = UiHelper(UiHelper.ContextErrorPolicy.DONT_CHECK)
 
   private val engine: Engine
@@ -215,16 +221,50 @@ internal class VisualizationSampleView(
     get() = swapChain != null
 
   init {
+    val density = context.resources.displayMetrics.density
     container.addView(surface, FrameLayout.LayoutParams(-1, -1))
+    loadingPill.apply {
+      orientation = LinearLayout.VERTICAL
+      gravity = android.view.Gravity.CENTER_HORIZONTAL
+      val padH = (22f * density).toInt()
+      val padV = (14f * density).toInt()
+      setPadding(padH, padV, padH, padV)
+      background = GradientDrawable().apply {
+        shape = GradientDrawable.RECTANGLE
+        cornerRadius = 18f * density
+        setColor(0xCC141820.toInt())
+        setStroke((1f * density).toInt().coerceAtLeast(1), 0x33FFFFFF)
+      }
+    }
     loadingLabel.apply {
       text = "Sahna yuklanmoqda…"
-      textSize = 15f
+      textSize = 14.5f
       setTextColor(0xFFF4F6FA.toInt())
-      setBackgroundColor(0xB8141820.toInt())
-      setPadding(36, 20, 36, 20)
+      gravity = android.view.Gravity.CENTER
     }
-    container.addView(
+    loadingProgress.apply {
+      max = 100
+      progress = 0
+      isIndeterminate = true
+      progressTintList = ColorStateList.valueOf(0xFFD4AF7A.toInt())
+      progressBackgroundTintList = ColorStateList.valueOf(0x33FFFFFF)
+      indeterminateTintList = ColorStateList.valueOf(0xFFD4AF7A.toInt())
+    }
+    loadingPill.addView(
       loadingLabel,
+      LinearLayout.LayoutParams(
+        LinearLayout.LayoutParams.WRAP_CONTENT,
+        LinearLayout.LayoutParams.WRAP_CONTENT,
+      ),
+    )
+    loadingPill.addView(
+      loadingProgress,
+      LinearLayout.LayoutParams((210f * density).toInt(), (4f * density).toInt()).apply {
+        topMargin = (9f * density).toInt()
+      },
+    )
+    container.addView(
+      loadingPill,
       FrameLayout.LayoutParams(
         FrameLayout.LayoutParams.WRAP_CONTENT,
         FrameLayout.LayoutParams.WRAP_CONTENT,
@@ -302,6 +342,22 @@ internal class VisualizationSampleView(
     requestRender()
   }
 
+  private fun updateLoadingBanner(text: String, progressPercent: Int?) {
+    loadingPill.visibility = AndroidView.VISIBLE
+    loadingLabel.text = text
+    if (progressPercent != null) {
+      loadingProgress.visibility = AndroidView.VISIBLE
+      loadingProgress.isIndeterminate = false
+      loadingProgress.progress = progressPercent.coerceIn(0, 100)
+    } else {
+      loadingProgress.visibility = AndroidView.GONE
+    }
+  }
+
+  private fun hideLoadingBanner() {
+    loadingPill.visibility = AndroidView.GONE
+  }
+
   private fun loadInitialScene() {
     val cacheIdentity = buildCacheIdentity()
     val sourceFile = filePath?.takeIf { it.isNotBlank() }?.let(::File)
@@ -309,15 +365,25 @@ internal class VisualizationSampleView(
     Thread({
       try {
         val prewarmThread = Thread({
-          VisualizationSky.prewarmShaders(featureLevel)
-          VisualizationOptics.prewarmShaders(featureLevel, includeWater = isExterior)
+          if (!isDisposed && !LumenMaterialCache.hasUrgentWaiter()) {
+            VisualizationSky.prewarmShaders(featureLevel)
+          }
+          if (!isDisposed && !LumenMaterialCache.hasUrgentWaiter()) {
+            VisualizationOptics.prewarmShaders(featureLevel, includeWater = isExterior)
+          }
           if (isExterior) {
-            ViewportMaterial.prewarmShaders(featureLevel)
-            VisualizationAutoFacade.prewarmShaders(featureLevel)
-            ViewportMaterial.prewarmBundledEtc2(
-              openAsset = { path -> context.assets.open("flutter_assets/$path") },
-              presets = listOf(ViewportMaterial.ASPHALT, ViewportMaterial.CONCRETE, ViewportMaterial.LIMESTONE),
-            )
+            if (!isDisposed && !LumenMaterialCache.hasUrgentWaiter()) {
+              ViewportMaterial.prewarmShaders(featureLevel)
+            }
+            if (!isDisposed && !LumenMaterialCache.hasUrgentWaiter()) {
+              VisualizationAutoFacade.prewarmShaders(featureLevel)
+            }
+            if (!isDisposed && !LumenMaterialCache.hasUrgentWaiter()) {
+              ViewportMaterial.prewarmBundledEtc2(
+                openAsset = { path -> context.assets.open("flutter_assets/$path") },
+                presets = listOf(ViewportMaterial.ASPHALT, ViewportMaterial.CONCRETE, ViewportMaterial.LIMESTONE),
+              )
+            }
           }
         }, "lumen-mat-prewarm").apply {
           isDaemon = true
@@ -333,10 +399,10 @@ internal class VisualizationSampleView(
         ) { stage, fraction ->
           val pct = (fraction * 100f).toInt().coerceIn(0, 100)
           container.post {
-            if (!isDisposed) loadingLabel.text = "$stage ($pct%)"
+            if (!isDisposed) updateLoadingBanner("$stage ($pct%)", pct)
           }
         }
-        runCatching { prewarmThread.join(12_000L) }
+        runCatching { prewarmThread.join(1_500L) }
         container.post {
           if (!isDisposed) finishSceneInitialization(opt)
         }
@@ -344,7 +410,7 @@ internal class VisualizationSampleView(
         Log.e("LumenSample", "Could not prepare visualization sample", error)
         container.post {
           if (!isDisposed) {
-            loadingLabel.text = "Sahnani ochib bo‘lmadi: ${error.message ?: "noma’lum xato"}"
+            updateLoadingBanner("Sahnani ochib bo‘lmadi: ${error.message ?: "noma’lum xato"}", null)
           }
         }
       }
@@ -414,7 +480,7 @@ internal class VisualizationSampleView(
       requestRender()
     } catch (error: Throwable) {
       Log.e("LumenSample", "Could not load visualization sample", error)
-      loadingLabel.text = "Sahnani ochib bo‘lmadi: ${error.message ?: "noma’lum xato"}"
+      updateLoadingBanner("Sahnani ochib bo‘lmadi: ${error.message ?: "noma’lum xato"}", null)
     }
   }
 
@@ -692,10 +758,11 @@ internal class VisualizationSampleView(
       try {
         asset.update()
         if (asset.isLoading) {
-          loadingLabel.text = "Sahna yuklanmoqda… ${(asset.progress * 100).toInt().coerceIn(0, 100)}%"
+          val pct = (asset.progress * 100).toInt().coerceIn(0, 100)
+          updateLoadingBanner("Sahna yuklanmoqda… $pct%", pct)
           requestRender()
         } else {
-          loadingLabel.visibility = AndroidView.GONE
+          hideLoadingBanner()
           if (isCity && asset.waterPlane != null) {
             runCatching {
               context.assets.open("envs/city/shore_distance.png").use { input ->
@@ -712,7 +779,7 @@ internal class VisualizationSampleView(
         Log.e("LumenSample", "Could not finish loading visualization sample", error)
         asset.destroy()
         sample = null
-        loadingLabel.text = "Sahnani ochib bo‘lmadi: ${error.message ?: "noma’lum xato"}"
+        updateLoadingBanner("Sahnani ochib bo‘lmadi: ${error.message ?: "noma’lum xato"}", null)
       }
     }
     val animNow = cameraRig.isAnimating
@@ -727,11 +794,12 @@ internal class VisualizationSampleView(
     val interiorBusy = asset?.streamingController?.update(
       pose = pose,
       walkMode = cameraRig.walking != null,
-      selectedFloorIndex = asset.buildingExplorer?.selectedFloorIndex,
+      selectedFloorIndex = asset.buildingExplorer?.selectedStreamFloorIndex,
       explodeAmount = asset.buildingExplorer?.currentExplode ?: 0f,
+      deferMutations = interactionResolution,
     ) { floorIdx -> asset.buildingExplorer?.offsetForFloor(floorIdx) ?: 0f } == true
     val insideInterior = asset?.streamingController?.isCameraInsideInterior == true
-    val hlodBusy = asset?.hlodController?.update(pose, insideInterior) == true
+    val hlodBusy = asset?.hlodController?.update(pose, insideInterior, deferMutations = interactionResolution) == true
     exteriorEnvironment?.setInteriorOccupancy(insideInterior)
     val streamingBusy = interiorBusy || hlodBusy
     if (floorsAnimating) waterReflection?.invalidate()

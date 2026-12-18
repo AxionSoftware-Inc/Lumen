@@ -835,4 +835,9 @@ class GlbMinimalDrawCallConsolidatorTest {
     assertTrue("Expected 29*120 saved tris, got ${part.instancedGroups[0].savedTris}",
       part.instancedGroups[0].savedTris == 29 * 120)
   }
+
+  @Test
+  fun materialCachePrewarmWaiterFlagDefaultsFalse() {
+    assertTrue("Expected no urgent shader waiters when idle", !LumenMaterialCache.hasUrgentWaiter())
+  }
 }

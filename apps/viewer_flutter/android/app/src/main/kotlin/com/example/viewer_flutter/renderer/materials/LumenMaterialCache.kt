@@ -11,6 +11,7 @@ import java.nio.ByteBuffer
 import java.security.MessageDigest
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicInteger
 
 /**
  * In-memory and atomic on-disk `.filamat` shader package cache shared across scene
@@ -28,7 +29,10 @@ internal object LumenMaterialCache {
   private var texCacheDir: File? = null
 
   private val memCache = ConcurrentHashMap<String, ByteArray>()
+  private val urgentWaiters = AtomicInteger(0)
   private val compileLock = Any()
+
+  fun hasUrgentWaiter(): Boolean = urgentWaiters.get() > 0
   private val ioExecutor = Executors.newSingleThreadExecutor { runnable ->
     Thread(runnable, "lumen-mat-cache-io").apply { isDaemon = true }
   }
@@ -83,7 +87,14 @@ internal object LumenMaterialCache {
     buildPackage: (Engine.FeatureLevel) -> MaterialPackage,
   ): Material? {
     val fl = engine.activeFeatureLevel
-    val bytes = getOrCompileBytes(name, fl, signature, buildPackage) ?: return null
+    val bytes = run {
+      urgentWaiters.incrementAndGet()
+      try {
+        getOrCompileBytes(name, fl, signature, buildPackage)
+      } finally {
+        urgentWaiters.decrementAndGet()
+      }
+    } ?: return null
     val built = buildFromBytes(engine, bytes)
     if (built != null) return built
 
@@ -91,7 +102,12 @@ internal object LumenMaterialCache {
     val key = makeCacheKey(name, fl.ordinal, signature)
     memCache.remove(key)
     matCacheDir?.let { File(it, "$key.filamat").delete() }
-    val fresh = compileFresh(key, name, fl, buildPackage) ?: return null
+    urgentWaiters.incrementAndGet()
+    val fresh = try {
+      compileFresh(key, name, fl, buildPackage)
+    } finally {
+      urgentWaiters.decrementAndGet()
+    } ?: return null
     return buildFromBytes(engine, fresh)
   }
 
@@ -101,6 +117,7 @@ internal object LumenMaterialCache {
     signature: String,
     buildPackage: (Engine.FeatureLevel) -> MaterialPackage,
   ) {
+    if (hasUrgentWaiter()) return
     runCatching {
       getOrCompileBytes(name, featureLevel, signature, buildPackage)
     }.onFailure { err ->

@@ -73,10 +73,10 @@ internal class InteriorStreamingController(
     var attached: Boolean = false,
     var lastYOffset: Float = 0f,
   ) {
-    fun updateLoad(yOffset: Float): Boolean {
+    fun updateLoad(yOffset: Float, allowAttach: Boolean = true): Boolean {
       val rl = resources ?: return false
       rl.asyncUpdateLoad()
-      if (rl.asyncGetLoadProgress() >= 1f) {
+      if (allowAttach && rl.asyncGetLoadProgress() >= 1f) {
         rl.destroy()
         resources = null
         boundTextures = GlbCompressedTexturePipeline.bindCompressedTexturesPooled(
@@ -197,6 +197,7 @@ internal class InteriorStreamingController(
     walkMode: Boolean,
     selectedFloorIndex: Int?,
     explodeAmount: Float,
+    deferMutations: Boolean = false,
     floorYOffsetProvider: (Int) -> Float,
   ): Boolean {
     if (disposed || chunks.isEmpty()) {
@@ -216,14 +217,14 @@ internal class InteriorStreamingController(
       }
     }
 
-    // Advance async uploads (at most 1 final GPU attachment per frame) and sync vertical Explode offset
+    // Advance async uploads (at most 1 final GPU attachment per frame once drag settles) and sync Explode offset
     var animating = false
     var attachedThisFrame = 0
     for ((fIdx, chunk) in loaded) {
       val yOff = floorYOffsetProvider(fIdx)
       if (chunk.resources != null) {
         animating = true
-        if (attachedThisFrame == 0 && chunk.updateLoad(yOff)) {
+        if (chunk.updateLoad(yOff, allowAttach = !deferMutations && attachedThisFrame == 0)) {
           attachedThisFrame++
           onChunkReady()
         }
@@ -232,9 +233,9 @@ internal class InteriorStreamingController(
       }
     }
 
-    // Evict unseen chunks when back in exterior overview OR above LRU cap
+    // Evict unseen chunks when back in exterior overview OR above LRU cap (deferred during active drag)
     val maxKeep = if (desired.isEmpty()) 0 else MAX_LOADED_FLOORS
-    if (loaded.size > maxKeep) {
+    if (!deferMutations && loaded.size > maxKeep) {
       val toEvict = loaded.keys.filter { it !in desired }
       for (evictIdx in toEvict) {
         if (loaded.size <= maxKeep) break

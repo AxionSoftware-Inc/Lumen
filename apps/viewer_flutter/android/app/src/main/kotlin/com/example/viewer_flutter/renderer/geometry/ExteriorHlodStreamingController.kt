@@ -208,7 +208,11 @@ internal class ExteriorHlodStreamingController(
     }
   }
 
-  fun update(pose: VisualizationCameraPose, cameraInsideInterior: Boolean = false): Boolean {
+  fun update(
+    pose: VisualizationCameraPose,
+    cameraInsideInterior: Boolean = false,
+    deferMutations: Boolean = false,
+  ): Boolean {
     if (disposed || sectors.isEmpty()) return false
 
     val desired = computeDesiredSectors(pose, cameraInsideInterior)
@@ -228,15 +232,15 @@ internal class ExteriorHlodStreamingController(
     for (sector in loaded.values) {
       if (sector.resources != null) {
         animating = true
-        if (sector.updateLoad(allowAttach = attachedThisFrame == 0)) {
+        if (sector.updateLoad(allowAttach = !deferMutations && attachedThisFrame == 0)) {
           attachedThisFrame++
           onSectorReady()
         }
       }
     }
 
-    // Evict out-of-focus sectors back to ultra-lightweight LOD1 proxy
-    if (loaded.size > desired.size || desired.isEmpty()) {
+    // Evict out-of-focus sectors back to ultra-lightweight LOD1 proxy once drag settles.
+    if (!deferMutations && (loaded.size > desired.size || desired.isEmpty())) {
       val toEvict = loaded.keys.filter { it !in desired }
       for (evictId in toEvict) {
         loaded.remove(evictId)?.destroy()
