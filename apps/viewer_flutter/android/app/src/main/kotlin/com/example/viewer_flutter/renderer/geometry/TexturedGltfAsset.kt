@@ -22,6 +22,7 @@ import com.example.viewer_flutter.renderer.materials.detail.VisualizationInterio
 import com.example.viewer_flutter.renderer.materials.detail.VisualizationPbrCalibrator
 import com.example.viewer_flutter.renderer.optimizer.GlbCompressedTexturePipeline
 import com.example.viewer_flutter.renderer.optimizer.GlbDrawCallConsolidator
+import com.example.viewer_flutter.renderer.optimizer.ShadowProxyController
 import com.example.viewer_flutter.renderer.shadows.ShadowCasterLodPolicy
 import com.example.viewer_flutter.renderer.viewport.VisualizationInteriorNavigator
 import com.google.android.filament.Box
@@ -95,6 +96,7 @@ internal class TexturedGltfAsset private constructor(
   var hlodController: ExteriorHlodStreamingController? = null
     private set
   private var compressedTextures: List<Texture> = emptyList()
+  private val shadowProxy = ShadowProxyController(engine, scene)
   private var disposed = false
 
   /** Advances uploads on the render thread; image decoding runs asynchronously. */
@@ -252,10 +254,21 @@ internal class TexturedGltfAsset private constructor(
       Log.i("LumenSample", "Mapped untextured architectural surfaces: $scannedPrimitives")
       Log.i("LumenSample", "Disabled opaque shadows for $transparentCasters transparent renderables; screen-space materials: $screenSpaceMaterials")
       scene.addEntities(asset.entities)
-      val explorer = VisualizationBuildingExplorer(engine, asset, floorAnchors)
+      val explorer = VisualizationBuildingExplorer(engine, asset, floorAnchors, shadowProxy::setVisible)
       if (explorer.floorCount >= 2) {
         buildingExplorer = explorer
         Log.i("LumenSample", "Building explorer ready: ${explorer.floorCount} floors")
+      }
+      if (layout != null && asset.instance.animator.animationCount == 0) {
+        shadowProxy.start(
+          layout, asset.renderableEntities, importedNames, ::nameOf, isExterior,
+          isVisible = { entity ->
+            val floor = buildingExplorer?.floorForEntity(entity)
+            val selected = buildingExplorer?.selectedFloorIndex
+            floor == null || selected == null || floor <= selected
+          },
+          onReady = { onStreamingChunkReady?.invoke() },
+        )
       }
       if (appContext != null && streamingChunks.isNotEmpty()) {
         streamingController = InteriorStreamingController(
@@ -297,8 +310,14 @@ internal class TexturedGltfAsset private constructor(
     autoFacade.setBuildingLighting(params)
   }
 
-  fun applyMaterial(id: Int, preset: String?, finish: MaterialFinish?): Map<String, Any>? =
-    materialEditor?.apply(id, preset, finish)?.also { if (finish == null) refreshAnimatedWater() }
+  fun applyMaterial(id: Int, preset: String?, finish: MaterialFinish?): Map<String, Any>? {
+    shadowProxy.beforeMaterialChange()
+    return try {
+      materialEditor?.apply(id, preset, finish)?.also { if (finish == null) refreshAnimatedWater() }
+    } finally {
+      shadowProxy.afterMaterialChange()
+    }
+  }
 
   fun setPlanarReflection(texture: Texture?) = optics.setPlanarReflection(texture, waterPlane?.height ?: 0f)
 
@@ -323,8 +342,13 @@ internal class TexturedGltfAsset private constructor(
 
   fun setClayMode(enabled: Boolean) {
     if (disposed || resources != null) return
-    clayOverride.setEnabled(enabled, asset, materialsLayout)
-    hlodController?.setClayMode(enabled)
+    shadowProxy.beforeMaterialChange()
+    try {
+      clayOverride.setEnabled(enabled, asset, materialsLayout)
+      hlodController?.setClayMode(enabled)
+    } finally {
+      shadowProxy.afterMaterialChange()
+    }
   }
 
   fun destroy() {
@@ -339,6 +363,7 @@ internal class TexturedGltfAsset private constructor(
     hlodController = null
     compressedTextures.forEach(engine::destroyTexture)
     compressedTextures = emptyList()
+    shadowProxy.destroy()
     scene.removeEntities(asset.entities)
     assetLoader.destroyAsset(asset)
     clayOverride.destroy()

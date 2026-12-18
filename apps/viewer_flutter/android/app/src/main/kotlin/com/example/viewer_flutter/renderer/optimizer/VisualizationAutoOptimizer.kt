@@ -1,4 +1,4 @@
-﻿package com.example.viewer_flutter.renderer.optimizer
+package com.example.viewer_flutter.renderer.optimizer
 import com.example.viewer_flutter.renderer.geometry.ExteriorHlodStreamingController
 import com.example.viewer_flutter.renderer.geometry.InteriorStreamingController
 
@@ -37,7 +37,7 @@ internal object VisualizationAutoOptimizer {
     val preOptimized: Boolean,
   )
 
-  private const val CACHE_VERSION = "opt_v16"
+  private const val CACHE_VERSION = "opt_v17_atlas"
   private const val MAX_CACHE_BYTES = 320L * 1024L * 1024L
 
   fun optimizeFromFile(
@@ -154,6 +154,11 @@ internal object VisualizationAutoOptimizer {
     val texBindings = readTexBindings(cachedTexMap)
     val streamChunks = readStreamChunks(cachedStreamMeta, streamDir)
     val hlodSectors = readHlodSectors(cachedHlodMeta, streamDir)
+    val texCacheDir = File(cachedGlb.parentFile, "tex")
+    val atlasPagesAvailable = (texBindings + streamChunks.flatMap { it.texBindings } + hlodSectors.flatMap { it.texBindings })
+      .filter { it.maxMipLevels != Int.MAX_VALUE }
+      .all { File(texCacheDir, it.ltexFileName).length() >= 28L }
+    if (!atlasPagesAvailable) return null
     onProgress("Sahna tayyorlanmoqda…", 0.90f)
     Log.i(
       "LumenSample",

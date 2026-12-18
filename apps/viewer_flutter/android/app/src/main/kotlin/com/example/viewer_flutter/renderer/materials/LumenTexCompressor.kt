@@ -99,7 +99,7 @@ internal object LumenTexCompressor {
    * Maps a cached `.ltex` file directly and uploads all hardware-compressed ETC2
    * mip levels to Filament VRAM. Returns the created [Texture] + estimated VRAM bytes.
    */
-  fun loadTextureFromLtex(engine: Engine, file: File): Pair<Texture, Int>? {
+  fun loadTextureFromLtex(engine: Engine, file: File, maxMipLevels: Int = Int.MAX_VALUE): Pair<Texture, Int>? {
     if (!file.isFile || file.length() < 28L) return null
     val mapped = RandomAccessFile(file, "r").use { raf ->
       raf.channel.map(FileChannel.MapMode.READ_ONLY, 0, raf.length())
@@ -120,6 +120,7 @@ internal object LumenTexCompressor {
     val mipCount = mapped.getInt(20)
     if (width <= 0 || height <= 0 || mipCount !in 1..16) return null
     val headerBytes = 24 + mipCount * 4
+    val uploadLevels = mipCount.coerceAtMost(maxMipLevels.coerceAtLeast(1))
     if (mapped.remaining() < headerBytes) return null
 
     val isSrgb = (flags and 1) != 0
@@ -144,12 +145,12 @@ internal object LumenTexCompressor {
     val texture = Texture.Builder()
       .width(width)
       .height(height)
-      .levels(mipCount)
+      .levels(uploadLevels)
       .sampler(Texture.Sampler.SAMPLER_2D)
       .format(internalFmt)
       .build(engine)
 
-    for (level in 0 until mipCount) {
+    for (level in 0 until uploadLevels) {
       val sz = levelSizes[level]
       if (sz <= 0 || cursor + sz > mapped.limit()) {
         engine.destroyTexture(texture)

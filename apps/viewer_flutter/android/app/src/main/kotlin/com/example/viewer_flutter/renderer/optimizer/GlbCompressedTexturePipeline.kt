@@ -1,4 +1,4 @@
-﻿package com.example.viewer_flutter.renderer.optimizer
+package com.example.viewer_flutter.renderer.optimizer
 
 import com.example.viewer_flutter.renderer.geometry.GlbBinaryPacker
 import android.content.Context
@@ -37,6 +37,7 @@ internal object GlbCompressedTexturePipeline {
     val ltexFileName: String,
     val wrapS: TextureSampler.WrapMode,
     val wrapT: TextureSampler.WrapMode,
+    val maxMipLevels: Int = Int.MAX_VALUE,
   )
 
   data class TexturePrepareResult(
@@ -197,14 +198,16 @@ internal object GlbCompressedTexturePipeline {
       val maxDim = max(boundsOpts.outWidth, boundsOpts.outHeight)
       if (maxDim < MIN_PIXELS_TO_COMPRESS) continue
 
+      val atlasImage = GlbTextureAtlas.isAtlasImage(img)
+      val dimensionLimit = if (atlasImage) GlbTextureAtlas.PAGE_SIZE else maxDimension
       val isSrgb = imgIdx in srgbImages
       val wantAlpha = imgIdx in alphaImages
-      val cacheName = "${sha1(rawBytes)}_${isSrgb}_${wantAlpha}_$maxDimension.ltex"
+      val cacheName = "${sha1(rawBytes)}_${isSrgb}_${wantAlpha}_$dimensionLimit.ltex"
       val cacheFile = File(texCacheDir, cacheName)
 
       if (!cacheFile.isFile || cacheFile.length() < 28L) {
         var sample = 1
-        while ((maxDim / sample) > maxDimension) sample *= 2
+        while ((maxDim / sample) > dimensionLimit) sample *= 2
         val decOpts = BitmapFactory.Options().apply { inSampleSize = sample }
         val decoded = BitmapFactory.decodeByteArray(rawBytes, 0, rawBytes.size, decOpts) ?: continue
         try {
@@ -212,7 +215,7 @@ internal object GlbCompressedTexturePipeline {
             bitmap = decoded,
             isSrgb = isSrgb,
             preserveAlpha = wantAlpha,
-            maxDimension = maxDimension,
+            maxDimension = dimensionLimit,
           ) ?: continue
           val tmp = File(texCacheDir, "$cacheName.tmp")
           tmp.writeBytes(encoded)
@@ -234,8 +237,8 @@ internal object GlbCompressedTexturePipeline {
 
       if (cacheFile.isFile && cacheFile.length() >= 28L) {
         imageToLtex[imgIdx] = cacheName
-        val w = boundsOpts.outWidth.coerceAtMost(maxDimension)
-        val h = boundsOpts.outHeight.coerceAtMost(maxDimension)
+        val w = boundsOpts.outWidth.coerceAtMost(dimensionLimit)
+        val h = boundsOpts.outHeight.coerceAtMost(dimensionLimit)
         val uncompressedMipVram = (w.toLong() * h.toLong() * 4L * 4L) / 3L
         savedVramBytes += (uncompressedMipVram - cacheFile.length()).coerceAtLeast(0L)
       }
@@ -260,7 +263,7 @@ internal object GlbCompressedTexturePipeline {
     val copiedBv = mutableMapOf<Int, Int>()
     for (i in 0 until images.length()) {
       val img = images.optJSONObject(i) ?: continue
-      val micro = microThumbs[i]
+      val micro = microThumbs[i]?.takeIf { i in imageToLtex }
       if (micro != null) {
         img.put("bufferView", packer.appendAlignedBin(micro))
         img.put("mimeType", "image/png")
@@ -295,6 +298,8 @@ internal object GlbCompressedTexturePipeline {
         ltexFileName = ltexName,
         wrapS = use.wrapS,
         wrapT = use.wrapT,
+        maxMipLevels = if (images.optJSONObject(use.imgIdx)?.let(GlbTextureAtlas::isAtlasImage) == true)
+          GlbTextureAtlas.MIP_LEVELS else Int.MAX_VALUE,
       )
     }
 
@@ -324,15 +329,16 @@ internal object GlbCompressedTexturePipeline {
     if (bindings.isEmpty() || !LumenTexCompressor.supportsEtc2(engine)) return emptyList()
     val texCacheDir = File(context.cacheDir, "lumen_opt_cache/tex")
     val byMatIndex = bindings.groupBy { it.materialIndex }
-    val loadedTextures = mutableMapOf<String, Texture>()
+    val loadedTextures = mutableMapOf<Pair<String, Int>, Texture>()
     val createdList = mutableListOf<Texture>()
     var totalUploadedVram = 0L
 
-    fun getOrLoadTex(fileName: String): Texture? {
-      loadedTextures[fileName]?.let { return it }
-      val file = File(texCacheDir, fileName)
-      val (tex, vram) = LumenTexCompressor.loadTextureFromLtex(engine, file) ?: return null
-      loadedTextures[fileName] = tex
+    fun getOrLoadTex(slot: BoundSlot): Texture? {
+      val key = slot.ltexFileName to slot.maxMipLevels
+      loadedTextures[key]?.let { return it }
+      val file = File(texCacheDir, slot.ltexFileName)
+      val (tex, vram) = LumenTexCompressor.loadTextureFromLtex(engine, file, slot.maxMipLevels) ?: return null
+      loadedTextures[key] = tex
       createdList.add(tex)
       totalUploadedVram += vram
       return tex
@@ -375,14 +381,14 @@ internal object GlbCompressedTexturePipeline {
         val mat = mi.material
         for (slot in slotList) {
           if (!mat.hasParameter(slot.slotParam)) continue
-          val tex = getOrLoadTex(slot.ltexFileName) ?: continue
+          val tex = getOrLoadTex(slot) ?: continue
           val sampler = TextureSampler(
             TextureSampler.MinFilter.LINEAR_MIPMAP_LINEAR,
             TextureSampler.MagFilter.LINEAR,
             slot.wrapS,
           ).apply {
             wrapModeT = slot.wrapT
-            anisotropy = 4.0f
+            anisotropy = if (slot.maxMipLevels == Int.MAX_VALUE) 4.0f else 1.0f
           }
           mi.setParameter(slot.slotParam, tex, sampler)
           boundSlotCount++
@@ -409,7 +415,8 @@ internal object GlbCompressedTexturePipeline {
           .put("s", b.slotParam)
           .put("f", b.ltexFileName)
           .put("ws", b.wrapS.ordinal)
-          .put("wt", b.wrapT.ordinal),
+          .put("wt", b.wrapT.ordinal)
+          .put("mips", b.maxMipLevels),
       )
     }
     return arr
@@ -431,6 +438,7 @@ internal object GlbCompressedTexturePipeline {
           ltexFileName = obj.optString("f"),
           wrapS = wrapValues.getOrElse(wsOrd) { TextureSampler.WrapMode.REPEAT },
           wrapT = wrapValues.getOrElse(wtOrd) { TextureSampler.WrapMode.REPEAT },
+          maxMipLevels = obj.optInt("mips", Int.MAX_VALUE).coerceAtLeast(1),
         ),
       )
     }

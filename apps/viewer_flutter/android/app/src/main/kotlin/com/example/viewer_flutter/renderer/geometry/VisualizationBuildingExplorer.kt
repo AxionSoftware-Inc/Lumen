@@ -15,6 +15,7 @@ internal class VisualizationBuildingExplorer(
   private val engine: Engine,
   asset: FilamentAsset,
   floorAnchors: Map<String, FloatArray> = emptyMap(),
+  private val onFloorVisibilityChanged: (Int, Boolean) -> Unit = { _, _ -> },
 ) {
   data class FloorNode(
     val index: Int,
@@ -145,20 +146,19 @@ internal class VisualizationBuildingExplorer(
     val sel = selectedFloorIndex
     val rm = engine.renderableManager
     for (i in floors.indices) {
+      val entity = floors[i].entity
+      val visible = sel == null || i <= sel
+      val instance = rm.getInstance(entity)
+      if (instance != 0) rm.setLayerMask(instance, 0xff, if (visible) 1 else 0)
+      onFloorVisibilityChanged(entity, visible)
       val explodeOffset = i * floorStep * targetExplode
       if (sel == null) {
         targetOffsets[i] = explodeOffset
-        val ri = rm.getInstance(floors[i].entity)
-        if (ri != 0) rm.setLayerMask(ri, 0xff, 1)
       } else if (i <= sel) {
         targetOffsets[i] = explodeOffset * 0.35f
-        val ri = rm.getInstance(floors[i].entity)
-        if (ri != 0) rm.setLayerMask(ri, 0xff, 1)
       } else {
         // Lift & hide upper floors above the selected floor so interior/plan is exposed.
         targetOffsets[i] = explodeOffset + floorStep * 6.0f
-        val ri = rm.getInstance(floors[i].entity)
-        if (ri != 0) rm.setLayerMask(ri, 0xff, 0)
       }
     }
   }

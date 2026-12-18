@@ -19,6 +19,7 @@ import java.nio.ByteOrder
  */
 internal object GlbDrawCallConsolidator {
   const val DEFAULT_MAX_DRAW_CALLS = 30
+  private const val MAX_INDIVIDUAL_TEXTURES = 25
   private const val MIN_DENSE_PRIMITIVE_TRIS = 2500
 
   fun mergeByMaterialIfBeneficial(
@@ -52,14 +53,14 @@ internal object GlbDrawCallConsolidator {
       JSONObject(String(jsonBytes, Charsets.UTF_8).trimEnd('\u0000', ' '))
     }.getOrNull() ?: return source
     if ((root.optJSONArray("skins")?.length() ?: 0) > 0) return source
-    root.remove("animations")
+    if ((root.optJSONArray("animations")?.length() ?: 0) > 0) return source
 
     val extUsed = root.optJSONArray("extensionsUsed")
     for (i in 0 until (extUsed?.length() ?: 0)) {
       val ext = extUsed?.optString(i).orEmpty()
       if (ext == "KHR_draco_mesh_compression" ||
         ext == "EXT_meshopt_compression" ||
-        ext == "KHR_mesh_quantization"
+        ext == "KHR_mesh_quantization" || ext == "EXT_mesh_gpu_instancing"
       ) {
         return source
       }
@@ -117,6 +118,7 @@ internal object GlbDrawCallConsolidator {
       val prims = meshes.optJSONObject(inst.meshIndex)?.optJSONArray("primitives") ?: continue
       for (p in 0 until prims.length()) {
         val prim = prims.optJSONObject(p) ?: continue
+        if (prim.has("targets")) return source
         val mode = prim.optInt("mode", 4)
         val attrs = prim.optJSONObject("attributes")
         if (mode != 4 || attrs == null || !attrs.has("POSITION")) {
@@ -145,31 +147,46 @@ internal object GlbDrawCallConsolidator {
     val origMaterials = root.optJSONArray("materials") ?: JSONArray()
     val imagesArr = root.optJSONArray("images")
     val texturesArr = root.optJSONArray("textures")
-    val outBuckets = if (allRefs.isNotEmpty()) {
+    val packer = GlbBinaryPacker()
+    val manyTextures = allRefs.isNotEmpty() && allRefs.asSequence().map { it.srcMatIdx }.distinct().count { id ->
+      origMaterials.optJSONObject(id)?.let(GlbTextureAtlas::usesTexture) == true
+    } > MAX_INDIVIDUAL_TEXTURES
+
+    val atlas = if (manyTextures) GlbTextureAtlas.plan(
+      allRefs, root, data, accessors, bufferViews, binStart, binLen, packer,
+    ) else null
+    val batchableRefs = if (atlas == null) allRefs else allRefs.filter { ref ->
+      if (ref.srcMatIdx in atlas.materialIds) return@filter false
+      val material = origMaterials.optJSONObject(ref.srcMatIdx)
+      // Keep authored texture sets, transforms and shader settings on unsupported materials.
+      if (material != null && (GlbTextureAtlas.usesTexture(material) ||
+          material.has("extensions") || material.optString("alphaMode", "OPAQUE") != "OPAQUE")) {
+        passthrough.add(Triple(ref.hint, ref.world, ref.prim))
+        false
+      } else true
+    }
+    val standardBuckets = if (batchableRefs.isNotEmpty()) {
       GlbMaterialTierPlanner.planBuckets(
-        allRefs = allRefs,
+        allRefs = batchableRefs,
         origMaterials = origMaterials,
         imagesArr = imagesArr,
         texturesArr = texturesArr,
         bufferViews = bufferViews,
         data = data,
         binStart = binStart,
-        maxDrawCalls = maxDrawCalls,
+        maxDrawCalls = (maxDrawCalls - (atlas?.buckets?.size ?: 0)).coerceAtLeast(5),
       )
     } else {
       linkedMapOf()
     }
-
-    val packer = GlbBinaryPacker()
-    GlbTextureOptimizer.copyAndDownscaleImages(root, data, bufferViews, binStart) { bytes ->
-      packer.appendAlignedBin(bytes)
-    }
+    val outBuckets = (atlas?.buckets ?: emptyList()) + standardBuckets.values
 
     val newMaterials = JSONArray()
     val newMeshes = JSONArray()
     val newNodes = JSONArray()
     val newSceneNodes = JSONArray()
 
+    val passthroughMaterials = mutableMapOf<Int, Int>()
     for ((ptName, ptWorld, ptPrim) in passthrough) {
       val attrs = ptPrim.optJSONObject("attributes") ?: continue
       val newAttrs = JSONObject()
@@ -190,9 +207,10 @@ internal object GlbDrawCallConsolidator {
       }
       val origMat = ptPrim.optInt("material", -1)
       if (origMat in 0 until origMaterials.length()) {
-        val mIdx = newMaterials.length()
-        newMaterials.put(JSONObject(origMaterials.getJSONObject(origMat).toString()))
-        cloned.put("material", mIdx)
+        val material = passthroughMaterials.getOrPut(origMat) {
+          newMaterials.length().also { newMaterials.put(JSONObject(origMaterials.getJSONObject(origMat).toString())) }
+        }
+        cloned.put("material", material)
       }
       val meshIdx = newMeshes.length()
       newMeshes.put(JSONObject().put("name", ptName).put("primitives", JSONArray().put(cloned)))
@@ -256,7 +274,7 @@ internal object GlbDrawCallConsolidator {
       totalFinalTris += group.perInstanceTriCount
     }
 
-    for (bucket in outBuckets.values) {
+    for (bucket in outBuckets) {
       if (bucket.refs.isEmpty()) continue
       if (bucket.anyDoubleSided) {
         bucket.matJson.put("doubleSided", true)
@@ -328,6 +346,15 @@ internal object GlbDrawCallConsolidator {
       root.put("materials", newMaterials)
     }
 
+    if (atlas != null) {
+      GlbTextureAtlas.compactImages(root, newMaterials)
+      if (atlas.buckets.isNotEmpty()) {
+        Log.i("LumenSample", "Texture atlas: ${atlas.materialIds.size} materials -> ${atlas.buckets.size} batches, ${atlas.packedImages.size} pages")
+      }
+    }
+    GlbTextureOptimizer.copyAndDownscaleImages(root, data, bufferViews, binStart, atlas?.packedImages.orEmpty()) {
+      bytes -> packer.appendAlignedBin(bytes)
+    }
     val convertedTrans = VisualizationTransmissionSanitizer.sanitizeJson(root)
     if (convertedTrans > 0) {
       Log.i("LumenSample", "Converted $convertedTrans transmissive materials for fast mobile PBR")
