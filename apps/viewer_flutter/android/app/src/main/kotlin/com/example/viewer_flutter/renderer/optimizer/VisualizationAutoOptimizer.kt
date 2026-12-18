@@ -14,6 +14,8 @@ import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.nio.channels.FileChannel
 import java.security.MessageDigest
+import java.util.concurrent.Callable
+import java.util.concurrent.Executors
 
 /**
  * Smart multi-stage GLB auto-optimizer that runs once per imported or large model
@@ -37,7 +39,7 @@ internal object VisualizationAutoOptimizer {
     val preOptimized: Boolean,
   )
 
-  private const val CACHE_VERSION = "opt_v23_opt_fix"
+  private const val CACHE_VERSION = "opt_v24_p1_gpu_opt"
   private const val MAX_CACHE_BYTES = 320L * 1024L * 1024L
 
   fun optimizeFromFile(
@@ -302,18 +304,18 @@ internal object VisualizationAutoOptimizer {
 
     val finalHlodSectors = mutableListOf<ExteriorHlodStreamingController.HlodSectorMetadata>()
     if (hlod.modified && hlod.sectors.isNotEmpty()) {
-      onProgress("HLOD LOD0 sektorlari tayyorlanmoqda…", 0.84f)
+      onProgress("HLOD LOD0 sektorlari parallel tayyorlanmoqda…", 0.84f)
       streamDir.mkdirs()
-      for (sector in hlod.sectors) {
-        val (optSectorBuf, sectorBindings) = optimizeGeometryAndTextures(
-          input = sector.rawLod0Buffer,
-          texMaxDim = 1024,
-          reportSubProgress = false,
-          runConsolidator = true,
-        )
-        val sectorFile = File(streamDir, sector.glbFileName)
-        writeBufferAtomically(sectorFile, optSectorBuf)
-        finalHlodSectors.add(
+      finalHlodSectors.addAll(
+        parallelMapOrdered(hlod.sectors) { sector ->
+          val (optSectorBuf, sectorBindings) = optimizeGeometryAndTextures(
+            input = sector.rawLod0Buffer,
+            texMaxDim = 1024,
+            reportSubProgress = false,
+            runConsolidator = true,
+          )
+          val sectorFile = File(streamDir, sector.glbFileName)
+          writeBufferAtomically(sectorFile, optSectorBuf)
           ExteriorHlodStreamingController.HlodSectorMetadata(
             sectorId = sector.sectorId,
             centerX = sector.centerX,
@@ -325,25 +327,25 @@ internal object VisualizationAutoOptimizer {
             switchInDist = sector.switchInDist,
             glbFile = sectorFile,
             texBindings = sectorBindings,
-          ),
-        )
-      }
+          )
+        },
+      )
     }
 
     val finalChunks = mutableListOf<InteriorStreamingController.FloorChunkMetadata>()
     if (split.modified && split.floorChunks.isNotEmpty()) {
-      onProgress("Qavat interyerlari oqimga tayyorlanmoqda…", 0.90f)
+      onProgress("Qavat interyerlari parallel tayyorlanmoqda…", 0.90f)
       streamDir.mkdirs()
-      for (chunk in split.floorChunks) {
-        val (optChunkBuf, chunkBindings) = optimizeGeometryAndTextures(
-          input = chunk.buffer,
-          texMaxDim = 1024,
-          reportSubProgress = false,
-          runConsolidator = true,
-        )
-        val chunkFile = File(streamDir, chunk.glbFileName)
-        writeBufferAtomically(chunkFile, optChunkBuf)
-        finalChunks.add(
+      finalChunks.addAll(
+        parallelMapOrdered(split.floorChunks) { chunk ->
+          val (optChunkBuf, chunkBindings) = optimizeGeometryAndTextures(
+            input = chunk.buffer,
+            texMaxDim = 1024,
+            reportSubProgress = false,
+            runConsolidator = true,
+          )
+          val chunkFile = File(streamDir, chunk.glbFileName)
+          writeBufferAtomically(chunkFile, optChunkBuf)
           InteriorStreamingController.FloorChunkMetadata(
             floorIndex = chunk.floorIndex,
             minY = chunk.minY,
@@ -356,9 +358,9 @@ internal object VisualizationAutoOptimizer {
             halfZ = chunk.halfZ,
             glbFile = chunkFile,
             texBindings = chunkBindings,
-          ),
-        )
-      }
+          )
+        },
+      )
     }
 
     onProgress("Keshga saqlanmoqda…", 0.95f)
@@ -400,6 +402,18 @@ internal object VisualizationAutoOptimizer {
       fromCache = false,
       preOptimized = true,
     )
+  }
+
+  private fun <T, R> parallelMapOrdered(items: List<T>, transform: (T) -> R): List<R> {
+    if (items.size <= 1) return items.map(transform)
+    val workerCount = minOf(items.size, (Runtime.getRuntime().availableProcessors() - 1).coerceIn(2, 4))
+    val pool = Executors.newFixedThreadPool(workerCount)
+    return try {
+      val futures = items.map { item -> pool.submit(Callable<R> { transform(item) }) }
+      futures.map { it.get() }
+    } finally {
+      pool.shutdownNow()
+    }
   }
 
   private fun ensureDirect(buf: ByteBuffer): ByteBuffer {

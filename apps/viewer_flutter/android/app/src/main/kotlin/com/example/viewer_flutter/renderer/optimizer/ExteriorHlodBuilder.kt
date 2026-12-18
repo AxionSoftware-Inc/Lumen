@@ -8,6 +8,8 @@ import org.json.JSONObject
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.security.MessageDigest
+import java.util.concurrent.Callable
+import java.util.concurrent.Executors
 import kotlin.math.max
 import kotlin.math.min
 
@@ -184,38 +186,97 @@ internal object ExteriorHlodBuilder {
     // Cap sector count deterministically if somehow exceeded
     val activeCells = populatedCells.take(MAX_SECTORS)
 
-    val shellParts = mutableListOf<ByteBuffer>()
-    if (baseGlobalNodes.isNotEmpty()) {
-      val baseSub = extractFlattenedSubGlb(parsed, baseGlobalNodes, namePrefix = null)
-      if (baseSub != null) {
-        val baseConsolidated = GlbDrawCallConsolidator.mergeByMaterialIfBeneficial(
+    // Extract all subset GLBs sequentially (cheap memcpy, avoids shared JSONObject hazards),
+    // then consolidate baseGlobal + every sector LOD1 proxy in parallel across workers.
+    val baseSub = if (baseGlobalNodes.isNotEmpty()) {
+      extractFlattenedSubGlb(parsed, baseGlobalNodes, namePrefix = null)
+    } else null
+
+    data class ExtractedSector(
+      val sectorId: Int,
+      val sNodes: List<NodeGeom>,
+      val sectorSub: ByteBuffer,
+    )
+    val extractedSectors = ArrayList<ExtractedSector>(activeCells.size)
+    for ((sectorId, sNodes) in activeCells.withIndex()) {
+      val sectorSub = extractFlattenedSubGlb(parsed, sNodes, namePrefix = null) ?: continue
+      extractedSectors.add(ExtractedSector(sectorId, sNodes, sectorSub))
+    }
+
+    val taskCount = (if (baseSub != null) 1 else 0) + extractedSectors.size
+    val workerCount = minOf(taskCount, (Runtime.getRuntime().availableProcessors() - 1).coerceIn(2, 4))
+    val pool = if (workerCount > 1) Executors.newFixedThreadPool(workerCount) else null
+    val baseConsolidated: ByteBuffer?
+    val proxyBuffers: List<ByteBuffer?>
+    try {
+      val baseFuture = if (baseSub != null && pool != null) {
+        pool.submit(Callable<ByteBuffer> {
+          GlbDrawCallConsolidator.mergeByMaterialIfBeneficial(
+            source = baseSub.duplicate(),
+            maxDrawCalls = 18,
+            enableHybridInstancing = true,
+          )
+        })
+      } else null
+
+      val proxyFutures = if (pool != null) {
+        extractedSectors.map { sec ->
+          pool.submit(Callable<ByteBuffer?> {
+            val proxyRes = GlbDrawCallConsolidator.mergeByMaterialIfBeneficial(
+              source = sec.sectorSub.duplicate(),
+              maxDrawCalls = 16,
+              enableHybridInstancing = false,
+              overrideRatio = 0.22f,
+              overrideMaxErr = 0.010f,
+              overrideMinIsland = 0.14f,
+              nodeNamePrefix = "HLOD_Proxy_${sec.sectorId}_",
+            )
+            if (proxyRes !== sec.sectorSub) {
+              proxyRes
+            } else {
+              extractFlattenedSubGlb(parsed, sec.sNodes, namePrefix = "HLOD_Proxy_${sec.sectorId}_")
+            }
+          })
+        }
+      } else null
+
+      baseConsolidated = when {
+        baseFuture != null -> baseFuture.get()
+        baseSub != null -> GlbDrawCallConsolidator.mergeByMaterialIfBeneficial(
           source = baseSub,
           maxDrawCalls = 18,
           enableHybridInstancing = true,
         )
-        shellParts.add(baseConsolidated)
+        else -> null
       }
+
+      proxyBuffers = if (proxyFutures != null) {
+        proxyFutures.map { it.get() }
+      } else {
+        extractedSectors.map { sec ->
+          val proxyRes = GlbDrawCallConsolidator.mergeByMaterialIfBeneficial(
+            source = sec.sectorSub,
+            maxDrawCalls = 16,
+            enableHybridInstancing = false,
+            overrideRatio = 0.22f,
+            overrideMaxErr = 0.010f,
+            overrideMinIsland = 0.14f,
+            nodeNamePrefix = "HLOD_Proxy_${sec.sectorId}_",
+          )
+          if (proxyRes !== sec.sectorSub) proxyRes else extractFlattenedSubGlb(parsed, sec.sNodes, namePrefix = "HLOD_Proxy_${sec.sectorId}_")
+        }
+      }
+    } finally {
+      pool?.shutdownNow()
     }
 
-    val sectors = mutableListOf<HlodSectorSpec>()
-    for ((sectorId, sNodes) in activeCells.withIndex()) {
-      val sectorSub = extractFlattenedSubGlb(parsed, sNodes, namePrefix = null) ?: continue
+    val shellParts = mutableListOf<ByteBuffer>()
+    if (baseConsolidated != null) shellParts.add(baseConsolidated)
 
-      // LOD1 proxy (~22% QEM, <= 16 draw calls so architectural materials & glass keep identical appearance)
-      val proxyRes = GlbDrawCallConsolidator.mergeByMaterialIfBeneficial(
-        source = sectorSub,
-        maxDrawCalls = 16,
-        enableHybridInstancing = false,
-        overrideRatio = 0.22f,
-        overrideMaxErr = 0.010f,
-        overrideMinIsland = 0.14f,
-        nodeNamePrefix = "HLOD_Proxy_${sectorId}_",
-      )
-      val proxyBuf = if (proxyRes !== sectorSub) {
-        proxyRes
-      } else {
-        extractFlattenedSubGlb(parsed, sNodes, namePrefix = "HLOD_Proxy_${sectorId}_") ?: continue
-      }
+    val sectors = mutableListOf<HlodSectorSpec>()
+    for (idx in extractedSectors.indices) {
+      val sec = extractedSectors[idx]
+      val proxyBuf = proxyBuffers[idx] ?: continue
       shellParts.add(proxyBuf)
 
       var sMinX = Float.POSITIVE_INFINITY
@@ -225,7 +286,7 @@ internal object ExteriorHlodBuilder {
       var sMaxY = Float.NEGATIVE_INFINITY
       var sMaxZ = Float.NEGATIVE_INFINITY
       var sectorTris = 0
-      for (n in sNodes) {
+      for (n in sec.sNodes) {
         sectorTris += n.triCount
         sMinX = min(sMinX, n.minX)
         sMinY = min(sMinY, n.minY)
@@ -242,7 +303,7 @@ internal object ExteriorHlodBuilder {
 
       sectors.add(
         HlodSectorSpec(
-          sectorId = sectorId,
+          sectorId = sec.sectorId,
           centerX = (sMinX + sMaxX) * 0.5f,
           centerY = (sMinY + sMaxY) * 0.5f,
           centerZ = (sMinZ + sMaxZ) * 0.5f,
@@ -250,10 +311,10 @@ internal object ExteriorHlodBuilder {
           halfY = halfY,
           halfZ = halfZ,
           switchInDist = switchInDist,
-          glbFileName = "hlod_${sectorId}_lod0.opt.glb",
-          nodeCount = sNodes.size,
+          glbFileName = "hlod_${sec.sectorId}_lod0.opt.glb",
+          nodeCount = sec.sNodes.size,
           triCount = sectorTris,
-          rawLod0Buffer = sectorSub,
+          rawLod0Buffer = sec.sectorSub,
         ),
       )
     }

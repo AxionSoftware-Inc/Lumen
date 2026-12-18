@@ -697,3 +697,223 @@ Java_com_example_viewer_1flutter_renderer_optimizer_LumenMeshOptimizer_nativeDec
     }
     return jOut;
 }
+
+void lumenNativeOptimizeVertexCache(
+    int32_t* indices,
+    int32_t vertexCount,
+    int32_t indexCount) {
+    if (!indices || vertexCount <= 0 || indexCount < 36) return;
+    const int32_t T = indexCount / 3;
+    constexpr int kCacheSize = 32;
+    constexpr int kMaxValenceCache = 64;
+
+    float cacheScore[kCacheSize + 1];
+    for (int i = 0; i < kCacheSize; ++i) {
+        if (i < 3) {
+            cacheScore[i] = 0.75f;
+        } else {
+            const float scaler = 1.0f / static_cast<float>(kCacheSize - 3);
+            const float score = 1.0f - static_cast<float>(i - 3) * scaler;
+            cacheScore[i] = std::pow(score, 1.5f);
+        }
+    }
+    cacheScore[kCacheSize] = 0.0f;
+
+    float valenceScore[kMaxValenceCache];
+    valenceScore[0] = -1.0f;
+    for (int i = 1; i < kMaxValenceCache; ++i) {
+        valenceScore[i] = 2.0f * std::pow(static_cast<float>(i), -0.5f);
+    }
+    auto getValenceScore = [&](int32_t val) -> float {
+        if (val <= 0) return -1.0f;
+        return val < kMaxValenceCache ? valenceScore[val] : (2.0f * std::pow(static_cast<float>(val), -0.5f));
+    };
+
+    std::vector<int32_t> liveTris(vertexCount, 0);
+    for (int32_t t = 0; t < T; ++t) {
+        const int32_t v0 = indices[t * 3 + 0];
+        const int32_t v1 = indices[t * 3 + 1];
+        const int32_t v2 = indices[t * 3 + 2];
+        if (v0 < 0 || v0 >= vertexCount || v1 < 0 || v1 >= vertexCount || v2 < 0 || v2 >= vertexCount) {
+            return;
+        }
+        liveTris[v0]++;
+        liveTris[v1]++;
+        liveTris[v2]++;
+    }
+
+    std::vector<int32_t> offsets(vertexCount + 1, 0);
+    for (int32_t v = 0; v < vertexCount; ++v) {
+        offsets[v + 1] = offsets[v] + liveTris[v];
+    }
+    std::vector<int32_t> vertTris(offsets[vertexCount]);
+    std::vector<int32_t> cursor = offsets;
+    for (int32_t t = 0; t < T; ++t) {
+        vertTris[cursor[indices[t * 3 + 0]]++] = t;
+        vertTris[cursor[indices[t * 3 + 1]]++] = t;
+        vertTris[cursor[indices[t * 3 + 2]]++] = t;
+    }
+
+    std::vector<float> vertScore(vertexCount, -1.0f);
+    std::vector<int8_t> cachePos(vertexCount, -1);
+    for (int32_t v = 0; v < vertexCount; ++v) {
+        vertScore[v] = getValenceScore(liveTris[v]);
+    }
+
+    std::vector<float> triScore(T, 0.0f);
+    std::vector<uint8_t> triEmitted(T, 0);
+    int32_t bestTri = -1;
+    float bestScore = -1.0f;
+    for (int32_t t = 0; t < T; ++t) {
+        float s = vertScore[indices[t * 3 + 0]] + vertScore[indices[t * 3 + 1]] + vertScore[indices[t * 3 + 2]];
+        triScore[t] = s;
+        if (s > bestScore) {
+            bestScore = s;
+            bestTri = t;
+        }
+    }
+
+    std::vector<int32_t> outIndices(static_cast<size_t>(T) * 3);
+    int32_t outCursor = 0;
+    int32_t scanCursor = 0;
+    int32_t cache[kCacheSize + 3];
+    int32_t cacheLen = 0;
+
+    for (int32_t emitted = 0; emitted < T; ++emitted) {
+        if (bestTri < 0) {
+            while (scanCursor < T && triEmitted[scanCursor]) {
+                scanCursor++;
+            }
+            if (scanCursor >= T) break;
+            bestTri = scanCursor;
+        }
+
+        triEmitted[bestTri] = 1;
+        const int32_t tv[3] = {
+            indices[bestTri * 3 + 0],
+            indices[bestTri * 3 + 1],
+            indices[bestTri * 3 + 2]
+        };
+        outIndices[outCursor++] = tv[0];
+        outIndices[outCursor++] = tv[1];
+        outIndices[outCursor++] = tv[2];
+
+        // Collect all affected vertices (3 emitted + old cache) and rebuild LRU cache.
+        int32_t dirty[kCacheSize + 3];
+        int32_t dirtyCount = 0;
+        for (int i = 0; i < cacheLen; ++i) {
+            const int32_t cv = cache[i];
+            cachePos[cv] = -1;
+            dirty[dirtyCount++] = cv;
+        }
+
+        int32_t nextCache[kCacheSize + 3];
+        int32_t nextLen = 0;
+        for (int k = 0; k < 3; ++k) {
+            const int32_t v = tv[k];
+            liveTris[v]--;
+            bool already = false;
+            for (int j = 0; j < nextLen; ++j) {
+                if (nextCache[j] == v) { already = true; break; }
+            }
+            if (!already) {
+                nextCache[nextLen++] = v;
+            }
+        }
+        for (int i = 0; i < cacheLen && nextLen < kCacheSize; ++i) {
+            const int32_t cv = cache[i];
+            if (cv != tv[0] && cv != tv[1] && cv != tv[2]) {
+                nextCache[nextLen++] = cv;
+            }
+        }
+
+        for (int k = 0; k < 3; ++k) {
+            const int32_t v = tv[k];
+            bool inDirty = false;
+            for (int d = 0; d < dirtyCount; ++d) {
+                if (dirty[d] == v) { inDirty = true; break; }
+            }
+            if (!inDirty) dirty[dirtyCount++] = v;
+        }
+
+        cacheLen = nextLen;
+        for (int i = 0; i < nextLen; ++i) {
+            cache[i] = nextCache[i];
+            cachePos[nextCache[i]] = static_cast<int8_t>(i);
+        }
+
+        int32_t nextBest = -1;
+        float nextBestScore = -1.0f;
+
+        for (int d = 0; d < dirtyCount; ++d) {
+            const int32_t v = dirty[d];
+            const float cScore = cachePos[v] >= 0 ? cacheScore[cachePos[v]] : 0.0f;
+            const float newVScore = liveTris[v] > 0 ? (cScore + getValenceScore(liveTris[v])) : -1.0f;
+            const float delta = newVScore - vertScore[v];
+            vertScore[v] = newVScore;
+
+            const int32_t start = offsets[v];
+            const int32_t end = offsets[v + 1];
+            for (int32_t idx = start; idx < end; ++idx) {
+                const int32_t t = vertTris[idx];
+                if (triEmitted[t]) continue;
+                triScore[t] += delta;
+                if (triScore[t] > nextBestScore) {
+                    nextBestScore = triScore[t];
+                    nextBest = t;
+                }
+            }
+        }
+
+        if (nextBest < 0) {
+            for (int i = 0; i < cacheLen; ++i) {
+                const int32_t v = cache[i];
+                const int32_t start = offsets[v];
+                const int32_t end = offsets[v + 1];
+                for (int32_t idx = start; idx < end; ++idx) {
+                    const int32_t t = vertTris[idx];
+                    if (triEmitted[t]) continue;
+                    if (triScore[t] > nextBestScore) {
+                        nextBestScore = triScore[t];
+                        nextBest = t;
+                    }
+                }
+            }
+        }
+
+        bestTri = nextBest;
+    }
+
+    if (outCursor == T * 3) {
+        std::memcpy(indices, outIndices.data(), static_cast<size_t>(outCursor) * sizeof(int32_t));
+    }
+}
+
+extern "C" JNIEXPORT jintArray JNICALL
+Java_com_example_viewer_1flutter_renderer_optimizer_LumenMeshOptimizer_nativeOptimizeVertexCache(
+    JNIEnv* env,
+    jclass /*clazz*/,
+    jintArray idxArr,
+    jint vertexCount,
+    jint indexCount) {
+
+    if (!idxArr || vertexCount <= 0 || indexCount < 36) return nullptr;
+    const jsize arrLen = env->GetArrayLength(idxArr);
+    const int32_t usableIndices = std::min<int32_t>(indexCount, static_cast<int32_t>(arrLen));
+    const int32_t triIndices = (usableIndices / 3) * 3;
+    if (triIndices < 36) return nullptr;
+
+    jint* rawPtr = env->GetIntArrayElements(idxArr, nullptr);
+    if (!rawPtr) return nullptr;
+
+    std::vector<int32_t> work(rawPtr, rawPtr + triIndices);
+    env->ReleaseIntArrayElements(idxArr, rawPtr, JNI_ABORT);
+
+    lumenNativeOptimizeVertexCache(work.data(), vertexCount, triIndices);
+
+    jintArray outArr = env->NewIntArray(triIndices);
+    if (outArr != nullptr) {
+        env->SetIntArrayRegion(outArr, 0, triIndices, reinterpret_cast<const jint*>(work.data()));
+    }
+    return outArr;
+}

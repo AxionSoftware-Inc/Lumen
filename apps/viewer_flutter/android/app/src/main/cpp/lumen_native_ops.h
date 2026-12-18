@@ -23,3 +23,8 @@ std::vector<uint8_t> lumenNativeDecimatePacket(
 std::vector<uint8_t> lumenNativeResolveZFightingPacket(
     const uint8_t* ptr,
     size_t len);
+
+void lumenNativeOptimizeVertexCache(
+    int32_t* indices,
+    int32_t vertexCount,
+    int32_t indexCount);

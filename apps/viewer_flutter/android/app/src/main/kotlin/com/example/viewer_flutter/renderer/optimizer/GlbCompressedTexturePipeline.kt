@@ -19,6 +19,7 @@ import java.io.File
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.security.MessageDigest
+import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.max
 import kotlin.math.roundToInt
 
@@ -48,6 +49,70 @@ internal object GlbCompressedTexturePipeline {
   )
 
   private const val MIN_PIXELS_TO_COMPRESS = 128
+  private val texEncodeLocks = ConcurrentHashMap<String, Any>()
+
+  /**
+   * Ref-counted GPU ETC2 texture pool shared across shell, HLOD sectors, and
+   * streamed floor chunks of a single [FilamentAsset] lifecycle to avoid duplicate VRAM.
+   */
+  internal class SharedTexturePool(private val engine: Engine) {
+    private data class Entry(
+      val texture: Texture,
+      val vramBytes: Long,
+      var refCount: Int,
+    )
+
+    private val entries = HashMap<Pair<String, Int>, Entry>()
+    var totalVramBytes: Long = 0L
+      private set
+    val totalTextures: Int get() = entries.size
+
+    fun acquire(file: File, maxMipLevels: Int): Pair<Texture, Long>? {
+      val key = file.name to maxMipLevels
+      entries[key]?.let { existing ->
+        existing.refCount++
+        return existing.texture to 0L
+      }
+      val (tex, vramRaw) = LumenTexCompressor.loadTextureFromLtex(engine, file, maxMipLevels) ?: return null
+      val vram = vramRaw.toLong()
+      entries[key] = Entry(tex, vram, refCount = 1)
+      totalVramBytes += vram
+      return tex to vram
+    }
+
+    fun release(keys: Collection<Pair<String, Int>>) {
+      for (key in keys) {
+        val entry = entries[key] ?: continue
+        entry.refCount--
+        if (entry.refCount <= 0) {
+          entries.remove(key)
+          totalVramBytes = (totalVramBytes - entry.vramBytes).coerceAtLeast(0L)
+          engine.destroyTexture(entry.texture)
+        }
+      }
+    }
+
+    fun destroyAll() {
+      for (entry in entries.values) {
+        engine.destroyTexture(entry.texture)
+      }
+      entries.clear()
+      totalVramBytes = 0L
+    }
+  }
+
+  data class BoundTextures(
+    val ownedTextures: List<Texture>,
+    val poolKeys: List<Pair<String, Int>>,
+    private val pool: SharedTexturePool? = null,
+  ) {
+    fun destroy(engine: Engine) {
+      if (pool != null && poolKeys.isNotEmpty()) {
+        pool.release(poolKeys)
+      }
+      ownedTextures.forEach(engine::destroyTexture)
+    }
+  }
 
   fun prepareCompressedTextures(
     context: Context,
@@ -209,28 +274,41 @@ internal object GlbCompressedTexturePipeline {
       val cacheFile = File(texCacheDir, cacheName)
 
       if (!cacheFile.isFile || cacheFile.length() < 28L) {
-        var sample = 1
-        while ((maxDim / (sample * 2)) >= dimensionLimit) sample *= 2
-        val decOpts = BitmapFactory.Options().apply { inSampleSize = sample }
-        val decoded = BitmapFactory.decodeByteArray(rawBytes, 0, rawBytes.size, decOpts) ?: continue
-        try {
-          val encoded = LumenTexCompressor.encodeBitmapToLtex(
-            bitmap = decoded,
-            isSrgb = isSrgb,
-            preserveAlpha = wantAlpha,
-            maxDimension = dimensionLimit,
-          ) ?: continue
-          val tmp = File(texCacheDir, "$cacheName.tmp")
-          tmp.writeBytes(encoded)
-          if (cacheFile.exists()) cacheFile.delete()
-          tmp.renameTo(cacheFile)
-        } finally {
-          if (imgIdx !in microThumbs) {
-            microThumbs[imgIdx] = buildMicroThumbPng(decoded)
+        val lock = texEncodeLocks.computeIfAbsent(cacheName) { Any() }
+        synchronized(lock) {
+          if (!cacheFile.isFile || cacheFile.length() < 28L) {
+            var sample = 1
+            while ((maxDim / (sample * 2)) >= dimensionLimit) sample *= 2
+            val decOpts = BitmapFactory.Options().apply { inSampleSize = sample }
+            val decoded = BitmapFactory.decodeByteArray(rawBytes, 0, rawBytes.size, decOpts)
+            if (decoded != null) {
+              try {
+                val encoded = LumenTexCompressor.encodeBitmapToLtex(
+                  bitmap = decoded,
+                  isSrgb = isSrgb,
+                  preserveAlpha = wantAlpha,
+                  maxDimension = dimensionLimit,
+                )
+                if (encoded != null) {
+                  val tmp = File(texCacheDir, "$cacheName.${Thread.currentThread().id}.tmp")
+                  tmp.writeBytes(encoded)
+                  if (cacheFile.exists()) cacheFile.delete()
+                  if (!tmp.renameTo(cacheFile)) {
+                    tmp.copyTo(cacheFile, overwrite = true)
+                    tmp.delete()
+                  }
+                }
+              } finally {
+                if (imgIdx !in microThumbs) {
+                  microThumbs[imgIdx] = buildMicroThumbPng(decoded)
+                }
+                decoded.recycle()
+              }
+            }
           }
-          decoded.recycle()
         }
-      } else if (imgIdx !in microThumbs) {
+      }
+      if (imgIdx !in microThumbs && cacheFile.isFile && cacheFile.length() >= 28L) {
         val decOpts = BitmapFactory.Options().apply {
           inSampleSize = max(1, maxDim / 32)
         }
@@ -324,31 +402,42 @@ internal object GlbCompressedTexturePipeline {
 
   /**
    * Binds cached hardware-compressed `.ltex` textures onto [asset]'s Ubershader
-   * [MaterialInstance]s and returns the created [Texture] handles for cleanup.
+   * [MaterialInstance]s and returns [BoundTextures] for lifecycle cleanup.
    */
-  fun bindCompressedTextures(
+  fun bindCompressedTexturesPooled(
     context: Context,
     engine: Engine,
     asset: FilamentAsset,
     layout: VisualizationGlbMaterials?,
     bindings: List<BoundSlot>,
-  ): List<Texture> {
-    if (bindings.isEmpty() || !LumenTexCompressor.supportsEtc2(engine)) return emptyList()
+    sharedPool: SharedTexturePool? = null,
+  ): BoundTextures {
+    if (bindings.isEmpty() || !LumenTexCompressor.supportsEtc2(engine)) {
+      return BoundTextures(emptyList(), emptyList(), sharedPool)
+    }
     val texCacheDir = File(context.cacheDir, "lumen_opt_cache/tex")
     val byMatIndex = bindings.groupBy { it.materialIndex }
     val loadedTextures = mutableMapOf<Pair<String, Int>, Texture>()
-    val createdList = mutableListOf<Texture>()
+    val acquiredPoolKeys = mutableListOf<Pair<String, Int>>()
+    val ownedList = mutableListOf<Texture>()
     var totalUploadedVram = 0L
 
     fun getOrLoadTex(slot: BoundSlot): Texture? {
       val key = slot.ltexFileName to slot.maxMipLevels
       loadedTextures[key]?.let { return it }
       val file = File(texCacheDir, slot.ltexFileName)
-      val (tex, vram) = LumenTexCompressor.loadTextureFromLtex(engine, file, slot.maxMipLevels) ?: return null
-      loadedTextures[key] = tex
-      createdList.add(tex)
-      totalUploadedVram += vram
-      return tex
+      val loaded = if (sharedPool != null) {
+        val res = sharedPool.acquire(file, slot.maxMipLevels) ?: return null
+        acquiredPoolKeys.add(key)
+        res
+      } else {
+        val res = LumenTexCompressor.loadTextureFromLtex(engine, file, slot.maxMipLevels) ?: return null
+        ownedList.add(res.first)
+        res.first to res.second.toLong()
+      }
+      loadedTextures[key] = loaded.first
+      totalUploadedVram += loaded.second
+      return loaded.first
     }
 
     val rm = engine.renderableManager
@@ -407,14 +496,35 @@ internal object GlbCompressedTexturePipeline {
       }
     }
 
-    if (createdList.isNotEmpty()) {
+    if (boundSlotCount > 0) {
+      val vramKb = (sharedPool?.totalVramBytes ?: totalUploadedVram) / 1024
+      val uniqueCount = sharedPool?.totalTextures ?: ownedList.size
       Log.i(
         "LumenSample",
-        "Bound $boundSlotCount ETC2 hardware texture slot(s) across ${createdList.size} shared GPU textures (${totalUploadedVram / 1024} KB total VRAM)",
+        "Bound $boundSlotCount ETC2 hardware texture slot(s) across $uniqueCount unique GPU textures ($vramKb KB VRAM)",
       )
     }
-    return createdList
+    return BoundTextures(ownedTextures = ownedList, poolKeys = acquiredPoolKeys, pool = sharedPool)
   }
+
+  /**
+   * Binds cached hardware-compressed `.ltex` textures onto [asset]'s Ubershader
+   * [MaterialInstance]s and returns the created [Texture] handles for cleanup.
+   */
+  fun bindCompressedTextures(
+    context: Context,
+    engine: Engine,
+    asset: FilamentAsset,
+    layout: VisualizationGlbMaterials?,
+    bindings: List<BoundSlot>,
+  ): List<Texture> = bindCompressedTexturesPooled(
+    context = context,
+    engine = engine,
+    asset = asset,
+    layout = layout,
+    bindings = bindings,
+    sharedPool = null,
+  ).ownedTextures
 
   fun serializeBindings(bindings: List<BoundSlot>): JSONArray {
     val arr = JSONArray()

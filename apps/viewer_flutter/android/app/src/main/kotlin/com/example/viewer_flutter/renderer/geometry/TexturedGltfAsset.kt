@@ -96,7 +96,8 @@ internal class TexturedGltfAsset private constructor(
     private set
   var hlodController: ExteriorHlodStreamingController? = null
     private set
-  private var compressedTextures: List<Texture> = emptyList()
+  private val sharedTexPool = GlbCompressedTexturePipeline.SharedTexturePool(engine)
+  private var shellBoundTextures: GlbCompressedTexturePipeline.BoundTextures? = null
   private val shadowProxy = ShadowProxyController(engine, scene)
   private var disposed = false
 
@@ -114,12 +115,13 @@ internal class TexturedGltfAsset private constructor(
       }
       materialsLayout = layout
       if (appContext != null && shellTexBindings.isNotEmpty()) {
-        compressedTextures = GlbCompressedTexturePipeline.bindCompressedTextures(
+        shellBoundTextures = GlbCompressedTexturePipeline.bindCompressedTexturesPooled(
           context = appContext,
           engine = engine,
           asset = asset,
           layout = layout,
           bindings = shellTexBindings,
+          sharedPool = sharedTexPool,
         )
       }
       asset.releaseSourceData()
@@ -252,6 +254,8 @@ internal class TexturedGltfAsset private constructor(
           scene = scene,
           chunks = streamingChunks,
           buildingBounds = asset.boundingBox,
+          sharedMaterials = materials,
+          sharedTexPool = sharedTexPool,
           onApplyChunkMaterials = { chunkAsset, chunkLayout ->
             upgradeSurfaceAndOptics(chunkAsset, chunkLayout, officeExterior = false)
           },
@@ -267,6 +271,8 @@ internal class TexturedGltfAsset private constructor(
           shellAsset = asset,
           sectors = hlodSectors,
           buildingBounds = asset.boundingBox,
+          sharedMaterials = materials,
+          sharedTexPool = sharedTexPool,
           onApplySectorMaterials = { sectorAsset, sectorLayout ->
             upgradeSurfaceAndOptics(sectorAsset, sectorLayout, officeExterior)
           },
@@ -414,8 +420,9 @@ internal class TexturedGltfAsset private constructor(
     streamingController = null
     hlodController?.destroy()
     hlodController = null
-    compressedTextures.forEach(engine::destroyTexture)
-    compressedTextures = emptyList()
+    shellBoundTextures?.destroy(engine)
+    shellBoundTextures = null
+    sharedTexPool.destroyAll()
     shadowProxy.destroy()
     scene.removeEntities(asset.entities)
     assetLoader.destroyAsset(asset)

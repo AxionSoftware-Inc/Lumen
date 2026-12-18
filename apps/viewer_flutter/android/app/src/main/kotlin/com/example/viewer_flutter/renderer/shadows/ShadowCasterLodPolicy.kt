@@ -24,6 +24,7 @@ internal object ShadowCasterLodPolicy {
     glazingOnly: Boolean,
     passWindowLight: Boolean,
     minorCutoff: Float = 0.22f,
+    exteriorMinorCutoff: Float = 0.35f,
     scratchBox: Box,
     scratchWorld: FloatArray,
   ): Decision {
@@ -39,10 +40,7 @@ internal object ShadowCasterLodPolicy {
     }
 
     manager.setReceiveShadows(instance, true)
-    if (isExterior) {
-      manager.setCastShadows(instance, true)
-      return Decision(transparentSkipped = false, majorCaster = true, minorCaster = false)
-    }
+    val cutoff = if (isExterior) exteriorMinorCutoff else minorCutoff
 
     manager.getAxisAlignedBoundingBox(instance, scratchBox)
     val tm = engine.transformManager
@@ -56,7 +54,7 @@ internal object ShadowCasterLodPolicy {
     } else {
       maxOf(scratchBox.halfExtent[0], scratchBox.halfExtent[1], scratchBox.halfExtent[2]) * 2f
     }
-    return if (maxDim > 0f && maxDim < minorCutoff) {
+    return if (maxDim > 0f && maxDim < cutoff) {
       manager.setCastShadows(instance, false)
       Decision(transparentSkipped = false, majorCaster = false, minorCaster = true)
     } else {

@@ -54,10 +54,10 @@ internal object GlbHybridInstancingOptimizer {
 
   private const val MIN_INSTANCES_SMALL = 6
   private const val MIN_INSTANCES_MEDIUM = 4
-  private const val MIN_TRIS_FOR_INSTANCING = 200
-  private const val MIN_SAVED_TRIS = 4_500
-  private const val MAX_INSTANCED_GROUPS = 20
-  private const val MAX_TOTAL_INSTANCED_NODES = 260
+  private const val MIN_TRIS_FOR_INSTANCING = 96
+  private const val MIN_SAVED_TRIS = 2_400
+  private const val MAX_INSTANCED_GROUPS = 48
+  private const val MAX_TOTAL_INSTANCED_NODES = 1_200
 
   fun partitionInstancedVsStatic(
     meshInstances: List<NodeRef>,
@@ -146,7 +146,7 @@ internal object GlbHybridInstancingOptimizer {
         }
       }
 
-      if (totalT < 12 || totalT > 25000 || !mnX.isFinite() || validPrims.isEmpty()) {
+      if (totalT < 12 || totalT > 50000 || !mnX.isFinite() || validPrims.isEmpty()) {
         meshSigCache[mIdx] = null
         return null
       }
@@ -292,7 +292,7 @@ internal object GlbHybridInstancingOptimizer {
 
     for ((gk, list) in byGroup) {
       val tris = getMeshTris(list[0].meshIndex)
-      val minInst = if (tris >= 320) MIN_INSTANCES_MEDIUM else MIN_INSTANCES_SMALL
+      val minInst = if (tris >= 240) MIN_INSTANCES_MEDIUM else MIN_INSTANCES_SMALL
       val saved = (list.size - 1) * tris
       if (!gk.mirrored && tris >= MIN_TRIS_FOR_INSTANCING && list.size >= minInst && saved >= MIN_SAVED_TRIS) {
         candidates.add(
@@ -432,16 +432,21 @@ internal object GlbHybridInstancingOptimizer {
     val packedPrims = JSONArray()
     for (prepared in preparedBuckets) {
       if (prepared.indexCount < 3) continue
-      val identitySrc = IntArray(prepared.vertexCount) { it }
+      val opt = MeshVertexOptimizer.optimizeVertexCacheAndFetch(
+        indices = prepared.indices,
+        vertexCount = prepared.vertexCount,
+        indexCount = prepared.indexCount,
+      )
+      if (opt.uniqueVerts <= 0 || opt.indexCount < 3) continue
       packedPrims.put(
         packer.packMeshPrimitive(
           tmpPos = prepared.positions,
           tmpNorm = prepared.normals,
           tmpUv = prepared.uvs,
-          uniqueSrc = identitySrc,
-          uniqueVerts = prepared.vertexCount,
-          validIdx = prepared.indices,
-          validIndexCount = prepared.indexCount,
+          uniqueSrc = opt.uniqueSrc,
+          uniqueVerts = opt.uniqueVerts,
+          validIdx = opt.indices,
+          validIndexCount = opt.indexCount,
           matIdx = prepared.outMatIdx,
           tmpColor = prepared.colors,
         ),

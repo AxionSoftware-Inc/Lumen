@@ -26,7 +26,7 @@ internal object GlbDrawCallConsolidator {
     source: ByteBuffer,
     maxDrawCalls: Int = DEFAULT_MAX_DRAW_CALLS,
     enableHybridInstancing: Boolean = true,
-    maxInstancedGroups: Int = 18,
+    maxInstancedGroups: Int = 40,
     overrideRatio: Float? = null,
     overrideMaxErr: Float? = null,
     overrideMinIsland: Float? = null,
@@ -218,6 +218,9 @@ internal object GlbDrawCallConsolidator {
     var totalRawTris = 0
     var totalValidTris = 0
     var totalFinalTris = 0
+    var subSplits = 0
+    var idx16Count = 0
+    var idx32Count = 0
     val totalModelTris = allRefs.sumOf { it.triCount }
     val preparedBuckets = mutableListOf<GlbZFightingResolver.ResolvableBucket>()
     val sharedMaterialByKey = HashMap<String, Int>()
@@ -307,37 +310,63 @@ internal object GlbDrawCallConsolidator {
 
     val zfStats = GlbZFightingResolver.resolveIfNeeded(preparedBuckets)
 
+    val maxSpatialChunks = if (nodeNamePrefix.startsWith("HLOD_Proxy_")) 1 else 4
     for (rb in preparedBuckets) {
       if (rb.indexCount < 3) continue
-      val uniqueIdentity = IntArray(rb.vertexCount) { it }
-      val primJson = packer.packMeshPrimitive(
-        tmpPos = rb.positions,
-        tmpNorm = rb.normals,
-        tmpUv = rb.uvs,
-        uniqueSrc = uniqueIdentity,
-        uniqueVerts = rb.vertexCount,
-        validIdx = rb.indices,
-        validIndexCount = rb.indexCount,
-        matIdx = rb.outMatIdx,
-        tmpColor = rb.colors,
+      val slices = MeshVertexOptimizer.splitIntoSpatialSubMeshes(
+        positions = rb.positions,
+        vertexCount = rb.vertexCount,
+        indices = rb.indices,
+        indexCount = rb.indexCount,
+        maxSpatialChunks = maxSpatialChunks,
       )
+      if (slices.isEmpty()) continue
+      if (slices.size > 1) subSplits += slices.size - 1
 
       totalRawVerts += rb.rawVerts
       totalWeldedVerts += rb.weldedVerts
       totalRawTris += rb.rawTris
       totalValidTris += rb.validTris
-      totalFinalTris += rb.indexCount / 3
+      val baseSafe = rb.name.replace(Regex("[^A-Za-z0-9_]+"), "_").take(24)
 
-      val safeName = "${nodeNamePrefix}_${newMeshes.length()}_${rb.name.replace(Regex("[^A-Za-z0-9_]+"), "_").take(24)}"
-      val meshIdx = newMeshes.length()
-      newMeshes.put(
-        JSONObject()
-          .put("name", safeName)
-          .put("primitives", JSONArray().put(primJson)),
-      )
-      val nodeIdx = newNodes.length()
-      newNodes.put(JSONObject().put("name", safeName).put("mesh", meshIdx))
-      newSceneNodes.put(nodeIdx)
+      for (subIdx in slices.indices) {
+        val slice = slices[subIdx]
+        val opt = MeshVertexOptimizer.optimizeVertexCacheAndFetch(
+          indices = slice.indices,
+          vertexCount = rb.vertexCount,
+          indexCount = slice.indexCount,
+        )
+        if (opt.uniqueVerts <= 0 || opt.indexCount < 3) continue
+        if (opt.uniqueVerts <= 65534) idx16Count++ else idx32Count++
+
+        val primJson = packer.packMeshPrimitive(
+          tmpPos = rb.positions,
+          tmpNorm = rb.normals,
+          tmpUv = rb.uvs,
+          uniqueSrc = opt.uniqueSrc,
+          uniqueVerts = opt.uniqueVerts,
+          validIdx = opt.indices,
+          validIndexCount = opt.indexCount,
+          matIdx = rb.outMatIdx,
+          tmpColor = rb.colors,
+        )
+        totalFinalTris += opt.indexCount / 3
+
+        val safeName = if (slices.size == 1) {
+          "${nodeNamePrefix}_${newMeshes.length()}_$baseSafe"
+        } else {
+          "${nodeNamePrefix}_${newMeshes.length()}_${baseSafe}_c$subIdx"
+        }
+        val meshIdx = newMeshes.length()
+        newMeshes.put(
+          JSONObject()
+            .put("name", safeName)
+            .put("primitives", JSONArray().put(primJson)),
+        )
+        val nodeIdx = newNodes.length()
+        newNodes.put(JSONObject().put("name", safeName).put("mesh", meshIdx))
+        newSceneNodes.put(nodeIdx)
+      }
     }
 
     if (newMaterials.length() > 0) {
@@ -361,7 +390,7 @@ internal object GlbDrawCallConsolidator {
     val elapsedMs = (System.nanoTime() - startNs) / 1_000_000
     Log.i(
       "LumenSample",
-      "MinimalBatcher: $totalRawPrims static + $instancedNodeCount instanced nodes -> ${newMeshes.length()} unique meshes (instGroups=$instancedGroupCount saved~=${instancedSavedTris}tris, cap=${maxDrawCalls.coerceIn(5, 64)}), verts $totalRawVerts -> $totalWeldedVerts, tris $totalRawTris -> $totalValidTris -> QEM $totalFinalTris (zFightDupes=${zfStats.removedDuplicates}, zFightShift=${zfStats.shiftedVertices}) in ${elapsedMs}ms",
+      "MinimalBatcher: $totalRawPrims static + $instancedNodeCount instanced nodes -> ${newMeshes.length()} unique meshes (instGroups=$instancedGroupCount saved~=${instancedSavedTris}tris, subSplits=$subSplits idx16=$idx16Count idx32=$idx32Count, cap=${maxDrawCalls.coerceIn(5, 64)}), verts $totalRawVerts -> $totalWeldedVerts, tris $totalRawTris -> $totalValidTris -> QEM $totalFinalTris (zFightDupes=${zfStats.removedDuplicates}, zFightShift=${zfStats.shiftedVertices}) in ${elapsedMs}ms",
     )
     return out
   }

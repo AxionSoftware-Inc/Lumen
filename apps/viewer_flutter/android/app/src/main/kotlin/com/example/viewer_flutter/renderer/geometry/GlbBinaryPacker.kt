@@ -100,7 +100,7 @@ internal class GlbBinaryPacker {
     val uvBytes = if (tmpUv != null) ByteArray(uniqueVerts * 8) else null
     val uvBuf = uvBytes?.let { ByteBuffer.wrap(it).order(ByteOrder.LITTLE_ENDIAN) }
     val colBytes = if (tmpColor != null) ByteArray(uniqueVerts * 4) else null
-    val use16Bit = uniqueVerts <= 65535
+    val use16Bit = uniqueVerts <= 65534
     val idxBytes = ByteArray(validIndexCount * (if (use16Bit) 2 else 4))
     val idxBuf = ByteBuffer.wrap(idxBytes).order(ByteOrder.LITTLE_ENDIAN)
 

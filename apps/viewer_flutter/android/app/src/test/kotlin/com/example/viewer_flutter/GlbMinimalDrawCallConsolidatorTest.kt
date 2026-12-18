@@ -5,6 +5,7 @@ import com.example.viewer_flutter.renderer.materials.LumenMaterialCache
 import com.example.viewer_flutter.renderer.optimizer.BuildingStreamingSplitter
 import com.example.viewer_flutter.renderer.optimizer.ExteriorHlodBuilder
 import com.example.viewer_flutter.renderer.optimizer.GlbDrawCallConsolidator
+import com.example.viewer_flutter.renderer.optimizer.GlbHybridInstancingOptimizer
 import com.example.viewer_flutter.renderer.optimizer.GlbMaterialTierPlanner
 import com.example.viewer_flutter.renderer.optimizer.GlbMeshInstancer
 import com.example.viewer_flutter.renderer.optimizer.GlbZFightingResolver
@@ -672,5 +673,166 @@ class GlbMinimalDrawCallConsolidatorTest {
     assertTrue("Expected feature level isolation", k1 != kDiffFl)
     assertTrue("Expected signature invalidation", k1 != kDiffSig)
     assertTrue("Expected shader name isolation", k1 != kDiffName)
+  }
+
+  @Test
+  fun vertexCacheAndFetchOptimizationReducesAcmrAndPreservesTriangles() {
+    val n = 22
+    val vCount = n * n
+    val tris = ArrayList<IntArray>((n - 1) * (n - 1) * 2)
+    for (r in 0 until n - 1) {
+      for (c in 0 until n - 1) {
+        val a = r * n + c
+        val b = a + 1
+        val d = a + n
+        val e = d + 1
+        tris.add(intArrayOf(a, d, b))
+        tris.add(intArrayOf(b, d, e))
+      }
+    }
+    // Shuffle triangles deterministically to simulate fragmented CAD/Revit index order
+    val shuffled = tris.toMutableList().apply { shuffle(java.util.Random(42L)) }
+    val rawIdx = IntArray(shuffled.size * 3)
+    for (i in shuffled.indices) {
+      rawIdx[i * 3] = shuffled[i][0]
+      rawIdx[i * 3 + 1] = shuffled[i][1]
+      rawIdx[i * 3 + 2] = shuffled[i][2]
+    }
+    val acmrBefore = MeshVertexOptimizer.computeAcmr(rawIdx, rawIdx.size)
+    val opt = MeshVertexOptimizer.optimizeVertexCacheAndFetch(rawIdx, vCount, rawIdx.size)
+    val acmrAfter = MeshVertexOptimizer.computeAcmr(opt.indices, opt.indexCount)
+
+    assertTrue("Expected all indices preserved, got ${opt.indexCount} vs ${rawIdx.size}", opt.indexCount == rawIdx.size)
+    assertTrue("Expected all $vCount vertices preserved, got ${opt.uniqueVerts}", opt.uniqueVerts == vCount)
+    assertTrue("Expected ACMR drop (< 1.15, before=$acmrBefore, after=$acmrAfter)", acmrAfter < acmrBefore && acmrAfter < 1.15f)
+
+    // Verify monotonic vertex fetch order (first sighting of each vertex == next sequential id)
+    var maxSeen = -1
+    for (i in 0 until opt.indexCount) {
+      val v = opt.indices[i]
+      assertTrue("Vertex fetch out of monotonic order at index $i: v=$v maxSeen=$maxSeen", v <= maxSeen + 1)
+      if (v > maxSeen) maxSeen = v
+    }
+
+    // Verify exact triangle multiset match mapped back through uniqueSrc
+    val beforeTris = shuffled.map { "${it[0]},${it[1]},${it[2]}" }.sorted()
+    val afterTris = (0 until opt.indexCount / 3).map { t ->
+      val a = opt.uniqueSrc[opt.indices[t * 3]]
+      val b = opt.uniqueSrc[opt.indices[t * 3 + 1]]
+      val c = opt.uniqueSrc[opt.indices[t * 3 + 2]]
+      "$a,$b,$c"
+    }.sorted()
+    assertTrue("Expected exact triangle set preserved after Forsyth reorder", beforeTris == afterTris)
+  }
+
+  @Test
+  fun spatialSubMeshSplitEnforces16BitIndexCapAndSpatialSeparation() {
+    // 260x260 vertex grid = 67,600 unique vertices (> 65534 16-bit limit), 100m x 100m span
+    val n = 260
+    val vCount = n * n
+    val pos = FloatArray(vCount * 3)
+    val step = 100.0f / (n - 1)
+    for (r in 0 until n) {
+      for (c in 0 until n) {
+        val v = r * n + c
+        pos[v * 3] = c * step
+        pos[v * 3 + 1] = 0f
+        pos[v * 3 + 2] = r * step
+      }
+    }
+    val triCount = (n - 1) * (n - 1) * 2
+    val indices = IntArray(triCount * 3)
+    var cursor = 0
+    for (r in 0 until n - 1) {
+      for (c in 0 until n - 1) {
+        val a = r * n + c
+        val b = a + 1
+        val d = a + n
+        val e = d + 1
+        indices[cursor++] = a; indices[cursor++] = d; indices[cursor++] = b
+        indices[cursor++] = b; indices[cursor++] = d; indices[cursor++] = e
+      }
+    }
+
+    val slices = MeshVertexOptimizer.splitIntoSpatialSubMeshes(
+      positions = pos,
+      vertexCount = vCount,
+      indices = indices,
+      indexCount = indices.size,
+      maxVertsPerChunk = MeshVertexOptimizer.MAX_16BIT_SUBMESH_VERTS,
+      maxSpatialChunks = 4,
+    )
+    assertTrue("Expected spatial split into >= 2 chunks, got ${slices.size}", slices.size >= 2)
+    var totalOutTris = 0
+    for (slice in slices) {
+      val opt = MeshVertexOptimizer.optimizeVertexCacheAndFetch(slice.indices, vCount, slice.indexCount)
+      assertTrue(
+        "Each sub-mesh must fit 16-bit indices (<= 65534 verts), got ${opt.uniqueVerts}",
+        opt.uniqueVerts <= 65534,
+      )
+      totalOutTris += opt.indexCount / 3
+    }
+    assertTrue("Expected all $triCount triangles preserved across slices, got $totalOutTris", totalOutTris == triCount)
+  }
+
+  @Test
+  fun hybridInstancingCapturesMidSizedRepeatedAssemblies() {
+    val packer = GlbBinaryPacker()
+    val mats = JSONArray().put(
+      JSONObject().put("name", "Mullion").put(
+        "pbrMetallicRoughness",
+        JSONObject().put("baseColorFactor", JSONArray().put(0.3).put(0.35).put(0.4).put(1.0)),
+      ),
+    )
+    // Single mid-sized mesh with 120 triangles (60 quads in a strip), 30 repeated instances
+    val vertCount = 122
+    val pos = FloatArray(vertCount * 3)
+    val norm = FloatArray(vertCount * 3)
+    for (i in 0 until vertCount) {
+      pos[i * 3] = (i / 2) * 0.1f
+      pos[i * 3 + 1] = (i % 2) * 1.5f
+      pos[i * 3 + 2] = 0f
+      norm[i * 3 + 2] = 1f
+    }
+    val idx = IntArray(120 * 3)
+    for (q in 0 until 60) {
+      val v0 = q * 2
+      idx[q * 6 + 0] = v0; idx[q * 6 + 1] = v0 + 1; idx[q * 6 + 2] = v0 + 2
+      idx[q * 6 + 3] = v0 + 2; idx[q * 6 + 4] = v0 + 1; idx[q * 6 + 5] = v0 + 3
+    }
+    val prim = packer.packMeshPrimitive(pos, norm, null, IntArray(vertCount) { it }, vertCount, idx, idx.size, 0)
+    val meshes = JSONArray().put(JSONObject().put("name", "WindowMullion").put("primitives", JSONArray().put(prim)))
+    val nodes = JSONArray()
+    val sceneNodes = JSONArray()
+    val ident = floatArrayOf(1f, 0f, 0f, 0f, 0f, 1f, 0f, 0f, 0f, 0f, 1f, 0f, 0f, 0f, 0f, 1f)
+    val refs = ArrayList<GlbHybridInstancingOptimizer.NodeRef>(30)
+    for (i in 0 until 30) {
+      val w = ident.copyOf().apply { this[12] = i * 2.5f }
+      refs.add(GlbHybridInstancingOptimizer.NodeRef(0, "Mullion_$i", w))
+      nodes.put(JSONObject().put("name", "Mullion_$i").put("mesh", 0).put("translation", JSONArray().put(i * 2.5).put(0.0).put(0.0)))
+      sceneNodes.put(i)
+    }
+    val glb = packer.finalizeGlb(JSONObject().put("asset", JSONObject().put("version", "2.0")).put("materials", mats), meshes, nodes, sceneNodes)
+    val le = glb.duplicate().order(ByteOrder.LITTLE_ENDIAN)
+    val jsonLen = le.getInt(12)
+    val jsonBytes = ByteArray(jsonLen)
+    le.position(20); le.get(jsonBytes)
+    val root = JSONObject(String(jsonBytes, Charsets.UTF_8).trimEnd('\u0000', ' '))
+    val binStart = 20 + jsonLen + 8
+
+    val part = GlbHybridInstancingOptimizer.partitionInstancedVsStatic(
+      meshInstances = refs,
+      meshes = root.getJSONArray("meshes"),
+      accessors = root.getJSONArray("accessors"),
+      bufferViews = root.getJSONArray("bufferViews"),
+      data = le,
+      binStart = binStart,
+    )
+    assertTrue("Expected mid-sized 120-tri repeated assembly to be instanced, got ${part.instancedGroups.size} groups",
+      part.instancedGroups.size == 1)
+    assertTrue("Expected all 30 nodes promoted to instancing (0 static), got ${part.staticNodes.size}",
+      part.staticNodes.isEmpty())
+    assertTrue("Expected 29*120 saved tris, got ${part.instancedGroups[0].savedTris}",
+      part.instancedGroups[0].savedTris == 29 * 120)
   }
 }

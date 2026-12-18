@@ -1,13 +1,422 @@
 ﻿package com.example.viewer_flutter.renderer.optimizer
 
+import kotlin.math.pow
 import kotlin.math.round
 import kotlin.math.roundToInt
 
 /**
  * Pure vertex clustering, open-addressing vertex welding, degenerate triangle
- * filtering, and closed-manifold orientation analysis for batched static meshes.
+ * filtering, closed-manifold orientation analysis, spatial 16-bit sub-mesh splitting,
+ * and post-transform vertex cache + vertex fetch reordering for batched static meshes.
  */
 internal object MeshVertexOptimizer {
+  const val MAX_16BIT_SUBMESH_VERTS = 60_000
+  const val SPATIAL_SPLIT_MIN_TRIS = 12_000
+  const val SPATIAL_SPLIT_MIN_SPAN_METERS = 48.0f
+
+  data class CacheOptimizedMesh(
+    val uniqueSrc: IntArray,
+    val uniqueVerts: Int,
+    val indices: IntArray,
+    val indexCount: Int,
+  )
+
+  data class SubMeshSlice(
+    val indices: IntArray,
+    val indexCount: Int,
+  )
+
+  private const val FORSYTH_CACHE_SIZE = 32
+  private val forsythCacheScore = FloatArray(FORSYTH_CACHE_SIZE + 1) { pos ->
+    when {
+      pos >= FORSYTH_CACHE_SIZE -> 0f
+      pos < 3 -> 0.75f
+      else -> (1f - (pos - 3).toFloat() / (FORSYTH_CACHE_SIZE - 3).toFloat()).pow(1.5f)
+    }
+  }
+  private val forsythValenceScore = FloatArray(64) { valCount ->
+    if (valCount <= 0) -1f else 2.0f * valCount.toFloat().pow(-0.5f)
+  }
+
+  private fun getValenceScore(valence: Int): Float =
+    if (valence <= 0) -1f
+    else if (valence < forsythValenceScore.size) forsythValenceScore[valence]
+    else 2.0f * valence.toFloat().pow(-0.5f)
+
+  /**
+   * Simulates a FIFO/LRU post-transform vertex cache of size [cacheSize] and returns
+   * Average Cache Miss Ratio (cache misses divided by triangle count).
+   */
+  fun computeAcmr(indices: IntArray, indexCount: Int = indices.size, cacheSize: Int = FORSYTH_CACHE_SIZE): Float {
+    val usable = minOf(indexCount, indices.size)
+    val triCount = usable / 3
+    if (triCount <= 0 || cacheSize <= 0) return 0f
+    val fifo = IntArray(cacheSize) { -1 }
+    var cursor = 0
+    var misses = 0
+    val triEnd = triCount * 3
+    for (i in 0 until triEnd) {
+      val v = indices[i]
+      var hit = false
+      for (c in 0 until cacheSize) {
+        if (fifo[c] == v) {
+          hit = true
+          break
+        }
+      }
+      if (!hit) {
+        misses++
+        fifo[cursor] = v
+        cursor = (cursor + 1) % cacheSize
+      }
+    }
+    return misses.toFloat() / triCount.toFloat()
+  }
+
+  /**
+   * Reorders triangle indices using Forsyth's post-transform vertex cache algorithm
+   * (native C++ when loaded, pure-JVM fallback in unit tests), then compacts vertices
+   * in sequential first-use fetch order (`0, 1, 2, ...`).
+   */
+  fun optimizeVertexCacheAndFetch(
+    indices: IntArray,
+    vertexCount: Int,
+    indexCount: Int = indices.size,
+  ): CacheOptimizedMesh {
+    val usable = (minOf(indexCount, indices.size) / 3) * 3
+    if (vertexCount <= 0 || usable < 3) {
+      return CacheOptimizedMesh(IntArray(0), 0, IntArray(0), 0)
+    }
+    val ordered = if (usable >= 36) {
+      LumenMeshOptimizer.optimizeVertexCache(indices, vertexCount, usable)
+        ?: optimizeVertexCacheJvm(indices, vertexCount, usable)
+    } else {
+      indices
+    }
+
+    val remap = IntArray(vertexCount) { -1 }
+    val uniqueSrc = IntArray(vertexCount)
+    val outIdx = IntArray(usable)
+    var nextVert = 0
+    for (i in 0 until usable) {
+      val src = ordered[i]
+      if (src !in 0 until vertexCount) continue
+      var dst = remap[src]
+      if (dst < 0) {
+        dst = nextVert++
+        remap[src] = dst
+        uniqueSrc[dst] = src
+      }
+      outIdx[i] = dst
+    }
+    return CacheOptimizedMesh(
+      uniqueSrc = uniqueSrc,
+      uniqueVerts = nextVert,
+      indices = outIdx,
+      indexCount = usable,
+    )
+  }
+
+  private fun optimizeVertexCacheJvm(
+    indices: IntArray,
+    vertexCount: Int,
+    indexCount: Int,
+  ): IntArray {
+    val triCount = indexCount / 3
+    if (vertexCount <= 0 || triCount < 12) return indices
+
+    val liveTris = IntArray(vertexCount)
+    for (t in 0 until triCount) {
+      val v0 = indices[t * 3]
+      val v1 = indices[t * 3 + 1]
+      val v2 = indices[t * 3 + 2]
+      if (v0 !in 0 until vertexCount || v1 !in 0 until vertexCount || v2 !in 0 until vertexCount) {
+        return indices
+      }
+      liveTris[v0]++
+      liveTris[v1]++
+      liveTris[v2]++
+    }
+
+    val offsets = IntArray(vertexCount + 1)
+    for (v in 0 until vertexCount) offsets[v + 1] = offsets[v] + liveTris[v]
+    val vertTris = IntArray(offsets[vertexCount])
+    val cursor = offsets.copyOf()
+    for (t in 0 until triCount) {
+      vertTris[cursor[indices[t * 3]]++] = t
+      vertTris[cursor[indices[t * 3 + 1]]++] = t
+      vertTris[cursor[indices[t * 3 + 2]]++] = t
+    }
+
+    val vertScore = FloatArray(vertexCount) { v -> getValenceScore(liveTris[v]) }
+    val cachePos = IntArray(vertexCount) { -1 }
+    val triScore = FloatArray(triCount)
+    val triEmitted = BooleanArray(triCount)
+    var bestTri = -1
+    var bestScore = -1f
+    for (t in 0 until triCount) {
+      val s = vertScore[indices[t * 3]] + vertScore[indices[t * 3 + 1]] + vertScore[indices[t * 3 + 2]]
+      triScore[t] = s
+      if (s > bestScore) {
+        bestScore = s
+        bestTri = t
+      }
+    }
+
+    val outIndices = IntArray(triCount * 3)
+    var outCursor = 0
+    var scanCursor = 0
+    val cache = IntArray(FORSYTH_CACHE_SIZE + 3)
+    var cacheLen = 0
+    val nextCache = IntArray(FORSYTH_CACHE_SIZE + 3)
+    val dirty = IntArray(FORSYTH_CACHE_SIZE + 3)
+
+    for (emitted in 0 until triCount) {
+      if (bestTri < 0) {
+        while (scanCursor < triCount && triEmitted[scanCursor]) scanCursor++
+        if (scanCursor >= triCount) break
+        bestTri = scanCursor
+      }
+
+      triEmitted[bestTri] = true
+      val v0 = indices[bestTri * 3]
+      val v1 = indices[bestTri * 3 + 1]
+      val v2 = indices[bestTri * 3 + 2]
+      outIndices[outCursor++] = v0
+      outIndices[outCursor++] = v1
+      outIndices[outCursor++] = v2
+
+      var dirtyCount = 0
+      for (i in 0 until cacheLen) {
+        val cv = cache[i]
+        cachePos[cv] = -1
+        dirty[dirtyCount++] = cv
+      }
+
+      var nextLen = 0
+      fun pushCache(v: Int) {
+        for (j in 0 until nextLen) {
+          if (nextCache[j] == v) return
+        }
+        nextCache[nextLen++] = v
+      }
+      liveTris[v0]--; liveTris[v1]--; liveTris[v2]--
+      pushCache(v0); pushCache(v1); pushCache(v2)
+      for (i in 0 until cacheLen) {
+        if (nextLen >= FORSYTH_CACHE_SIZE) break
+        val cv = cache[i]
+        if (cv != v0 && cv != v1 && cv != v2) nextCache[nextLen++] = cv
+      }
+
+      fun markDirty(v: Int) {
+        for (d in 0 until dirtyCount) {
+          if (dirty[d] == v) return
+        }
+        dirty[dirtyCount++] = v
+      }
+      markDirty(v0); markDirty(v1); markDirty(v2)
+
+      cacheLen = nextLen
+      for (i in 0 until nextLen) {
+        val cv = nextCache[i]
+        cache[i] = cv
+        cachePos[cv] = i
+      }
+
+      var nextBest = -1
+      var nextBestScore = -1f
+      for (d in 0 until dirtyCount) {
+        val v = dirty[d]
+        val cScore = if (cachePos[v] >= 0) forsythCacheScore[cachePos[v]] else 0f
+        val newVScore = if (liveTris[v] > 0) cScore + getValenceScore(liveTris[v]) else -1f
+        val delta = newVScore - vertScore[v]
+        vertScore[v] = newVScore
+        val start = offsets[v]
+        val end = offsets[v + 1]
+        for (idx in start until end) {
+          val t = vertTris[idx]
+          if (triEmitted[t]) continue
+          triScore[t] += delta
+          if (triScore[t] > nextBestScore) {
+            nextBestScore = triScore[t]
+            nextBest = t
+          }
+        }
+      }
+
+      if (nextBest < 0) {
+        for (i in 0 until cacheLen) {
+          val v = cache[i]
+          val start = offsets[v]
+          val end = offsets[v + 1]
+          for (idx in start until end) {
+            val t = vertTris[idx]
+            if (triEmitted[t]) continue
+            if (triScore[t] > nextBestScore) {
+              nextBestScore = triScore[t]
+              nextBest = t
+            }
+          }
+        }
+      }
+      bestTri = nextBest
+    }
+
+    return if (outCursor == triCount * 3) outIndices else indices
+  }
+
+  /**
+   * Splits large or spatially wide triangle buckets into localized chunks so every output
+   * sub-mesh keeps `uniqueVerts <= maxVertsPerChunk` (guaranteeing 16-bit indices) AND large
+   * spans (`>= 48m`, `>= 12k tris`) gain tighter hardware frustum culling.
+   */
+  fun splitIntoSpatialSubMeshes(
+    positions: FloatArray,
+    vertexCount: Int,
+    indices: IntArray,
+    indexCount: Int = indices.size,
+    maxVertsPerChunk: Int = MAX_16BIT_SUBMESH_VERTS,
+    maxSpatialChunks: Int = 4,
+  ): List<SubMeshSlice> {
+    val usable = (minOf(indexCount, indices.size) / 3) * 3
+    if (usable < 3 || vertexCount <= 0) return emptyList()
+    val triCount = usable / 3
+    if (vertexCount <= maxVertsPerChunk && (maxSpatialChunks <= 1 || triCount < SPATIAL_SPLIT_MIN_TRIS)) {
+      val trimmed = if (usable == indices.size) indices else indices.copyOfRange(0, usable)
+      return listOf(SubMeshSlice(trimmed, usable))
+    }
+
+    val triIds = IntArray(triCount) { it }
+    val cx = FloatArray(triCount)
+    val cy = FloatArray(triCount)
+    val cz = FloatArray(triCount)
+    val third = 1f / 3f
+    for (t in 0 until triCount) {
+      val i0 = indices[t * 3]
+      val i1 = indices[t * 3 + 1]
+      val i2 = indices[t * 3 + 2]
+      if (i0 in 0 until vertexCount && i1 in 0 until vertexCount && i2 in 0 until vertexCount) {
+        cx[t] = (positions[i0 * 3] + positions[i1 * 3] + positions[i2 * 3]) * third
+        cy[t] = (positions[i0 * 3 + 1] + positions[i1 * 3 + 1] + positions[i2 * 3 + 1]) * third
+        cz[t] = (positions[i0 * 3 + 2] + positions[i1 * 3 + 2] + positions[i2 * 3 + 2]) * third
+      }
+    }
+
+    var maxSpatialDepth = 0
+    while ((1 shl (maxSpatialDepth + 1)) <= maxSpatialChunks) maxSpatialDepth++
+
+    val vertStamp = IntArray(vertexCount)
+    var currentStamp = 1
+    fun countUniqueVerts(start: Int, end: Int): Int {
+      val stamp = currentStamp++
+      if (currentStamp == Int.MAX_VALUE) {
+        vertStamp.fill(0)
+        currentStamp = 1
+      }
+      var count = 0
+      for (k in start until end) {
+        val t = triIds[k] * 3
+        for (c in 0 until 3) {
+          val v = indices[t + c]
+          if (v in 0 until vertexCount && vertStamp[v] != stamp) {
+            vertStamp[v] = stamp
+            count++
+          }
+        }
+      }
+      return count
+    }
+
+    val slices = ArrayList<SubMeshSlice>(maxOf(1, maxSpatialChunks))
+    fun recurse(start: Int, end: Int, depth: Int) {
+      val count = end - start
+      if (count <= 0) return
+      val uniqueVerts = countUniqueVerts(start, end)
+      val mustSplitFor16Bit = uniqueVerts > maxVertsPerChunk && count >= 6 && depth < 12
+
+      var minX = Float.POSITIVE_INFINITY; var minY = Float.POSITIVE_INFINITY; var minZ = Float.POSITIVE_INFINITY
+      var maxX = Float.NEGATIVE_INFINITY; var maxY = Float.NEGATIVE_INFINITY; var maxZ = Float.NEGATIVE_INFINITY
+      if (mustSplitFor16Bit || (depth < maxSpatialDepth && count >= SPATIAL_SPLIT_MIN_TRIS)) {
+        for (k in start until end) {
+          val t = triIds[k]
+          val x = cx[t]; val y = cy[t]; val z = cz[t]
+          if (x < minX) minX = x; if (x > maxX) maxX = x
+          if (y < minY) minY = y; if (y > maxY) maxY = y
+          if (z < minZ) minZ = z; if (z > maxZ) maxZ = z
+        }
+      }
+      val spanX = maxX - minX
+      val spanY = maxY - minY
+      val spanZ = maxZ - minZ
+      val maxHoriz = maxOf(spanX, spanZ)
+      val shouldSpatialSplit = depth < maxSpatialDepth &&
+        count >= SPATIAL_SPLIT_MIN_TRIS &&
+        maxHoriz >= SPATIAL_SPLIT_MIN_SPAN_METERS
+
+      if (!mustSplitFor16Bit && !shouldSpatialSplit) {
+        val out = IntArray(count * 3)
+        var cursorOut = 0
+        for (k in start until end) {
+          val base = triIds[k] * 3
+          out[cursorOut++] = indices[base]
+          out[cursorOut++] = indices[base + 1]
+          out[cursorOut++] = indices[base + 2]
+        }
+        slices.add(SubMeshSlice(out, out.size))
+        return
+      }
+
+      val maxSpan = maxOf(spanX, spanY, spanZ)
+      val coords = when {
+        spanX >= spanZ && (spanX >= spanY || maxHoriz >= 0.75f * maxSpan) -> cx
+        spanZ >= spanY || maxHoriz >= 0.75f * maxSpan -> cz
+        else -> cy
+      }
+      val pivot = when {
+        coords === cx -> (minX + maxX) * 0.5f
+        coords === cz -> (minZ + maxZ) * 0.5f
+        else -> (minY + maxY) * 0.5f
+      }
+
+      var lo = start
+      var hi = end - 1
+      while (lo <= hi) {
+        while (lo <= hi && coords[triIds[lo]] <= pivot) lo++
+        while (lo <= hi && coords[triIds[hi]] > pivot) hi--
+        if (lo < hi) {
+          val tmp = triIds[lo]
+          triIds[lo] = triIds[hi]
+          triIds[hi] = tmp
+          lo++
+          hi--
+        }
+      }
+
+      var mid = lo
+      val minSide = maxOf(1, count / 10)
+      if (mid - start < minSide || end - mid < minSide) {
+        mid = if (mustSplitFor16Bit) (start + end) ushr 1 else start
+      }
+      if (mid <= start || mid >= end) {
+        val out = IntArray(count * 3)
+        var cursorOut = 0
+        for (k in start until end) {
+          val base = triIds[k] * 3
+          out[cursorOut++] = indices[base]
+          out[cursorOut++] = indices[base + 1]
+          out[cursorOut++] = indices[base + 2]
+        }
+        slices.add(SubMeshSlice(out, out.size))
+        return
+      }
+
+      recurse(start, mid, depth + 1)
+      recurse(mid, end, depth + 1)
+    }
+
+    recurse(0, triCount, 0)
+    return slices
+  }
   data class WeldResult(
     val uniqueVerts: Int,
     val uniqueSrc: IntArray,

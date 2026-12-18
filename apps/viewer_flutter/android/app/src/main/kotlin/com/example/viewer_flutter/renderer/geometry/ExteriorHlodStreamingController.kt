@@ -44,6 +44,8 @@ internal class ExteriorHlodStreamingController(
   private val shellAsset: FilamentAsset,
   private val sectors: List<HlodSectorMetadata>,
   private val buildingBounds: Box,
+  private val sharedMaterials: UbershaderProvider? = null,
+  private val sharedTexPool: GlbCompressedTexturePipeline.SharedTexturePool? = null,
   private val onApplySectorMaterials: ((FilamentAsset, VisualizationGlbMaterials?) -> Unit)? = null,
   private val onSectorReady: () -> Unit,
 ) {
@@ -68,12 +70,13 @@ internal class ExteriorHlodStreamingController(
   private inner class LoadedHlodSector(
     val meta: HlodSectorMetadata,
     val materials: UbershaderProvider,
+    val ownsMaterials: Boolean,
     val loader: AssetLoader,
     val asset: FilamentAsset,
     var resources: ResourceLoader?,
     val layout: VisualizationGlbMaterials?,
     val clayOverride: ClayMaterialOverride = ClayMaterialOverride(engine),
-    var compressedTextures: List<Texture> = emptyList(),
+    var boundTextures: GlbCompressedTexturePipeline.BoundTextures? = null,
     var attached: Boolean = false,
   ) {
     fun updateLoad(allowAttach: Boolean): Boolean {
@@ -82,12 +85,13 @@ internal class ExteriorHlodStreamingController(
       if (allowAttach && rl.asyncGetLoadProgress() >= 1f) {
         rl.destroy()
         resources = null
-        compressedTextures = GlbCompressedTexturePipeline.bindCompressedTextures(
+        boundTextures = GlbCompressedTexturePipeline.bindCompressedTexturesPooled(
           context = context,
           engine = engine,
           asset = asset,
           layout = layout,
           bindings = meta.texBindings,
+          sharedPool = sharedTexPool,
         )
         onApplySectorMaterials?.invoke(asset, layout)
         applyShadowAndClayState()
@@ -153,12 +157,14 @@ internal class ExteriorHlodStreamingController(
       }
       restoreProxy(meta.sectorId)
       clayOverride.destroy()
-      compressedTextures.forEach(engine::destroyTexture)
-      compressedTextures = emptyList()
+      boundTextures?.destroy(engine)
+      boundTextures = null
       loader.destroyAsset(asset)
       loader.destroy()
-      materials.destroyMaterials()
-      materials.destroy()
+      if (ownsMaterials) {
+        materials.destroyMaterials()
+        materials.destroy()
+      }
       Log.i(TAG, "ExteriorHlod: evicted LOD0 sector ${meta.sectorId} -> LOD1 proxy active")
     }
   }
@@ -351,11 +357,16 @@ internal class ExteriorHlodStreamingController(
         inFlight.remove(meta.sectorId)
         if (disposed || mapped == null || meta.sectorId !in lastDesired) return@post
         runCatching {
-          val materials = UbershaderProvider(engine)
+          val ownsMaterials = sharedMaterials == null
+          val materials = sharedMaterials ?: UbershaderProvider(engine)
           val loader = AssetLoader(engine, materials, EntityManager.get())
           val asset = loader.createAsset(mapped)
           if (asset == null) {
-            loader.destroy(); materials.destroyMaterials(); materials.destroy()
+            loader.destroy()
+            if (ownsMaterials) {
+              materials.destroyMaterials()
+              materials.destroy()
+            }
             return@post
           }
           val res = ResourceLoader(engine)
@@ -363,6 +374,7 @@ internal class ExteriorHlodStreamingController(
           loaded[meta.sectorId] = LoadedHlodSector(
             meta = meta,
             materials = materials,
+            ownsMaterials = ownsMaterials,
             loader = loader,
             asset = asset,
             resources = res,

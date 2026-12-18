@@ -40,6 +40,8 @@ internal class InteriorStreamingController(
   private val scene: Scene,
   private val chunks: List<FloorChunkMetadata>,
   private val buildingBounds: Box,
+  private val sharedMaterials: UbershaderProvider? = null,
+  private val sharedTexPool: GlbCompressedTexturePipeline.SharedTexturePool? = null,
   private val onApplyChunkMaterials: ((FilamentAsset, VisualizationGlbMaterials?) -> Unit)? = null,
   private val onChunkReady: () -> Unit,
 ) {
@@ -60,13 +62,14 @@ internal class InteriorStreamingController(
   private inner class LoadedFloorChunk(
     val meta: FloorChunkMetadata,
     val materials: UbershaderProvider,
+    val ownsMaterials: Boolean,
     val loader: AssetLoader,
     val asset: FilamentAsset,
     var resources: ResourceLoader?,
     val layout: VisualizationGlbMaterials?,
     val rootTransforms: Map<Int, FloatArray>,
     val clayOverride: ClayMaterialOverride = ClayMaterialOverride(engine),
-    var compressedTextures: List<Texture> = emptyList(),
+    var boundTextures: GlbCompressedTexturePipeline.BoundTextures? = null,
     var attached: Boolean = false,
     var lastYOffset: Float = 0f,
   ) {
@@ -76,12 +79,13 @@ internal class InteriorStreamingController(
       if (rl.asyncGetLoadProgress() >= 1f) {
         rl.destroy()
         resources = null
-        compressedTextures = GlbCompressedTexturePipeline.bindCompressedTextures(
+        boundTextures = GlbCompressedTexturePipeline.bindCompressedTexturesPooled(
           context = context,
           engine = engine,
           asset = asset,
           layout = layout,
           bindings = meta.texBindings,
+          sharedPool = sharedTexPool,
         )
         onApplyChunkMaterials?.invoke(asset, layout)
         applyShadowAndClayState()
@@ -157,12 +161,14 @@ internal class InteriorStreamingController(
         attached = false
       }
       clayOverride.destroy()
-      compressedTextures.forEach(engine::destroyTexture)
-      compressedTextures = emptyList()
+      boundTextures?.destroy(engine)
+      boundTextures = null
       loader.destroyAsset(asset)
       loader.destroy()
-      materials.destroyMaterials()
-      materials.destroy()
+      if (ownsMaterials) {
+        materials.destroyMaterials()
+        materials.destroy()
+      }
       Log.i("LumenSample", "Evicted floor ${meta.floorIndex + 1} interior chunk from VRAM")
     }
   }
@@ -302,11 +308,16 @@ internal class InteriorStreamingController(
         inFlight.remove(meta.floorIndex)
         if (disposed || mapped == null || meta.floorIndex !in lastDesired) return@post
         runCatching {
-          val materials = UbershaderProvider(engine)
+          val ownsMaterials = sharedMaterials == null
+          val materials = sharedMaterials ?: UbershaderProvider(engine)
           val loader = AssetLoader(engine, materials, EntityManager.get())
           val asset = loader.createAsset(mapped)
           if (asset == null) {
-            loader.destroy(); materials.destroyMaterials(); materials.destroy()
+            loader.destroy()
+            if (ownsMaterials) {
+              materials.destroyMaterials()
+              materials.destroy()
+            }
             return@post
           }
           val res = ResourceLoader(engine)
@@ -318,6 +329,7 @@ internal class InteriorStreamingController(
           loaded[meta.floorIndex] = LoadedFloorChunk(
             meta = meta,
             materials = materials,
+            ownsMaterials = ownsMaterials,
             loader = loader,
             asset = asset,
             resources = res,

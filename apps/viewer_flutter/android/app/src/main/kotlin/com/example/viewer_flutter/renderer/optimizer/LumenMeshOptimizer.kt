@@ -42,6 +42,24 @@ internal object LumenMeshOptimizer {
     minIslandMeters: Float,
   ): ByteArray?
 
+  @JvmStatic
+  private external fun nativeOptimizeVertexCache(
+    indices: IntArray,
+    vertexCount: Int,
+    indexCount: Int,
+  ): IntArray?
+
+  fun optimizeVertexCache(
+    indices: IntArray,
+    vertexCount: Int,
+    indexCount: Int,
+  ): IntArray? {
+    if (!loaded || vertexCount <= 0 || indexCount < 36) return null
+    return runCatching {
+      nativeOptimizeVertexCache(indices, vertexCount, indexCount)
+    }.getOrNull()
+  }
+
   fun decimateIfBeneficial(
     positions: FloatArray,
     normals: FloatArray,
