@@ -450,7 +450,13 @@ internal class SceneLightingDirector(
     val ssrEnabled = isExterior && !lightingPreview && !motion
     val aoEnabled = !lightingPreview && !(motion && isExterior)
     sunController.setMotionTier(motion)
+    globalIllumination.applySoftShadows(
+      view = view,
+      contactHardening = !isExterior || !motion,
+      isExterior = isExterior,
+    )
     setScreenSpaceReflections(ssrEnabled)
+    updateBloom()
     globalIllumination.applyGtao(
       view = view,
       enabled = aoEnabled,
@@ -476,8 +482,9 @@ internal class SceneLightingDirector(
   }
 
   fun updateBloom() {
+    val motion = isInteractingOrPresenting()
     postProcessing.applyBloom(
-      enabled = !lightingPreview,
+      enabled = !lightingPreview && !(motion && isExterior),
       fixtureGlow = fixtureGlow,
       lowSun = lowSun,
       hasFixtures = bounceRig.isInstalled || (sampleProvider()?.interiorFixturePositions?.isNotEmpty() == true),

@@ -109,21 +109,49 @@ internal class ShadowProxyController(private val engine: Engine, private val sce
       }
       if (Thread.currentThread().isInterrupted) return@submit
       val elapsedMs = (System.nanoTime() - start) / 1_000_000
-      handler.post {
-        if (disposed) return@post
-        var before = 0
-        var after = 0
-        for ((source, result) in results) {
-          val installed = runCatching { install(source, result.mesh, isVisible(source)) }.getOrElse {
-            Log.w(TAG, "Could not register shadow proxy for entity $source", it)
-            false
-          }
-          if (installed) {
-            before += result.originalTriangles
-            after += result.mesh.indices.size / 3
-          }
+      installBatch(
+        results = results,
+        cursor = 0,
+        beforeTotal = 0,
+        afterTotal = 0,
+        candidatesCount = candidates.size,
+        elapsedMs = elapsedMs,
+        isVisible = isVisible,
+        onReady = onReady,
+      )
+    }
+  }
+
+  private fun installBatch(
+    results: List<Pair<Int, ShadowProxyOptimizer.Result>>,
+    cursor: Int,
+    beforeTotal: Int,
+    afterTotal: Int,
+    candidatesCount: Int,
+    elapsedMs: Long,
+    isVisible: (Int) -> Boolean,
+    onReady: () -> Unit,
+  ) {
+    handler.post {
+      if (disposed) return@post
+      val end = (cursor + MAX_INSTALLS_PER_FRAME).coerceAtMost(results.size)
+      var before = beforeTotal
+      var after = afterTotal
+      for (i in cursor until end) {
+        val (source, result) = results[i]
+        val installed = runCatching { install(source, result.mesh, isVisible(source)) }.getOrElse {
+          Log.w(TAG, "Could not register shadow proxy for entity $source", it)
+          false
         }
-        Log.i(TAG, "Shadow proxy meshes=${proxies.size}/${candidates.size}, replaced triangles=$before -> $after, CPU=${elapsedMs}ms")
+        if (installed) {
+          before += result.originalTriangles
+          after += result.mesh.indices.size / 3
+        }
+      }
+      if (end < results.size) {
+        installBatch(results, end, before, after, candidatesCount, elapsedMs, isVisible, onReady)
+      } else {
+        Log.i(TAG, "Shadow proxy meshes=${proxies.size}/$candidatesCount, replaced triangles=$before -> $after, CPU=${elapsedMs}ms")
         if (proxies.isNotEmpty()) onReady()
       }
     }
@@ -255,6 +283,7 @@ internal class ShadowProxyController(private val engine: Engine, private val sce
     const val TAG = "LumenSample"
     const val MAX_ENTITY_TRIANGLES = 600_000
     const val MAX_SCENE_TRIANGLES = 1_600_000
+    const val MAX_INSTALLS_PER_FRAME = 3
     val STRUCTURE = Regex("wall|slab|roof|floor|ceiling|facade|devor|qavat|beton|стен|кровл|перекрыт", RegexOption.IGNORE_CASE)
     val IDENTITY = floatArrayOf(1f, 0f, 0f, 0f, 0f, 1f, 0f, 0f, 0f, 0f, 1f, 0f, 0f, 0f, 0f, 1f)
     val executor = Executors.newSingleThreadExecutor { runnable ->

@@ -118,6 +118,7 @@ internal class VisualizationSampleView(
   private var frameScheduled = false
   private var animationFrameScheduled = false
   private var interactionResolution = false
+  private var wasCameraAnimating = false
   private var settleFrames = 0
   private var taaResetStage = 0
   private val settleRunnable = Runnable { if (!isDisposed) setInteractionResolution(false) }
@@ -138,7 +139,7 @@ internal class VisualizationSampleView(
       backgroundCityProvider = { backgroundCity },
       waterReflectionProvider = { waterReflection },
       baseSceneDistanceProvider = { cameraRig.baseSceneDistance },
-      isInteractingOrPresenting = { interactionResolution || cameraRig.presentationMode },
+      isInteractingOrPresenting = { interactionResolution || cameraRig.isAnimating },
     )
   }
   override val cameraRig: VisualizationCameraRig by lazy {
@@ -511,22 +512,22 @@ internal class VisualizationSampleView(
 
   private fun applyMotionQuality() {
     val drag = interactionResolution
-    val motion = drag || cameraRig.presentationMode
+    val motion = drag || cameraRig.isAnimating
     view.dynamicResolutionOptions = View.DynamicResolutionOptions().apply {
       enabled = true
       homogeneousScaling = true
       minScale = when {
         drag -> if (isExterior) 0.35f else 0.38f
-        motion -> if (isExterior) 0.48f else 0.44f
+        motion -> if (isExterior) 0.46f else 0.44f
         else -> if (isExterior) 0.55f else 0.78f
       }
       maxScale = when {
-        drag -> if (isExterior) 0.46f else 0.48f
-        motion -> if (isExterior) 0.64f else 0.58f
+        drag -> if (isExterior) 0.45f else 0.48f
+        motion -> if (isExterior) 0.62f else 0.58f
         else -> if (isExterior) 1.0f else 0.90f
       }
       sharpness = 0.50f
-      quality = View.QualityLevel.MEDIUM
+      quality = if (drag) View.QualityLevel.LOW else View.QualityLevel.MEDIUM
     }
     view.temporalAntiAliasingOptions = View.TemporalAntiAliasingOptions().apply {
       enabled = true
@@ -670,6 +671,11 @@ internal class VisualizationSampleView(
         loadingLabel.text = "Sahnani ochib bo‘lmadi: ${error.message ?: "noma’lum xato"}"
       }
     }
+    val animNow = cameraRig.isAnimating
+    if (animNow != wasCameraAnimating) {
+      wasCameraAnimating = animNow
+      applyMotionQuality()
+    }
     applyCamera()
     val lightingAnimating = lightingDirector.stepFrameAnimations(frameTimeNanos, asset, backgroundCity)
     val floorsAnimating = asset?.buildingExplorer?.update(frameTimeNanos) == true
@@ -684,14 +690,16 @@ internal class VisualizationSampleView(
     val streamingBusy = interiorBusy || hlodBusy
     if (floorsAnimating) waterReflection?.invalidate()
 
-    asset?.waterPlane?.takeUnless { lightingDirector.lightingPreview }?.let { plane ->
-      try {
-        waterReflection?.render(renderer, camera, plane, viewportWidth, viewportHeight, frameTimeNanos, asset::setPlanarReflection)
-      } catch (error: Exception) {
-        Log.w("LumenSample", "Unable to render planar water reflections", error)
-        asset.setPlanarReflection(null)
-        waterReflection?.destroy()
-        waterReflection = null
+    if (!interactionResolution && !cameraRig.isAnimating) {
+      asset?.waterPlane?.takeUnless { lightingDirector.lightingPreview }?.let { plane ->
+        try {
+          waterReflection?.render(renderer, camera, plane, viewportWidth, viewportHeight, frameTimeNanos, asset::setPlanarReflection)
+        } catch (error: Exception) {
+          Log.w("LumenSample", "Unable to render planar water reflections", error)
+          asset.setPlanarReflection(null)
+          waterReflection?.destroy()
+          waterReflection = null
+        }
       }
     }
     if (taaResetStage == 2) {

@@ -31,6 +31,7 @@ internal class VisualizationGlobalIllumination(
   private var currentIbl: IndirectLight? = null
   private var lastKey: String = ""
   private var lastAoKey: String = ""
+  private var lastShadowKey: String = ""
 
   /**
    * Updates the scene's [IndirectLight] with dynamic 3-band SH sky + ground
@@ -149,6 +150,9 @@ internal class VisualizationGlobalIllumination(
     contactHardening: Boolean = true,
     isExterior: Boolean = true,
   ) {
+    val shadowKey = "$isExterior|$contactHardening"
+    if (shadowKey == lastShadowKey) return
+    lastShadowKey = shadowKey
     if (!contactHardening) {
       view.setShadowType(View.ShadowType.PCF)
       return

@@ -23,6 +23,7 @@ internal class VisualizationPostProcessing(
 ) {
   private var currentGrading: ColorGrading? = null
   private var currentKey: String? = null
+  private var currentBloomKey: String = ""
 
   /** Installs initial color grading (original ACES for exterior, lifted AgX for interior) and camera vignette. */
   fun installInitial(isExterior: Boolean) {
@@ -128,6 +129,9 @@ internal class VisualizationPostProcessing(
     hasFixtures: Boolean,
     isExterior: Boolean = true,
   ) {
+    val bloomKey = "$isExterior|$enabled|$lowSun|$hasFixtures|${(fixtureGlow * 100).toInt()}"
+    if (bloomKey == currentBloomKey) return
+    currentBloomKey = bloomKey
     view.bloomOptions = View.BloomOptions().apply {
       if (isExterior) {
         this.enabled = enabled && (lowSun || fixtureGlow > 0.02f)

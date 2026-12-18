@@ -75,10 +75,10 @@ internal class ExteriorHlodStreamingController(
     var compressedTextures: List<Texture> = emptyList(),
     var attached: Boolean = false,
   ) {
-    fun updateLoad(): Boolean {
+    fun updateLoad(allowAttach: Boolean): Boolean {
       val rl = resources ?: return false
       rl.asyncUpdateLoad()
-      if (rl.asyncGetLoadProgress() >= 1f) {
+      if (allowAttach && rl.asyncGetLoadProgress() >= 1f) {
         rl.destroy()
         resources = null
         compressedTextures = GlbCompressedTexturePipeline.bindCompressedTextures(
@@ -216,10 +216,12 @@ internal class ExteriorHlodStreamingController(
     }
 
     var animating = false
+    var attachedThisFrame = 0
     for (sector in loaded.values) {
       if (sector.resources != null) {
         animating = true
-        if (sector.updateLoad()) {
+        if (sector.updateLoad(allowAttach = attachedThisFrame == 0)) {
+          attachedThisFrame++
           onSectorReady()
         }
       }

@@ -152,13 +152,15 @@ internal class InteriorStreamingController(
       }
     }
 
-    // Advance async uploads for active chunks and sync vertical Explode offset
+    // Advance async uploads (at most 1 final GPU attachment per frame) and sync vertical Explode offset
     var animating = false
+    var attachedThisFrame = 0
     for ((fIdx, chunk) in loaded) {
       val yOff = floorYOffsetProvider(fIdx)
       if (chunk.resources != null) {
         animating = true
-        if (chunk.updateLoad(context, engine, scene, yOff)) {
+        if (attachedThisFrame == 0 && chunk.updateLoad(context, engine, scene, yOff)) {
+          attachedThisFrame++
           onChunkReady()
         }
       } else {
@@ -193,20 +195,22 @@ internal class InteriorStreamingController(
       return chunks.sortedBy { abs(it.centerY - pose.y) }.take(2).mapTo(mutableSetOf()) { it.floorIndex }
     }
 
-    val bc = buildingBounds.center
-    val bh = buildingBounds.halfExtent
-    val bSpan = max(bh[0], bh[2]).toDouble()
-    val dx = abs(pose.x - bc[0])
-    val dz = abs(pose.z - bc[2])
-    val closeToBuilding = dx < bh[0] * 1.18 && dz < bh[2] * 1.18 && pose.focusDistance < max(12.0, bSpan * 0.72)
-
-    if (walkMode || closeToBuilding) {
+    if (walkMode) {
       val match = chunks.minByOrNull { abs(it.centerY - pose.y) }
       if (match != null && abs(match.centerY - pose.y) <= max(match.halfY * 2.5f, 4.5f).toDouble()) {
         return setOf(match.floorIndex)
       }
+      return emptySet()
     }
-    return emptySet()
+
+    // Exterior camera: strictly keep all interior furniture evicted (0 VRAM / 0 draw calls)
+    // unless the camera eye physically enters a specific floor chunk's tight interior envelope.
+    val inside = chunks.firstOrNull { c ->
+      abs(pose.x - c.centerX) <= c.halfX * 0.94 &&
+        abs(pose.z - c.centerZ) <= c.halfZ * 0.94 &&
+        abs(pose.y - c.centerY) <= max(c.halfY * 1.15f, 2.2f).toDouble()
+    }
+    return inside?.let { setOf(it.floorIndex) } ?: emptySet()
   }
 
   private fun startAsyncStreamIn(meta: FloorChunkMetadata) {
