@@ -211,7 +211,7 @@ internal class VisualizationMaterialLibrary(
       .specularAntiAliasing(true)
       .platform(MaterialBuilder.Platform.MOBILE)
       .targetApi(MaterialBuilder.TargetApi.OPENGL)
-      .optimization(MaterialBuilder.Optimization.NONE)
+      .optimization(MaterialBuilder.Optimization.PERFORMANCE)
       .uniformParameter(MaterialBuilder.UniformType.FLOAT3, "finish")
     if (scanned) {
       for (map in listOf("colorMap", "normalMap", "armMap")) {

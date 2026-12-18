@@ -155,16 +155,9 @@ internal object GlbDrawCallConsolidator {
     val atlas = if (manyTextures) GlbTextureAtlas.plan(
       allRefs, root, data, accessors, bufferViews, binStart, binLen, packer,
     ) else null
-    val batchableRefs = if (atlas == null) allRefs else allRefs.filter { ref ->
-      if (ref.srcMatIdx in atlas.materialIds) return@filter false
-      val material = origMaterials.optJSONObject(ref.srcMatIdx)
-      // Keep authored texture sets, transforms and shader settings on unsupported materials.
-      if (material != null && (GlbTextureAtlas.usesTexture(material) ||
-          material.has("extensions") || material.optString("alphaMode", "OPAQUE") != "OPAQUE")) {
-        passthrough.add(Triple(ref.hint, ref.world, ref.prim))
-        false
-      } else true
-    }
+    val hasAtlasBuckets = atlas != null && atlas.buckets.isNotEmpty()
+    val atlasMatIds = if (hasAtlasBuckets) atlas!!.materialIds else emptySet()
+    val batchableRefs = if (atlasMatIds.isEmpty()) allRefs else allRefs.filter { it.srcMatIdx !in atlasMatIds }
     val standardBuckets = if (batchableRefs.isNotEmpty()) {
       GlbMaterialTierPlanner.planBuckets(
         allRefs = batchableRefs,
@@ -174,12 +167,12 @@ internal object GlbDrawCallConsolidator {
         bufferViews = bufferViews,
         data = data,
         binStart = binStart,
-        maxDrawCalls = (maxDrawCalls - (atlas?.buckets?.size ?: 0)).coerceAtLeast(5),
+        maxDrawCalls = (maxDrawCalls - (if (hasAtlasBuckets) atlas!!.buckets.size else 0)).coerceAtLeast(5),
       )
     } else {
       linkedMapOf()
     }
-    val outBuckets = (atlas?.buckets ?: emptyList()) + standardBuckets.values
+    val outBuckets = (if (hasAtlasBuckets) atlas!!.buckets else emptyList()) + standardBuckets.values
 
     val newMaterials = JSONArray()
     val newMeshes = JSONArray()
@@ -346,15 +339,14 @@ internal object GlbDrawCallConsolidator {
       root.put("materials", newMaterials)
     }
 
-    if (atlas != null) {
+    if (hasAtlasBuckets) {
       GlbTextureAtlas.compactImages(root, newMaterials)
-      if (atlas.buckets.isNotEmpty()) {
-        Log.i("LumenSample", "Texture atlas: ${atlas.materialIds.size} materials -> ${atlas.buckets.size} batches, ${atlas.packedImages.size} pages")
-      }
+      Log.i("LumenSample", "Texture atlas: ${atlas!!.materialIds.size} materials -> ${atlas.buckets.size} batches, ${atlas.packedImages.size} pages")
     }
-    GlbTextureOptimizer.copyAndDownscaleImages(root, data, bufferViews, binStart, atlas?.packedImages.orEmpty()) {
-      bytes -> packer.appendAlignedBin(bytes)
-    }
+    GlbTextureOptimizer.copyAndDownscaleImages(
+      root, data, bufferViews, binStart,
+      if (hasAtlasBuckets) atlas!!.packedImages else emptySet(),
+    ) { bytes -> packer.appendAlignedBin(bytes) }
     val convertedTrans = VisualizationTransmissionSanitizer.sanitizeJson(root)
     if (convertedTrans > 0) {
       Log.i("LumenSample", "Converted $convertedTrans transmissive materials for fast mobile PBR")

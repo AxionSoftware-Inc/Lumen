@@ -93,6 +93,7 @@ internal class VisualizationOptics(private val engine: Engine) {
   }
 
   private var buildingLight = floatArrayOf(0f, 0.38f, 0.72f, 0f)
+  private var fastMotion = false
 
   fun setBuildingLighting(params: FloatArray) {
     if (params.size < 4) return
@@ -107,6 +108,13 @@ internal class VisualizationOptics(private val engine: Engine) {
     }
   }
 
+  fun setMotionTier(motion: Boolean) {
+    if (fastMotion == motion) return
+    fastMotion = motion
+    val flag = if (motion) 1f else 0f
+    officeInstances.values.forEach { it.setParameter("fastMotion", flag) }
+  }
+
   fun instance(surface: OpticalSurface, officeInterior: Boolean = false): MaterialInstance? {
     val office = officeInterior && (surface == OpticalSurface.GLASS || surface == OpticalSurface.TINTED_GLASS)
     val cache = if (office) officeInstances else instances
@@ -118,6 +126,7 @@ internal class VisualizationOptics(private val engine: Engine) {
       if (!water) {
         setParameter("buildingLight", buildingLight[0], buildingLight[1], buildingLight[2], buildingLight[3])
         setParameter("officeInterior", if (office) 1f else 0f)
+        setParameter("fastMotion", if (fastMotion) 1f else 0f)
       }
       when (surface) {
         OpticalSurface.GLASS -> {
@@ -161,7 +170,7 @@ internal class VisualizationOptics(private val engine: Engine) {
       .blending(if (water) MaterialBuilder.BlendingMode.OPAQUE else MaterialBuilder.BlendingMode.TRANSPARENT)
       .doubleSided(true)
       .depthWrite(water)
-      .specularAntiAliasing(true)
+      .specularAntiAliasing(water)
       .platform(MaterialBuilder.Platform.MOBILE)
       .targetApi(MaterialBuilder.TargetApi.OPENGL)
       .optimization(MaterialBuilder.Optimization.PERFORMANCE)
@@ -186,6 +195,7 @@ internal class VisualizationOptics(private val engine: Engine) {
         .uniformParameter(MaterialBuilder.UniformType.FLOAT3, "absorption")
         .uniformParameter(MaterialBuilder.UniformType.FLOAT4, "buildingLight")
         .uniformParameter(MaterialBuilder.UniformType.FLOAT, "officeInterior")
+        .uniformParameter(MaterialBuilder.UniformType.FLOAT, "fastMotion")
     }
     val pkg = builder.material(if (water) WATER_SHADER else GLASS_SHADER).build(engine)
     if (!pkg.isValid) {
@@ -251,7 +261,9 @@ private const val GLASS_SHADER = OFFICE_INTERIOR_SHADER + """
     material.baseColor = float4(glassTint * ((mapped ? 0.16 : 0.42) * baseAlpha), baseAlpha);
     material.roughness = materialParams.roughness;
     material.reflectance = 0.65;
-    if (!mapped && materialParams.buildingLight.x <= 0.01) return;
+    if (!mapped || materialParams.fastMotion > 0.5) {
+      if (materialParams.buildingLight.x <= 0.01) return;
+    }
 
     highp float3 p = getUserWorldPosition();
     float3 n = getWorldGeometricNormalVector();
@@ -270,7 +282,7 @@ private const val GLASS_SHADER = OFFICE_INTERIOR_SHADER + """
     float coverage = mix(0.85, frame.x * frame.y, grid);
     float night = officeLightLevel(seed, materialParams.buildingLight);
     float3 light = officeLightColor(seed, materialParams.buildingLight.z);
-    if (!mapped) {
+    if (!mapped || materialParams.fastMotion > 0.5) {
       material.emissive = float4(light * (night * coverage * grid * facade * 0.52), 0.0);
       return;
     }

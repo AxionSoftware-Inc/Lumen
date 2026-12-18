@@ -106,6 +106,7 @@ internal class VisualizationSampleView(
   private var skyboxTexture: Texture? = null
   override var exteriorEnvironment: VisualizationEnvironment? = null
   override var backgroundCity: VisualizationBackgroundCity? = null
+  private var rawSceneBounds: com.google.android.filament.Box? = null
   override var waterReflection: VisualizationWaterReflection? = null
   override var mediaExporter: VisualizationMediaExporter? = null
 
@@ -416,8 +417,9 @@ internal class VisualizationSampleView(
   }
 
   private fun initUnifiedEnvironment(rawBounds: com.google.android.filament.Box) {
-    // Always load the unified photorealistic sky, sun disc, ground, and background city
-    // so interior windows look out onto the exact same world as exterior scenes.
+    rawSceneBounds = rawBounds
+    // Load the photorealistic sky, sun disc, and ground; procedural background cities remain
+    // off by default and are lazy-built only if the user toggles them on.
     val environment = VisualizationEnvironment(
       engine, scene, rawBounds,
       castEntourageShadows = isExterior,
@@ -426,20 +428,35 @@ internal class VisualizationSampleView(
     try {
       environment.load()
       exteriorEnvironment = environment
-      if (isExterior) {
-        val bgCity = VisualizationBackgroundCity(engine, scene, rawBounds)
-        try {
-          bgCity.load()
-          backgroundCity = bgCity
-        } catch (error: Exception) {
-          bgCity.destroy()
-          Log.w("LumenSample", "Could not initialize background city", error)
-        }
-      }
     } catch (error: Exception) {
       environment.destroy()
       Log.e("LumenSample", "Could not initialize the unified environment", error)
     }
+  }
+
+  override fun setBackgroundCityEnabled(enabled: Boolean) {
+    if (!isExterior || isDisposed) return
+    val existing = backgroundCity
+    if (existing != null) {
+      existing.setVisible(enabled)
+      return
+    }
+    if (!enabled) return
+    val bounds = rawSceneBounds ?: return
+    val bgCity = VisualizationBackgroundCity(engine, scene, bounds)
+    try {
+      bgCity.load()
+      bgCity.setVisible(true)
+      lightingDirector.syncBackgroundCity(bgCity)
+      backgroundCity = bgCity
+    } catch (error: Exception) {
+      bgCity.destroy()
+      Log.w("LumenSample", "Could not initialize background city", error)
+    }
+  }
+
+  override fun configureBackgroundCity(heightScale: Float, roadsEnabled: Boolean, streetLightIntensity: Float) {
+    backgroundCity?.configure(heightScale, roadsEnabled, streetLightIntensity)
   }
 
   override fun applyMaterialChange(id: Int, preset: String?, finish: MaterialFinish?): Map<String, Any>? {

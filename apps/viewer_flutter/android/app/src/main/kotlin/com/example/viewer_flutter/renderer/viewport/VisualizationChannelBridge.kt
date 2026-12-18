@@ -46,6 +46,8 @@ internal class VisualizationChannelBridge(
     fun onApplyMotionQuality()
     fun onRestoreViewportAfterExport()
     fun onRequestRender()
+    fun setBackgroundCityEnabled(enabled: Boolean)
+    fun configureBackgroundCity(heightScale: Float, roadsEnabled: Boolean, streetLightIntensity: Float)
   }
 
   private val lightingChannel: MethodChannel? = messenger?.let {
@@ -113,8 +115,8 @@ internal class VisualizationChannelBridge(
           result.success(null)
         }
         "setBackgroundCity" -> {
-          val enabled = call.arguments as? Boolean ?: true
-          host.backgroundCity?.setVisible(enabled)
+          val enabled = call.arguments as? Boolean ?: false
+          host.setBackgroundCityEnabled(enabled)
           host.waterReflection?.invalidate()
           host.onSettleAndRender(2)
           result.success(null)
@@ -124,7 +126,7 @@ internal class VisualizationChannelBridge(
           val heightScale = (args?.get("heightScale") as? Number)?.toFloat() ?: 1.0f
           val roadsEnabled = args?.get("roadsEnabled") as? Boolean ?: true
           val streetLightIntensity = (args?.get("streetLightIntensity") as? Number)?.toFloat() ?: 1.0f
-          host.backgroundCity?.configure(heightScale, roadsEnabled, streetLightIntensity)
+          host.configureBackgroundCity(heightScale, roadsEnabled, streetLightIntensity)
           host.waterReflection?.invalidate()
           host.onSettleAndRender(2)
           result.success(null)

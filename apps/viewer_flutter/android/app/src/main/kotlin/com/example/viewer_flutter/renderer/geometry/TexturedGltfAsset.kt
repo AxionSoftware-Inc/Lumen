@@ -133,7 +133,7 @@ internal class TexturedGltfAsset private constructor(
       var minorCasters = 0
       val casterWorld = FloatArray(16)
       val casterBox = Box()
-      val officeExterior = isExterior && asset.boundingBox.halfExtent[1] >= 6f
+      val officeExterior = isExterior && asset.boundingBox.halfExtent[1] >= 12f && streamingChunks.isEmpty()
       val shadowCasters = mutableSetOf<Int>()
       val importedNames = mutableMapOf<Int, List<String>>()
       val enhanced = mutableSetOf<Long>()
@@ -309,6 +309,8 @@ internal class TexturedGltfAsset private constructor(
     optics.setBuildingLighting(params)
     autoFacade.setBuildingLighting(params)
   }
+
+  fun setMotionTier(motion: Boolean) = optics.setMotionTier(motion)
 
   fun applyMaterial(id: Int, preset: String?, finish: MaterialFinish?): Map<String, Any>? {
     shadowProxy.beforeMaterialChange()

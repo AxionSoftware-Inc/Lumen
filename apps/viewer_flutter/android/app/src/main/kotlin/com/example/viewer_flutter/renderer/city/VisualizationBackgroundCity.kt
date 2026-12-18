@@ -43,7 +43,7 @@ internal class VisualizationBackgroundCity(
   private var roadMaterial: Material? = null
   private var roadInstance: MaterialInstance? = null
 
-  private var visible: Boolean = true
+  private var visible: Boolean = false
   private var config = CityGeneratorConfig()
   private val buildingLight = floatArrayOf(0f, 0.35f, 0.72f, 0f)
   private var streetGlow: Float = 0f

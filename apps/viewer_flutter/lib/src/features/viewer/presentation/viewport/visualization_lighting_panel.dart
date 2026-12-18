@@ -19,7 +19,7 @@ class ViewportLighting {
   double lightIntensity = 1;
   double lightWarmth = .72;
   String ground = 'site';
-  bool backgroundCity = true;
+  bool backgroundCity = false;
   double cityHeightScale = 1.0;
   bool cityRoads = true;
   double cityStreetLights = 1.0;

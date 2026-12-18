@@ -445,11 +445,18 @@ internal class SceneLightingDirector(
     return lightsAnimating || lightingAnimator.isAnimating
   }
 
+  fun syncBackgroundCity(bgCity: VisualizationBackgroundCity) {
+    val lightVals = buildingLighting.uniformValues()
+    bgCity.setBuildingLighting(lightVals)
+    bgCity.setStreetLightGlow(fixtureGlow)
+  }
+
   fun updateInteractiveEffects() {
     val motion = isInteractingOrPresenting()
     val ssrEnabled = isExterior && !lightingPreview && !motion
     val aoEnabled = !lightingPreview && !(motion && isExterior)
     sunController.setMotionTier(motion)
+    sampleProvider()?.setMotionTier(motion)
     globalIllumination.applySoftShadows(
       view = view,
       contactHardening = !isExterior || !motion,
