@@ -296,13 +296,14 @@ internal class VisualizationSampleView(
 
   private fun loadInitialScene() {
     val cacheIdentity = buildCacheIdentity()
+    val sourceFile = filePath?.takeIf { it.isNotBlank() }?.let(::File)
     Thread({
       try {
-        val rawBytes = openSceneBytes()
-        val opt = VisualizationAutoOptimizer.optimize(
+        val opt = VisualizationAutoOptimizer.optimizeFromFile(
           context = context,
           cacheIdentity = cacheIdentity,
-          sourceBytes = rawBytes,
+          sourceFile = sourceFile,
+          openSourceBytes = ::openSceneBytes,
           isExterior = isExterior,
           enableStreamingSplit = isExterior && !isCity,
         ) { stage, fraction ->
@@ -342,6 +343,7 @@ internal class VisualizationSampleView(
         context = context,
         shellTexBindings = opt.shellTexBindings,
         streamingChunks = opt.streamingChunks,
+        hlodSectors = opt.hlodSectors,
         onStreamingChunkReady = { requestRender() },
       ) { path -> context.assets.open("flutter_assets/$path") }
 
@@ -671,12 +673,15 @@ internal class VisualizationSampleView(
     applyCamera()
     val lightingAnimating = lightingDirector.stepFrameAnimations(frameTimeNanos, asset, backgroundCity)
     val floorsAnimating = asset?.buildingExplorer?.update(frameTimeNanos) == true
-    val streamingBusy = asset?.streamingController?.update(
-      pose = cameraRig.currentPose(),
+    val pose = cameraRig.currentPose()
+    val interiorBusy = asset?.streamingController?.update(
+      pose = pose,
       walkMode = cameraRig.walking != null,
       selectedFloorIndex = asset.buildingExplorer?.selectedFloorIndex,
       explodeAmount = asset.buildingExplorer?.currentExplode ?: 0f,
     ) { floorIdx -> asset.buildingExplorer?.offsetForFloor(floorIdx) ?: 0f } == true
+    val hlodBusy = asset?.hlodController?.update(pose) == true
+    val streamingBusy = interiorBusy || hlodBusy
     if (floorsAnimating) waterReflection?.invalidate()
 
     asset?.waterPlane?.takeUnless { lightingDirector.lightingPreview }?.let { plane ->

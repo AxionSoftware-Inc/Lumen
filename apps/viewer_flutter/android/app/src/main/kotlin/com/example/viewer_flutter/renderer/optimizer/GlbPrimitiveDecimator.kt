@@ -22,6 +22,9 @@ internal object GlbPrimitiveDecimator {
     binStart: Int,
     outMatIdx: Int,
     priority: Int,
+    overrideRatio: Float? = null,
+    overrideMaxErr: Float? = null,
+    overrideMinIsland: Float? = null,
   ): GlbZFightingResolver.ResolvableBucket? {
     if (bucket.refs.isEmpty()) return null
 
@@ -245,12 +248,16 @@ internal object GlbPrimitiveDecimator {
     var finalIndices = welded.validIndices
     var finalIndexCount = validIndexCount
 
-    if (LumenMeshOptimizer.isAvailable && preQemTris >= 2500) {
-      val (targetRatio, maxErr, minIsland) = when {
-        totalModelTris >= 2_500_000 -> Triple(0.28f, 0.010f, 0.045f)
-        totalModelTris >= 700_000 -> Triple(0.35f, 0.006f, 0.030f)
-        totalModelTris >= 180_000 -> Triple(0.58f, 0.004f, 0.0f)
-        else -> Triple(0.78f, 0.0015f, 0.0f)
+    if (LumenMeshOptimizer.isAvailable && (preQemTris >= 2500 || (overrideRatio != null && preQemTris >= 120))) {
+      val (targetRatio, maxErr, minIsland) = if (overrideRatio != null) {
+        Triple(overrideRatio, overrideMaxErr ?: 0.045f, overrideMinIsland ?: 0.12f)
+      } else {
+        when {
+          totalModelTris >= 2_500_000 -> Triple(0.28f, 0.010f, 0.045f)
+          totalModelTris >= 700_000 -> Triple(0.35f, 0.006f, 0.030f)
+          totalModelTris >= 180_000 -> Triple(0.58f, 0.004f, 0.0f)
+          else -> Triple(0.78f, 0.0015f, 0.0f)
+        }
       }
       val dec = LumenMeshOptimizer.decimateIfBeneficial(
         positions = compactPos,

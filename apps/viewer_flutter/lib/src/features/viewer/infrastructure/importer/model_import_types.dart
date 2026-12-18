@@ -4,6 +4,7 @@ import 'dart:typed_data';
 
 enum ModelImportFormat {
   glb('glb', 'GLB'),
+  lumenpkg('lumenpkg', 'Lumen Package'),
   gltf('gltf', 'glTF'),
   obj('obj', 'OBJ'),
   fbx('fbx', 'FBX'),

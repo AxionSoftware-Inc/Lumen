@@ -24,6 +24,12 @@ internal object GlbDrawCallConsolidator {
   fun mergeByMaterialIfBeneficial(
     source: ByteBuffer,
     maxDrawCalls: Int = DEFAULT_MAX_DRAW_CALLS,
+    enableHybridInstancing: Boolean = true,
+    maxInstancedGroups: Int = 18,
+    overrideRatio: Float? = null,
+    overrideMaxErr: Float? = null,
+    overrideMinIsland: Float? = null,
+    nodeNamePrefix: String = "LumenBatch",
   ): ByteBuffer {
     val startNs = System.nanoTime()
     val data = source.asReadOnlyBuffer().order(ByteOrder.LITTLE_ENDIAN)
@@ -68,8 +74,7 @@ internal object GlbDrawCallConsolidator {
     val scenes = root.optJSONArray("scenes")
     val rootNodes = scenes?.optJSONObject(sceneIdx)?.optJSONArray("nodes") ?: return source
 
-    data class MeshInstance(val meshIndex: Int, val name: String, val world: FloatArray)
-    val meshInstances = mutableListOf<MeshInstance>()
+    val rawNodeRefs = mutableListOf<GlbHybridInstancingOptimizer.NodeRef>()
     fun traverse(nodeIdx: Int, parent: FloatArray) {
       val node = nodes.optJSONObject(nodeIdx) ?: return
       val local = GlbMatrixMath.nodeMatrix(node)
@@ -77,7 +82,7 @@ internal object GlbDrawCallConsolidator {
       val mIdx = node.optInt("mesh", -1)
       if (mIdx >= 0 && mIdx < meshes.length()) {
         val nodeName = node.optString("name").ifEmpty { meshes.optJSONObject(mIdx)?.optString("name").orEmpty() }
-        meshInstances.add(MeshInstance(mIdx, nodeName, world))
+        rawNodeRefs.add(GlbHybridInstancingOptimizer.NodeRef(mIdx, nodeName, world))
       }
       val children = node.optJSONArray("children") ?: return
       for (i in 0 until children.length()) {
@@ -91,10 +96,24 @@ internal object GlbDrawCallConsolidator {
       traverse(rootNodes.optInt(i, -1), identity)
     }
 
+    val partition = if (enableHybridInstancing && rawNodeRefs.size >= 16) {
+      GlbHybridInstancingOptimizer.partitionInstancedVsStatic(
+        meshInstances = rawNodeRefs,
+        meshes = meshes,
+        accessors = accessors,
+        bufferViews = bufferViews,
+        data = data,
+        binStart = binStart,
+        maxInstancedGroups = maxInstancedGroups,
+      )
+    } else {
+      GlbHybridInstancingOptimizer.PartitionResult(emptyList(), rawNodeRefs)
+    }
+
     val allRefs = mutableListOf<GlbMaterialTierPlanner.PrimRef>()
     val passthrough = mutableListOf<Triple<String, FloatArray, JSONObject>>()
 
-    for (inst in meshInstances) {
+    for (inst in partition.staticNodes) {
       val prims = meshes.optJSONObject(inst.meshIndex)?.optJSONArray("primitives") ?: continue
       for (p in 0 until prims.length()) {
         val prim = prims.optJSONObject(p) ?: continue
@@ -116,24 +135,30 @@ internal object GlbDrawCallConsolidator {
       }
     }
 
-    if (allRefs.isEmpty()) return source
+    if (allRefs.isEmpty() && partition.instancedGroups.isEmpty()) return source
     val totalRawPrims = allRefs.size + passthrough.size
     val hasDensePrimitive = allRefs.any { it.triCount >= MIN_DENSE_PRIMITIVE_TRIS }
-    if (!hasDensePrimitive && totalRawPrims <= maxDrawCalls / 2 && meshInstances.size <= 8) {
+    if (!hasDensePrimitive && partition.instancedGroups.isEmpty() && totalRawPrims <= maxDrawCalls / 2 && rawNodeRefs.size <= 8) {
       return source
     }
 
     val origMaterials = root.optJSONArray("materials") ?: JSONArray()
-    val outBuckets = GlbMaterialTierPlanner.planBuckets(
-      allRefs = allRefs,
-      origMaterials = origMaterials,
-      imagesArr = root.optJSONArray("images"),
-      texturesArr = root.optJSONArray("textures"),
-      bufferViews = bufferViews,
-      data = data,
-      binStart = binStart,
-      maxDrawCalls = maxDrawCalls,
-    )
+    val imagesArr = root.optJSONArray("images")
+    val texturesArr = root.optJSONArray("textures")
+    val outBuckets = if (allRefs.isNotEmpty()) {
+      GlbMaterialTierPlanner.planBuckets(
+        allRefs = allRefs,
+        origMaterials = origMaterials,
+        imagesArr = imagesArr,
+        texturesArr = texturesArr,
+        bufferViews = bufferViews,
+        data = data,
+        binStart = binStart,
+        maxDrawCalls = maxDrawCalls,
+      )
+    } else {
+      linkedMapOf()
+    }
 
     val packer = GlbBinaryPacker()
     GlbTextureOptimizer.copyAndDownscaleImages(root, data, bufferViews, binStart) { bytes ->
@@ -184,17 +209,67 @@ internal object GlbDrawCallConsolidator {
     var totalFinalTris = 0
     val totalModelTris = allRefs.sumOf { it.triCount }
     val preparedBuckets = mutableListOf<GlbZFightingResolver.ResolvableBucket>()
+    val sharedMaterialByKey = HashMap<String, Int>()
+
+    var instancedGroupCount = 0
+    var instancedNodeCount = 0
+    var instancedSavedTris = 0
+
+    for (group in partition.instancedGroups) {
+      val built = GlbHybridInstancingOptimizer.buildCanonicalInstancedMesh(
+        group = group,
+        meshes = meshes,
+        origMaterials = origMaterials,
+        imagesArr = imagesArr,
+        texturesArr = texturesArr,
+        accessors = accessors,
+        bufferViews = bufferViews,
+        data = data,
+        binStart = binStart,
+        packer = packer,
+        outMaterials = newMaterials,
+        sharedMaterialIndexByKey = sharedMaterialByKey,
+      ) ?: continue
+      val (packedPrims, instNodes) = built
+      val safeSym = group.canonicalNode.name.replace(Regex("[^A-Za-z0-9_]+"), "_").take(20)
+      val meshIdx = newMeshes.length()
+      newMeshes.put(
+        JSONObject()
+          .put("name", "${nodeNamePrefix}_Inst_${meshIdx}_$safeSym")
+          .put("primitives", packedPrims),
+      )
+      for (i in instNodes.indices) {
+        val inst = instNodes[i]
+        val matArr = JSONArray().apply { for (f in inst.world) put(f.toDouble()) }
+        val nIdx = newNodes.length()
+        newNodes.put(
+          JSONObject()
+            .put("name", "${nodeNamePrefix}_InstNode_${meshIdx}_${i}_$safeSym")
+            .put("mesh", meshIdx)
+            .put("matrix", matArr),
+        )
+        newSceneNodes.put(nIdx)
+      }
+      instancedGroupCount++
+      instancedNodeCount += instNodes.size
+      instancedSavedTris += group.savedTris
+      totalFinalTris += group.perInstanceTriCount
+    }
 
     for (bucket in outBuckets.values) {
       if (bucket.refs.isEmpty()) continue
-      val outMatIdx = newMaterials.length()
       if (bucket.anyDoubleSided) {
         bucket.matJson.put("doubleSided", true)
       }
       if (bucket.texCoordIndex != 0) {
         bucket.matJson.optJSONObject("pbrMetallicRoughness")?.optJSONObject("baseColorTexture")?.put("texCoord", 0)
       }
-      newMaterials.put(bucket.matJson)
+      val matKey = "${bucket.key}|${bucket.matJson}"
+      val outMatIdx = sharedMaterialByKey.getOrPut(matKey) {
+        val idx = newMaterials.length()
+        newMaterials.put(bucket.matJson)
+        idx
+      }
 
       val hasTex = bucket.key.startsWith("TEX|") || bucket.matJson.optJSONObject("pbrMetallicRoughness")?.has("baseColorTexture") == true
       val prio = GlbZFightingResolver.computeBucketPriority(bucket.name, bucket.matJson, hasTex)
@@ -207,6 +282,9 @@ internal object GlbDrawCallConsolidator {
         binStart = binStart,
         outMatIdx = outMatIdx,
         priority = prio,
+        overrideRatio = overrideRatio,
+        overrideMaxErr = overrideMaxErr,
+        overrideMinIsland = overrideMinIsland,
       ) ?: continue
       preparedBuckets.add(prepared)
     }
@@ -234,7 +312,7 @@ internal object GlbDrawCallConsolidator {
       totalValidTris += rb.validTris
       totalFinalTris += rb.indexCount / 3
 
-      val safeName = "LumenBatch_${newMeshes.length()}_${rb.name.replace(Regex("[^A-Za-z0-9_]+"), "_").take(24)}"
+      val safeName = "${nodeNamePrefix}_${newMeshes.length()}_${rb.name.replace(Regex("[^A-Za-z0-9_]+"), "_").take(24)}"
       val meshIdx = newMeshes.length()
       newMeshes.put(
         JSONObject()
@@ -259,7 +337,7 @@ internal object GlbDrawCallConsolidator {
     val elapsedMs = (System.nanoTime() - startNs) / 1_000_000
     Log.i(
       "LumenSample",
-      "MinimalBatcher: $totalRawPrims draw calls -> ${newMeshes.length()} draw calls (cap=${maxDrawCalls.coerceIn(5, 64)}), verts $totalRawVerts -> $totalWeldedVerts, tris $totalRawTris -> $totalValidTris -> QEM $totalFinalTris (zFightDupes=${zfStats.removedDuplicates}, zFightShift=${zfStats.shiftedVertices}) in ${elapsedMs}ms",
+      "MinimalBatcher: $totalRawPrims static + $instancedNodeCount instanced nodes -> ${newMeshes.length()} unique meshes (instGroups=$instancedGroupCount saved~=${instancedSavedTris}tris, cap=${maxDrawCalls.coerceIn(5, 64)}), verts $totalRawVerts -> $totalWeldedVerts, tris $totalRawTris -> $totalValidTris -> QEM $totalFinalTris (zFightDupes=${zfStats.removedDuplicates}, zFightShift=${zfStats.shiftedVertices}) in ${elapsedMs}ms",
     )
     return out
   }

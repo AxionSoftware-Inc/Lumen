@@ -1219,9 +1219,10 @@ class _VisualizationSamplePageState extends State<_VisualizationSamplePage> {
           'living', 'lobby', 'salon', 'hall', 'showroom', 'studio', 'kabinet',
           'cafe', 'kafe', 'shop', 'store', 'boutique', 'reception', 'corridor',
         ].any(lower.contains);
+        final isPkg = lower.endsWith('.lumenpkg');
         final mb = (bytes / (1024 * 1024)).toStringAsFixed(1);
         final displayName = name
-            .replaceAll(RegExp(r'\.glb$', caseSensitive: false), '')
+            .replaceAll(RegExp(r'\.(glb|lumenpkg)$', caseSensitive: false), '')
             .replaceAll('-', ' ')
             .replaceAll('_', ' ')
             .trim();
@@ -1229,7 +1230,9 @@ class _VisualizationSamplePageState extends State<_VisualizationSamplePage> {
           _VisualizationProjectItem(
             id: lower == 'modern-apartment-4k.glb' ? 'apartment4k' : path,
             title: displayName.isEmpty ? name : displayName,
-            subtitle: 'Qurilma xotirasidagi 3D GLB sahna',
+            subtitle: isPkg
+                ? 'PC Pre-Bake Paket (Tezkor .lumenpkg)'
+                : 'Qurilma xotirasidagi 3D GLB sahna',
             category: isExterior ? 'Eksteryer' : 'Interyer 4K',
             sizeLabel: '$mb MB',
             isExterior: isExterior,

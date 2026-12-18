@@ -22,6 +22,7 @@ class PlatformFilePicker {
   static const MethodChannel _channel = MethodChannel('lumen/file_import');
 
   static const List<ModelImportFormat> _selectionPriority = <ModelImportFormat>[
+    ModelImportFormat.lumenpkg,
     ModelImportFormat.glb,
     ModelImportFormat.gltf,
     ModelImportFormat.zip,

@@ -1,4 +1,5 @@
 ﻿package com.example.viewer_flutter.renderer.optimizer
+import com.example.viewer_flutter.renderer.geometry.ExteriorHlodStreamingController
 import com.example.viewer_flutter.renderer.geometry.InteriorStreamingController
 
 import com.example.viewer_flutter.renderer.geometry.GlbBinaryPacker
@@ -31,12 +32,143 @@ internal object VisualizationAutoOptimizer {
     val floorAnchors: Map<String, FloatArray>,
     val shellTexBindings: List<GlbCompressedTexturePipeline.BoundSlot> = emptyList(),
     val streamingChunks: List<InteriorStreamingController.FloorChunkMetadata> = emptyList(),
+    val hlodSectors: List<ExteriorHlodStreamingController.HlodSectorMetadata> = emptyList(),
     val fromCache: Boolean,
     val preOptimized: Boolean,
   )
 
-  private const val CACHE_VERSION = "opt_v12"
+  private const val CACHE_VERSION = "opt_v16"
   private const val MAX_CACHE_BYTES = 320L * 1024L * 1024L
+
+  fun optimizeFromFile(
+    context: Context,
+    cacheIdentity: String,
+    sourceFile: File?,
+    openSourceBytes: () -> ByteBuffer,
+    isExterior: Boolean,
+    enableStreamingSplit: Boolean = isExterior,
+    onProgress: (stage: String, fraction: Float) -> Unit,
+  ): OptimizedModel {
+    val cacheDir = File(context.cacheDir, "lumen_opt_cache").apply { mkdirs() }
+    val key = sha1("$CACHE_VERSION|$isExterior|$enableStreamingSplit|$cacheIdentity")
+    val cachedGlb = File(cacheDir, "$key.opt.glb")
+    val cachedAnchors = File(cacheDir, "$key.anchors.json")
+    val cachedTexMap = File(cacheDir, "$key.ltexmap.json")
+    val cachedStreamMeta = File(cacheDir, "$key.stream.json")
+    val cachedHlodMeta = File(cacheDir, "$key.hlod.json")
+    val streamDir = File(cacheDir, "stream_$key")
+
+    // Fast path 1: Already cached in `lumen_opt_cache` (<10ms mmap)
+    readFromCache(cachedGlb, cachedAnchors, cachedTexMap, cachedStreamMeta, cachedHlodMeta, streamDir, key, onProgress)
+      ?.let { return it }
+
+    // Fast path 2: Pre-baked `.lumenpkg` PC package (no optimization, ~1-2s extract & mmap)
+    if (sourceFile != null && sourceFile.isFile &&
+      sourceFile.name.endsWith(".lumenpkg", ignoreCase = true)
+    ) {
+      LumenPackageLoader.loadFromPackage(
+        context = context,
+        pkgFile = sourceFile,
+        cachedGlb = cachedGlb,
+        cachedAnchors = cachedAnchors,
+        cachedTexMap = cachedTexMap,
+        cachedStreamMeta = cachedStreamMeta,
+        cachedHlodMeta = cachedHlodMeta,
+        streamDir = streamDir,
+        onProgress = onProgress,
+      )?.let { loaded ->
+        pruneCacheIfNeeded(cacheDir, keepFile = cachedGlb)
+        return loaded
+      }
+    }
+
+    // Fast path 3: Massive raw `.glb` (>= 80 MB) -> Native C++ Out-of-Core POSIX mmap chunker
+    if (sourceFile != null && sourceFile.isFile &&
+      sourceFile.length() >= LumenOocChunker.DEFAULT_OOC_THRESHOLD_BYTES
+    ) {
+      LumenOocChunker.runOutOfCoreIfEligible(
+        context = context,
+        sourceFile = sourceFile,
+        cachedGlbTarget = cachedGlb,
+        streamDir = streamDir,
+        isExterior = isExterior,
+        enableStreamingSplit = enableStreamingSplit,
+        onProgress = onProgress,
+      )?.let { ooc ->
+        writeMetadataOnlyAtomically(
+          anchorsTarget = cachedAnchors,
+          texMapTarget = cachedTexMap,
+          streamTarget = cachedStreamMeta,
+          hlodTarget = cachedHlodMeta,
+          anchors = emptyMap(),
+          bindings = ooc.shellTexBindings,
+          chunks = ooc.streamingChunks,
+          hlodSectors = ooc.hlodSectors,
+        )
+        pruneCacheIfNeeded(cacheDir, keepFile = cachedGlb)
+        val mappedShell = RandomAccessFile(cachedGlb, "r").use { raf ->
+          raf.channel.map(FileChannel.MapMode.READ_ONLY, 0, raf.length())
+        }
+        return OptimizedModel(
+          buffer = mappedShell,
+          floorAnchors = emptyMap(),
+          shellTexBindings = ooc.shellTexBindings,
+          streamingChunks = ooc.streamingChunks,
+          hlodSectors = ooc.hlodSectors,
+          fromCache = false,
+          preOptimized = true,
+        )
+      }
+    }
+
+    return optimize(
+      context = context,
+      cacheIdentity = cacheIdentity,
+      sourceBytes = openSourceBytes(),
+      isExterior = isExterior,
+      enableStreamingSplit = enableStreamingSplit,
+      onProgress = onProgress,
+    )
+  }
+
+  private fun readFromCache(
+    cachedGlb: File,
+    cachedAnchors: File,
+    cachedTexMap: File,
+    cachedStreamMeta: File,
+    cachedHlodMeta: File,
+    streamDir: File,
+    key: String,
+    onProgress: (stage: String, fraction: Float) -> Unit,
+  ): OptimizedModel? {
+    if (!cachedGlb.isFile || cachedGlb.length() < 28L) return null
+    onProgress("Tezkor keshdan yuklanmoqda…", 0.35f)
+    val mapped = runCatching {
+      RandomAccessFile(cachedGlb, "r").use { raf ->
+        raf.channel.map(FileChannel.MapMode.READ_ONLY, 0, raf.length())
+      }
+    }.getOrNull() ?: return null
+    if (!isValidGlb(mapped)) return null
+    cachedGlb.setLastModified(System.currentTimeMillis())
+    val anchors = readAnchors(cachedAnchors)
+    val texBindings = readTexBindings(cachedTexMap)
+    val streamChunks = readStreamChunks(cachedStreamMeta, streamDir)
+    val hlodSectors = readHlodSectors(cachedHlodMeta, streamDir)
+    onProgress("Sahna tayyorlanmoqda…", 0.90f)
+    Log.i(
+      "LumenSample",
+      "AutoOptimizer cache hit ($key): ${cachedGlb.length() / 1024}KB (streamChunks=${streamChunks.size}, hlodSectors=${hlodSectors.size}, compressedTex=${texBindings.size})",
+    )
+    return OptimizedModel(
+      buffer = mapped,
+      floorAnchors = anchors,
+      shellTexBindings = texBindings,
+      streamingChunks = streamChunks,
+      hlodSectors = hlodSectors,
+      fromCache = true,
+      preOptimized = true,
+    )
+  }
 
   fun optimize(
     context: Context,
@@ -53,35 +185,11 @@ internal object VisualizationAutoOptimizer {
     val cachedAnchors = File(cacheDir, "$key.anchors.json")
     val cachedTexMap = File(cacheDir, "$key.ltexmap.json")
     val cachedStreamMeta = File(cacheDir, "$key.stream.json")
+    val cachedHlodMeta = File(cacheDir, "$key.hlod.json")
     val streamDir = File(cacheDir, "stream_$key")
 
-    if (cachedGlb.isFile && cachedGlb.length() >= 28L) {
-      onProgress("Tezkor keshdan yuklanmoqda…", 0.35f)
-      val mapped = runCatching {
-        RandomAccessFile(cachedGlb, "r").use { raf ->
-          raf.channel.map(FileChannel.MapMode.READ_ONLY, 0, raf.length())
-        }
-      }.getOrNull()
-      if (mapped != null && isValidGlb(mapped)) {
-        cachedGlb.setLastModified(System.currentTimeMillis())
-        val anchors = readAnchors(cachedAnchors)
-        val texBindings = readTexBindings(cachedTexMap)
-        val streamChunks = readStreamChunks(cachedStreamMeta, streamDir)
-        onProgress("Sahna tayyorlanmoqda…", 0.90f)
-        Log.i(
-          "LumenSample",
-          "AutoOptimizer cache hit ($key): ${cachedGlb.length() / 1024}KB (streamChunks=${streamChunks.size}, compressedTex=${texBindings.size})",
-        )
-        return OptimizedModel(
-          buffer = mapped,
-          floorAnchors = anchors,
-          shellTexBindings = texBindings,
-          streamingChunks = streamChunks,
-          fromCache = true,
-          preOptimized = true,
-        )
-      }
-    }
+    readFromCache(cachedGlb, cachedAnchors, cachedTexMap, cachedStreamMeta, cachedHlodMeta, streamDir, key, onProgress)
+      ?.let { return it }
 
     onProgress("Model tahlil qilinmoqda…", 0.12f)
     // Stage 1: Extract interior furnishings into per-floor streaming chunks BEFORE floor slicing
@@ -97,28 +205,44 @@ internal object VisualizationAutoOptimizer {
     }
 
     var current = split.shellBuffer
+
+    // Stage 2: Spatial Exterior HLOD + LOD1 Proxy generation for large exterior shells
+    val hlod = if (enableStreamingSplit && current.remaining() >= 256 * 1024) {
+      onProgress("Tashqi HLOD sektorlari qurilmoqda…", 0.30f)
+      runCatching { ExteriorHlodBuilder.buildIfBeneficial(current) }.getOrElse { err ->
+        Log.w("LumenSample", "AutoOptimizer exterior HLOD skipped", err)
+        ExteriorHlodBuilder.HlodBuildResult(current, emptyList(), false)
+      }
+    } else {
+      ExteriorHlodBuilder.HlodBuildResult(current, emptyList(), false)
+    }
+    current = hlod.shellBuffer
     val floorAnchors = mutableMapOf<String, FloatArray>()
 
     fun optimizeGeometryAndTextures(
       input: ByteBuffer,
       texMaxDim: Int,
       reportSubProgress: Boolean,
+      runConsolidator: Boolean = true,
     ): Pair<ByteBuffer, List<GlbCompressedTexturePipeline.BoundSlot>> {
       var buf = input
-      if (reportSubProgress) onProgress("Draw-call va uchburchaklar optimizatsiyasi…", 0.45f)
-      val batched = runCatching {
-        GlbDrawCallConsolidator.mergeByMaterialIfBeneficial(
-          buf,
-          maxDrawCalls = GlbDrawCallConsolidator.DEFAULT_MAX_DRAW_CALLS,
-        )
-      }.getOrElse { error ->
-        Log.w("LumenSample", "AutoOptimizer draw-call/triangle optimization skipped", error)
-        buf
+      var wasBatched = false
+      if (runConsolidator) {
+        if (reportSubProgress) onProgress("Draw-call, instancing va uchburchaklar optimizatsiyasi…", 0.45f)
+        val batched = runCatching {
+          GlbDrawCallConsolidator.mergeByMaterialIfBeneficial(
+            buf,
+            maxDrawCalls = GlbDrawCallConsolidator.DEFAULT_MAX_DRAW_CALLS,
+          )
+        }.getOrElse { error ->
+          Log.w("LumenSample", "AutoOptimizer draw-call/triangle optimization skipped", error)
+          buf
+        }
+        wasBatched = batched !== buf
+        buf = batched
       }
-      val wasBatched = batched !== buf
-      buf = batched
 
-      if (!wasBatched) {
+      if (!wasBatched && runConsolidator) {
         if (reportSubProgress) onProgress("Takroriy obyektlar instancing qilinmoqda…", 0.60f)
         val instanced = runCatching {
           GlbMeshInstancer.instancingIfBeneficial(buf)
@@ -135,7 +259,7 @@ internal object VisualizationAutoOptimizer {
         }
       }
 
-      if (!wasBatched) {
+      if (!wasBatched && runConsolidator) {
         buf = runCatching {
           VisualizationTransmissionSanitizer.sanitize(buf)
         }.getOrElse { error ->
@@ -162,18 +286,55 @@ internal object VisualizationAutoOptimizer {
       return buf to texRes.bindings
     }
 
-    val (optShell, shellBindings) = optimizeGeometryAndTextures(current, texMaxDim = 1024, reportSubProgress = true)
+    // Shell already has consolidated baseGlobal + per-sector LOD1 proxies when HLOD triggered
+    val (optShell, shellBindings) = optimizeGeometryAndTextures(
+      input = current,
+      texMaxDim = 1024,
+      reportSubProgress = true,
+      runConsolidator = !hlod.modified,
+    )
     current = optShell
+
+    val finalHlodSectors = mutableListOf<ExteriorHlodStreamingController.HlodSectorMetadata>()
+    if (hlod.modified && hlod.sectors.isNotEmpty()) {
+      onProgress("HLOD LOD0 sektorlari tayyorlanmoqda…", 0.84f)
+      streamDir.mkdirs()
+      for (sector in hlod.sectors) {
+        val (optSectorBuf, sectorBindings) = optimizeGeometryAndTextures(
+          input = sector.rawLod0Buffer,
+          texMaxDim = 1024,
+          reportSubProgress = false,
+          runConsolidator = true,
+        )
+        val sectorFile = File(streamDir, sector.glbFileName)
+        writeBufferAtomically(sectorFile, optSectorBuf)
+        finalHlodSectors.add(
+          ExteriorHlodStreamingController.HlodSectorMetadata(
+            sectorId = sector.sectorId,
+            centerX = sector.centerX,
+            centerY = sector.centerY,
+            centerZ = sector.centerZ,
+            halfX = sector.halfX,
+            halfY = sector.halfY,
+            halfZ = sector.halfZ,
+            switchInDist = sector.switchInDist,
+            glbFile = sectorFile,
+            texBindings = sectorBindings,
+          ),
+        )
+      }
+    }
 
     val finalChunks = mutableListOf<InteriorStreamingController.FloorChunkMetadata>()
     if (split.modified && split.floorChunks.isNotEmpty()) {
-      onProgress("Qavat interyerlari oqimga tayyorlanmoqda…", 0.88f)
+      onProgress("Qavat interyerlari oqimga tayyorlanmoqda…", 0.90f)
       streamDir.mkdirs()
       for (chunk in split.floorChunks) {
         val (optChunkBuf, chunkBindings) = optimizeGeometryAndTextures(
-          chunk.buffer,
+          input = chunk.buffer,
           texMaxDim = 1024,
           reportSubProgress = false,
+          runConsolidator = true,
         )
         val chunkFile = File(streamDir, chunk.glbFileName)
         writeBufferAtomically(chunkFile, optChunkBuf)
@@ -196,7 +357,10 @@ internal object VisualizationAutoOptimizer {
     }
 
     onProgress("Keshga saqlanmoqda…", 0.95f)
-    val modified = current !== sourceBytes || shellBindings.isNotEmpty() || finalChunks.isNotEmpty()
+    val modified = current !== sourceBytes ||
+      shellBindings.isNotEmpty() ||
+      finalChunks.isNotEmpty() ||
+      finalHlodSectors.isNotEmpty()
     if (modified && sourceBytes.remaining() >= 64 * 1024) {
       runCatching {
         writeCacheAtomically(
@@ -204,10 +368,12 @@ internal object VisualizationAutoOptimizer {
           anchorsTarget = cachedAnchors,
           texMapTarget = cachedTexMap,
           streamTarget = cachedStreamMeta,
+          hlodTarget = cachedHlodMeta,
           data = current,
           anchors = floorAnchors,
           bindings = shellBindings,
           chunks = finalChunks,
+          hlodSectors = finalHlodSectors,
         )
         pruneCacheIfNeeded(cacheDir, keepFile = cachedGlb)
       }.onFailure { error ->
@@ -218,13 +384,14 @@ internal object VisualizationAutoOptimizer {
     val ms = (System.nanoTime() - startNs) / 1_000_000L
     Log.i(
       "LumenSample",
-      "AutoOptimizer finished in ${ms}ms (src=${sourceBytes.remaining() / 1024}KB -> shell=${current.remaining() / 1024}KB, streamChunks=${finalChunks.size}, compressedSlots=${shellBindings.size})",
+      "AutoOptimizer finished in ${ms}ms (src=${sourceBytes.remaining() / 1024}KB -> shell=${current.remaining() / 1024}KB, streamChunks=${finalChunks.size}, hlodSectors=${finalHlodSectors.size}, compressedSlots=${shellBindings.size})",
     )
     return OptimizedModel(
       buffer = ensureDirect(current),
       floorAnchors = floorAnchors,
       shellTexBindings = shellBindings,
       streamingChunks = finalChunks,
+      hlodSectors = finalHlodSectors,
       fromCache = false,
       preOptimized = true,
     )
@@ -245,7 +412,7 @@ internal object VisualizationAutoOptimizer {
     return le.getInt(0) == GlbBinaryPacker.GLB_MAGIC && le.getInt(4) == 2
   }
 
-  private fun writeBufferAtomically(target: File, data: ByteBuffer) {
+  internal fun writeBufferAtomically(target: File, data: ByteBuffer) {
     val tmp = File(target.parentFile, "${target.name}.tmp")
     val dup = data.duplicate()
     tmp.outputStream().use { out ->
@@ -265,12 +432,27 @@ internal object VisualizationAutoOptimizer {
     anchorsTarget: File,
     texMapTarget: File,
     streamTarget: File,
+    hlodTarget: File,
     data: ByteBuffer,
     anchors: Map<String, FloatArray>,
     bindings: List<GlbCompressedTexturePipeline.BoundSlot>,
     chunks: List<InteriorStreamingController.FloorChunkMetadata>,
+    hlodSectors: List<ExteriorHlodStreamingController.HlodSectorMetadata>,
   ) {
     writeBufferAtomically(glbTarget, data)
+    writeMetadataOnlyAtomically(anchorsTarget, texMapTarget, streamTarget, hlodTarget, anchors, bindings, chunks, hlodSectors)
+  }
+
+  internal fun writeMetadataOnlyAtomically(
+    anchorsTarget: File,
+    texMapTarget: File,
+    streamTarget: File,
+    hlodTarget: File,
+    anchors: Map<String, FloatArray>,
+    bindings: List<GlbCompressedTexturePipeline.BoundSlot>,
+    chunks: List<InteriorStreamingController.FloorChunkMetadata>,
+    hlodSectors: List<ExteriorHlodStreamingController.HlodSectorMetadata>,
+  ) {
 
     if (anchors.isNotEmpty()) {
       val root = JSONObject()
@@ -312,6 +494,29 @@ internal object VisualizationAutoOptimizer {
       tmp.writeText(arr.toString())
       if (streamTarget.exists()) streamTarget.delete()
       tmp.renameTo(streamTarget)
+    }
+
+    if (hlodSectors.isNotEmpty()) {
+      val arr = JSONArray()
+      for (s in hlodSectors) {
+        arr.put(
+          JSONObject()
+            .put("s", s.sectorId)
+            .put("cx", s.centerX.toDouble())
+            .put("cy", s.centerY.toDouble())
+            .put("cz", s.centerZ.toDouble())
+            .put("hx", s.halfX.toDouble())
+            .put("hy", s.halfY.toDouble())
+            .put("hz", s.halfZ.toDouble())
+            .put("sw", s.switchInDist.toDouble())
+            .put("file", s.glbFile.name)
+            .put("tex", GlbCompressedTexturePipeline.serializeBindings(s.texBindings)),
+        )
+      }
+      val tmp = File(hlodTarget.parentFile, "${hlodTarget.name}.tmp")
+      tmp.writeText(arr.toString())
+      if (hlodTarget.exists()) hlodTarget.delete()
+      tmp.renameTo(hlodTarget)
     }
   }
 
@@ -361,6 +566,38 @@ internal object VisualizationAutoOptimizer {
             halfX = o.optDouble("hx", 1.0).toFloat(),
             halfY = o.optDouble("hy", 1.0).toFloat(),
             halfZ = o.optDouble("hz", 1.0).toFloat(),
+            glbFile = fFile,
+            texBindings = GlbCompressedTexturePipeline.deserializeBindings(o.optJSONArray("tex")),
+          ),
+        )
+      }
+      out
+    }.getOrDefault(emptyList())
+  }
+
+  private fun readHlodSectors(
+    file: File,
+    streamDir: File,
+  ): List<ExteriorHlodStreamingController.HlodSectorMetadata> {
+    if (!file.isFile || !streamDir.isDirectory) return emptyList()
+    return runCatching {
+      val arr = JSONArray(file.readText())
+      val out = ArrayList<ExteriorHlodStreamingController.HlodSectorMetadata>(arr.length())
+      for (i in 0 until arr.length()) {
+        val o = arr.optJSONObject(i) ?: continue
+        val fName = o.optString("file")
+        val fFile = File(streamDir, fName)
+        if (!fFile.isFile) continue
+        out.add(
+          ExteriorHlodStreamingController.HlodSectorMetadata(
+            sectorId = o.optInt("s", i),
+            centerX = o.optDouble("cx", 0.0).toFloat(),
+            centerY = o.optDouble("cy", 0.0).toFloat(),
+            centerZ = o.optDouble("cz", 0.0).toFloat(),
+            halfX = o.optDouble("hx", 1.0).toFloat(),
+            halfY = o.optDouble("hy", 1.0).toFloat(),
+            halfZ = o.optDouble("hz", 1.0).toFloat(),
+            switchInDist = o.optDouble("sw", 60.0).toFloat(),
             glbFile = fFile,
             texBindings = GlbCompressedTexturePipeline.deserializeBindings(o.optJSONArray("tex")),
           ),

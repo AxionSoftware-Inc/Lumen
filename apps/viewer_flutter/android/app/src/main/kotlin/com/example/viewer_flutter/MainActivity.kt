@@ -162,7 +162,8 @@ class MainActivity : FlutterActivity() {
           "listExternalModels" -> {
             val dir = getExternalFilesDir("models")
             val files = dir?.listFiles { file ->
-              file.isFile && file.name.endsWith(".glb", ignoreCase = true)
+              file.isFile && (file.name.endsWith(".glb", ignoreCase = true) ||
+                file.name.endsWith(".lumenpkg", ignoreCase = true))
             }?.sortedBy { it.name.lowercase() }?.map { file ->
               mapOf(
                 "name" to file.name,

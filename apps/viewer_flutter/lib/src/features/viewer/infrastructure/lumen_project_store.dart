@@ -148,7 +148,8 @@ class LumenProjectStore {
     final stripped = LumenModelImporter.stripExtension(rawName)
         .replaceAll(RegExp(r'[^a-zA-Z0-9_.-]'), '_');
     final safeBase = stripped.isEmpty ? 'model' : stripped;
-    final filename = '$safeBase.glb';
+    final outExt = format == ModelImportFormat.lumenpkg ? 'lumenpkg' : 'glb';
+    final filename = '$safeBase.$outExt';
     final effectiveFilename = LumenModelImporter.isSupportedFilename(rawName)
         ? rawName
         : '$safeBase.${format.extension}';
@@ -156,7 +157,23 @@ class LumenProjectStore {
     final target = File(_join(directory.path, filename));
     final staged = File(_join(directory.path, 'model.part'));
     try {
-      if (format == ModelImportFormat.glb) {
+      if (format == ModelImportFormat.lumenpkg) {
+        final output = staged.openWrite();
+        try {
+          await output.addStream(source.openRead());
+        } finally {
+          await output.close();
+        }
+        final input = await staged.open();
+        try {
+          final header = await input.read(4);
+          if (header.length != 4 || header[0] != 0x50 || header[1] != 0x4B) {
+            throw const FormatException('Lumen Package (.lumenpkg) fayli yaroqsiz.');
+          }
+        } finally {
+          await input.close();
+        }
+      } else if (format == ModelImportFormat.glb) {
         final output = staged.openWrite();
         try {
           await output.addStream(source.openRead());
@@ -307,7 +324,8 @@ class LumenProjectStore {
     final model = data['model'];
     if (model != null &&
         (model is! String ||
-            !RegExp(r'^[\w.-]+\.glb$', caseSensitive: false).hasMatch(model))) {
+            !RegExp(r'^[\w.-]+\.(glb|lumenpkg)$', caseSensitive: false)
+                .hasMatch(model))) {
       throw const FormatException('Loyiha modelining yo‘li yaroqsiz.');
     }
     final file = model is String ? File(_join(directory.path, model)) : null;

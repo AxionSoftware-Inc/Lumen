@@ -1,0 +1,351 @@
+package com.example.viewer_flutter.renderer.optimizer
+
+import com.example.viewer_flutter.renderer.geometry.GlbBinaryPacker
+import com.example.viewer_flutter.renderer.geometry.GlbMatrixMath
+import org.json.JSONArray
+import org.json.JSONObject
+import java.nio.ByteBuffer
+import kotlin.math.abs
+import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.roundToInt
+import kotlin.math.sqrt
+
+/**
+ * Aggressive Hybrid Hardware Instancing selector for repeated architectural assemblies
+ * (windows, curtain mullions, balconies, columns, doors, railings, trees, fixtures).
+ *
+ * Instead of blindly flattening 1,000+ identical assemblies into millions of duplicated
+ * world-space vertices, this module identifies high-impact repeated canonical geometries,
+ * optimizes each canonical symbol ONCE (tier material consolidation + local weld + QEM),
+ * and emits 1 shared glTF `mesh` referenced by `N` lightweight transform-only `nodes`
+ * so Filament's automatic instancing batches them into single hardware-instanced draw calls.
+ */
+internal object GlbHybridInstancingOptimizer {
+  data class NodeRef(
+    val meshIndex: Int,
+    val name: String,
+    val world: FloatArray,
+  )
+
+  data class CanonicalKey(
+    val vertCount: Int,
+    val triCount: Int,
+    val sxMm: Int,
+    val syMm: Int,
+    val szMm: Int,
+    val geomHash: Long,
+    val matSig: String,
+  )
+
+  data class InstancedSymbolGroup(
+    val key: CanonicalKey,
+    val canonicalNode: NodeRef,
+    val instances: MutableList<NodeRef>,
+    val perInstanceTriCount: Int,
+  ) {
+    val savedTris: Int get() = (instances.size - 1) * perInstanceTriCount
+  }
+
+  data class PartitionResult(
+    val instancedGroups: List<InstancedSymbolGroup>,
+    val staticNodes: List<NodeRef>,
+  )
+
+  private const val MIN_INSTANCES_SMALL = 6
+  private const val MIN_INSTANCES_MEDIUM = 4
+  private const val MIN_TRIS_FOR_INSTANCING = 200
+  private const val MIN_SAVED_TRIS = 4_500
+  private const val MAX_INSTANCED_GROUPS = 20
+  private const val MAX_TOTAL_INSTANCED_NODES = 260
+
+  fun partitionInstancedVsStatic(
+    meshInstances: List<NodeRef>,
+    meshes: JSONArray,
+    accessors: JSONArray,
+    bufferViews: JSONArray,
+    data: ByteBuffer,
+    binStart: Int,
+    maxInstancedGroups: Int = MAX_INSTANCED_GROUPS,
+  ): PartitionResult {
+    if (meshInstances.size < 16) {
+      return PartitionResult(emptyList(), meshInstances)
+    }
+
+    val meshSigCache = HashMap<Int, CanonicalKey?>(meshes.length())
+    val meshCenterCache = HashMap<Int, FloatArray>(meshes.length())
+    val meshTriCache = IntArray(meshes.length()) { -1 }
+
+    fun getMeshTris(mIdx: Int): Int {
+      if (mIdx !in 0 until meshes.length()) return 0
+      val cached = meshTriCache[mIdx]
+      if (cached >= 0) return cached
+      val prims = meshes.optJSONObject(mIdx)?.optJSONArray("primitives") ?: return 0
+      var total = 0
+      for (p in 0 until prims.length()) {
+        val prim = prims.optJSONObject(p) ?: continue
+        if (prim.optInt("mode", 4) != 4) continue
+        val attrs = prim.optJSONObject("attributes") ?: continue
+        val posAcc = GlbBinaryPacker.readAccInfo(accessors, bufferViews, binStart, attrs.optInt("POSITION", -1)) ?: continue
+        val idxIdx = prim.optInt("indices", -1)
+        val idxCnt = if (idxIdx >= 0) {
+          GlbBinaryPacker.readAccInfo(accessors, bufferViews, binStart, idxIdx)?.count ?: posAcc.count
+        } else {
+          posAcc.count
+        }
+        total += idxCnt / 3
+      }
+      meshTriCache[mIdx] = total
+      return total
+    }
+
+    fun computeCanonicalKey(mIdx: Int): CanonicalKey? {
+      if (mIdx in meshSigCache) return meshSigCache[mIdx]
+      val meshObj = meshes.optJSONObject(mIdx) ?: return null
+      val prims = meshObj.optJSONArray("primitives") ?: return null
+      var totalV = 0
+      var totalT = 0
+      var mnX = Float.POSITIVE_INFINITY; var mnY = Float.POSITIVE_INFINITY; var mnZ = Float.POSITIVE_INFINITY
+      var mxX = Float.NEGATIVE_INFINITY; var mxY = Float.NEGATIVE_INFINITY; var mxZ = Float.NEGATIVE_INFINITY
+      val matParts = StringBuilder()
+      var hash = 14695981039346656037UL
+
+      for (p in 0 until prims.length()) {
+        val prim = prims.optJSONObject(p) ?: continue
+        if (prim.optInt("mode", 4) != 4) {
+          meshSigCache[mIdx] = null
+          return null
+        }
+        val attrs = prim.optJSONObject("attributes") ?: continue
+        val posAcc = GlbBinaryPacker.readAccInfo(accessors, bufferViews, binStart, attrs.optInt("POSITION", -1)) ?: continue
+        if (posAcc.count <= 0) continue
+        val idxIdx = prim.optInt("indices", -1)
+        val idxCnt = if (idxIdx >= 0) {
+          GlbBinaryPacker.readAccInfo(accessors, bufferViews, binStart, idxIdx)?.count ?: posAcc.count
+        } else {
+          posAcc.count
+        }
+        if (idxCnt < 3) continue
+        totalV += posAcc.count
+        totalT += idxCnt / 3
+        matParts.append(prim.optInt("material", -1)).append(',')
+
+        val step = max(1, posAcc.count / 24)
+        var cx = 0.0; var cy = 0.0; var cz = 0.0
+        for (v in 0 until posAcc.count) {
+          val off = posAcc.offset + v * posAcc.stride
+          val x = data.getFloat(off)
+          val y = data.getFloat(off + 4)
+          val z = data.getFloat(off + 8)
+          if (x < mnX) mnX = x; if (x > mxX) mxX = x
+          if (y < mnY) mnY = y; if (y > mxY) mxY = y
+          if (z < mnZ) mnZ = z; if (z > mxZ) mxZ = z
+          cx += x; cy += y; cz += z
+        }
+        val inv = 1.0 / posAcc.count
+        val midX = (cx * inv).toFloat(); val midY = (cy * inv).toFloat(); val midZ = (cz * inv).toFloat()
+        if (p == 0) {
+          meshCenterCache[mIdx] = floatArrayOf(midX, midY, midZ)
+        }
+        var v = 0
+        while (v < posAcc.count) {
+          val off = posAcc.offset + v * posAcc.stride
+          val qx = ((data.getFloat(off) - midX) * 500f).roundToInt()
+          val qy = ((data.getFloat(off + 4) - midY) * 500f).roundToInt()
+          val qz = ((data.getFloat(off + 8) - midZ) * 500f).roundToInt()
+          hash = (hash xor qx.toULong()) * 1099511628211UL
+          hash = (hash xor qy.toULong()) * 1099511628211UL
+          hash = (hash xor qz.toULong()) * 1099511628211UL
+          v += step
+        }
+      }
+
+      if (totalT < 12 || totalT > 25000 || !mnX.isFinite()) {
+        meshSigCache[mIdx] = null
+        return null
+      }
+      // Re-anchor canonical center across all primitives cleanly via AABB midpoint.
+      meshCenterCache[mIdx] = floatArrayOf((mnX + mxX) * 0.5f, (mnY + mxY) * 0.5f, (mnZ + mxZ) * 0.5f)
+      val key = CanonicalKey(
+        vertCount = totalV,
+        triCount = totalT,
+        sxMm = ((mxX - mnX) * 500f).roundToInt(),
+        syMm = ((mxY - mnY) * 500f).roundToInt(),
+        szMm = ((mxZ - mnZ) * 500f).roundToInt(),
+        geomHash = hash.toLong(),
+        matSig = matParts.toString(),
+      )
+      meshSigCache[mIdx] = key
+      return key
+    }
+
+    // Group positive-determinant and negative-determinant instances separately so Filament
+    // never renders inside-out mirrored hardware instances.
+    data class GroupBucketKey(val canonical: CanonicalKey, val mirrored: Boolean)
+
+    val byGroup = linkedMapOf<GroupBucketKey, MutableList<NodeRef>>()
+    val ineligibleStatic = mutableListOf<NodeRef>()
+
+    for (node in meshInstances) {
+      val cKey = computeCanonicalKey(node.meshIndex)
+      if (cKey == null) {
+        ineligibleStatic.add(node)
+        continue
+      }
+      val mirrored = GlbMatrixMath.matrix3Det(node.world) < 0f
+      // Keep mirrored instances static if sparse, or share a mirrored canonical symbol if abundant.
+      byGroup.getOrPut(GroupBucketKey(cKey, mirrored)) { mutableListOf() }.add(node)
+    }
+
+    val candidates = mutableListOf<InstancedSymbolGroup>()
+    val remainingStatic = ArrayList<NodeRef>(ineligibleStatic)
+
+    for ((gk, list) in byGroup) {
+      val tris = getMeshTris(list[0].meshIndex)
+      val minInst = if (tris >= 320) MIN_INSTANCES_MEDIUM else MIN_INSTANCES_SMALL
+      val saved = (list.size - 1) * tris
+      if (!gk.mirrored && tris >= MIN_TRIS_FOR_INSTANCING && list.size >= minInst && saved >= MIN_SAVED_TRIS) {
+        candidates.add(
+          InstancedSymbolGroup(
+            key = gk.canonical,
+            canonicalNode = list[0],
+            instances = list,
+            perInstanceTriCount = tris,
+          ),
+        )
+      } else {
+        remainingStatic.addAll(list)
+      }
+    }
+
+    // Prioritize highest triangle savings per Filament entity added, staying under CPU entity budget
+    candidates.sortByDescending { it.savedTris.toFloat() / it.instances.size.coerceAtLeast(1) }
+    val cap = maxInstancedGroups.coerceIn(0, MAX_INSTANCED_GROUPS)
+    val chosen = mutableListOf<InstancedSymbolGroup>()
+    var totalInstancedNodes = 0
+    for (g in candidates) {
+      val fitsBudget = chosen.size < cap &&
+        (chosen.isEmpty() || totalInstancedNodes + g.instances.size <= MAX_TOTAL_INSTANCED_NODES)
+      if (fitsBudget) {
+        chosen.add(g)
+        totalInstancedNodes += g.instances.size
+      } else {
+        remainingStatic.addAll(g.instances)
+      }
+    }
+
+    // Compensate any centroid translation delta on merged identical meshes so all instances share canonical meshIndex cleanly.
+    val identity = FloatArray(16).apply { this[0] = 1f; this[5] = 1f; this[10] = 1f; this[15] = 1f }
+    for (g in chosen) {
+      val canC = meshCenterCache[g.canonicalNode.meshIndex] ?: continue
+      for (i in g.instances.indices) {
+        val inst = g.instances[i]
+        if (inst.meshIndex == g.canonicalNode.meshIndex) continue
+        val ic = meshCenterCache[inst.meshIndex] ?: continue
+        val dx = ic[0] - canC[0]; val dy = ic[1] - canC[1]; val dz = ic[2] - canC[2]
+        if (abs(dx) > 1e-4f || abs(dy) > 1e-4f || abs(dz) > 1e-4f) {
+          val offset = identity.copyOf().apply { this[12] = dx; this[13] = dy; this[14] = dz }
+          g.instances[i] = inst.copy(world = GlbMatrixMath.mulMat4(inst.world, offset))
+        }
+      }
+    }
+
+    return PartitionResult(instancedGroups = chosen, staticNodes = remainingStatic)
+  }
+
+  /**
+   * Optimizes and packs ONE canonical [InstancedSymbolGroup] in local canonical mesh coordinates,
+   * consolidating its sub-primitives + running QEM once, and returning `(packedPrimitives, instanceNodes)`.
+   */
+  fun buildCanonicalInstancedMesh(
+    group: InstancedSymbolGroup,
+    meshes: JSONArray,
+    origMaterials: JSONArray,
+    imagesArr: JSONArray?,
+    texturesArr: JSONArray?,
+    accessors: JSONArray,
+    bufferViews: JSONArray,
+    data: ByteBuffer,
+    binStart: Int,
+    packer: GlbBinaryPacker,
+    outMaterials: JSONArray,
+    sharedMaterialIndexByKey: MutableMap<String, Int>,
+  ): Pair<JSONArray, List<NodeRef>>? {
+    val canIdx = group.canonicalNode.meshIndex
+    val prims = meshes.optJSONObject(canIdx)?.optJSONArray("primitives") ?: return null
+    val identity = FloatArray(16).apply { this[0] = 1f; this[5] = 1f; this[10] = 1f; this[15] = 1f }
+    val refs = mutableListOf<GlbMaterialTierPlanner.PrimRef>()
+
+    for (p in 0 until prims.length()) {
+      val prim = prims.optJSONObject(p) ?: continue
+      if (prim.optInt("mode", 4) != 4) continue
+      val attrs = prim.optJSONObject("attributes") ?: continue
+      val posAcc = GlbBinaryPacker.readAccInfo(accessors, bufferViews, binStart, attrs.optInt("POSITION", -1)) ?: continue
+      val idxIdx = prim.optInt("indices", -1)
+      val idxCnt = if (idxIdx >= 0) {
+        GlbBinaryPacker.readAccInfo(accessors, bufferViews, binStart, idxIdx)?.count ?: posAcc.count
+      } else posAcc.count
+      if (posAcc.count <= 0 || idxCnt < 3) continue
+      refs.add(GlbMaterialTierPlanner.PrimRef(prim, identity, group.canonicalNode.name, prim.optInt("material", -1), idxCnt / 3))
+    }
+    if (refs.isEmpty()) return null
+
+    val buckets = GlbMaterialTierPlanner.planBuckets(
+      allRefs = refs,
+      origMaterials = origMaterials,
+      imagesArr = imagesArr,
+      texturesArr = texturesArr,
+      bufferViews = bufferViews,
+      data = data,
+      binStart = binStart,
+      maxDrawCalls = 6,
+    )
+
+    val packedPrims = JSONArray()
+    for (bucket in buckets.values) {
+      if (bucket.refs.isEmpty()) continue
+      if (bucket.anyDoubleSided) bucket.matJson.put("doubleSided", true)
+      if (bucket.texCoordIndex != 0) {
+        bucket.matJson.optJSONObject("pbrMetallicRoughness")?.optJSONObject("baseColorTexture")?.put("texCoord", 0)
+      }
+      val matLookupKey = "${bucket.key}|${bucket.matJson}"
+      val outMatIdx = sharedMaterialIndexByKey.getOrPut(matLookupKey) {
+        val idx = outMaterials.length()
+        outMaterials.put(bucket.matJson)
+        idx
+      }
+
+      val hasTex = bucket.key.startsWith("TEX|") || bucket.matJson.optJSONObject("pbrMetallicRoughness")?.has("baseColorTexture") == true
+      val prio = GlbZFightingResolver.computeBucketPriority(bucket.name, bucket.matJson, hasTex)
+      val prepared = GlbPrimitiveDecimator.prepareBucketGeometry(
+        bucket = bucket,
+        totalModelTris = group.perInstanceTriCount * group.instances.size,
+        data = data,
+        accessors = accessors,
+        bufferViews = bufferViews,
+        binStart = binStart,
+        outMatIdx = outMatIdx,
+        priority = prio,
+      ) ?: continue
+      if (prepared.indexCount < 3) continue
+
+      val identitySrc = IntArray(prepared.vertexCount) { it }
+      packedPrims.put(
+        packer.packMeshPrimitive(
+          tmpPos = prepared.positions,
+          tmpNorm = prepared.normals,
+          tmpUv = prepared.uvs,
+          uniqueSrc = identitySrc,
+          uniqueVerts = prepared.vertexCount,
+          validIdx = prepared.indices,
+          validIndexCount = prepared.indexCount,
+          matIdx = prepared.outMatIdx,
+          tmpColor = prepared.colors,
+        ),
+      )
+    }
+
+    if (packedPrims.length() == 0) return null
+    return packedPrims to group.instances
+  }
+}

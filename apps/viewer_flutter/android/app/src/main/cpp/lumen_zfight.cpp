@@ -1,3 +1,4 @@
+#include "lumen_native_ops.h"
 #include <jni.h>
 #include <android/log.h>
 #include <algorithm>
@@ -221,18 +222,11 @@ struct TriRec {
  *     float outPos[outVertexCount * 3]
  *     int32 outIdx[outIndexCount]
  */
-extern "C" JNIEXPORT jbyteArray JNICALL
-Java_com_example_viewer_1flutter_renderer_optimizer_GlbZFightingResolver_nativeResolve(
-    JNIEnv* env,
-    jclass /*clazz*/,
-    jbyteArray packetArr) {
+std::vector<uint8_t> lumenNativeResolveZFightingPacket(
+    const uint8_t* ptr,
+    size_t len) {
 
-    if (!packetArr) return nullptr;
-    jsize len = env->GetArrayLength(packetArr);
-    if (len < 4) return nullptr;
-    jbyte* rawPtr = env->GetByteArrayElements(packetArr, nullptr);
-    if (!rawPtr) return nullptr;
-    const uint8_t* ptr = reinterpret_cast<const uint8_t*>(rawPtr);
+    if (!ptr || len < 4) return {};
     const uint8_t* endPtr = ptr + len;
 
     auto readI32 = [&](int32_t& out) -> bool {
@@ -244,8 +238,7 @@ Java_com_example_viewer_1flutter_renderer_optimizer_GlbZFightingResolver_nativeR
 
     int32_t numBuckets = 0;
     if (!readI32(numBuckets) || numBuckets <= 0 || numBuckets > 256) {
-        env->ReleaseByteArrayElements(packetArr, rawPtr, JNI_ABORT);
-        return nullptr;
+        return {};
     }
 
     struct BucketIn {
@@ -267,18 +260,15 @@ Java_com_example_viewer_1flutter_renderer_optimizer_GlbZFightingResolver_nativeR
     for (int32_t b = 0; b < numBuckets; ++b) {
         BucketIn& bk = buckets[b];
         if (!readI32(bk.V) || !readI32(bk.I) || !readI32(bk.prio) || !readI32(bk.doubleSided)) {
-            env->ReleaseByteArrayElements(packetArr, rawPtr, JNI_ABORT);
-            return nullptr;
+            return {};
         }
         if (bk.V < 0 || bk.I < 0) {
-            env->ReleaseByteArrayElements(packetArr, rawPtr, JNI_ABORT);
-            return nullptr;
+            return {};
         }
         size_t posBytes = static_cast<size_t>(bk.V) * 12;
         size_t idxBytes = static_cast<size_t>(bk.I) * 4;
         if (ptr + posBytes + idxBytes > endPtr) {
-            env->ReleaseByteArrayElements(packetArr, rawPtr, JNI_ABORT);
-            return nullptr;
+            return {};
         }
         bk.pos.resize(static_cast<size_t>(bk.V) * 3);
         if (posBytes > 0) std::memcpy(bk.pos.data(), ptr, posBytes);
@@ -307,7 +297,6 @@ Java_com_example_viewer_1flutter_renderer_optimizer_GlbZFightingResolver_nativeR
         }
         bk.triKeep.assign(static_cast<size_t>(bk.I / 3), 1);
     }
-    env->ReleaseByteArrayElements(packetArr, rawPtr, JNI_ABORT);
 
     // Phase 1: Remove exact duplicate triangles per bucket via contiguous sort (zero hash-node mallocs).
     size_t estTotalTris = 0;
@@ -660,7 +649,7 @@ Java_com_example_viewer_1flutter_renderer_optimizer_GlbZFightingResolver_nativeR
     }
 
     if (removedDupes == 0 && shiftedVerts == 0) {
-        return nullptr;
+        return {};
     }
 
     LOGI_ZF("ZFightResolver: removed %d duplicate tris, shifted %d coplanar overlay verts across %d buckets",
@@ -692,7 +681,27 @@ Java_com_example_viewer_1flutter_renderer_optimizer_GlbZFightingResolver_nativeR
             w += ib;
         }
     }
+    return outPacket;
+}
 
+extern "C" JNIEXPORT jbyteArray JNICALL
+Java_com_example_viewer_1flutter_renderer_optimizer_GlbZFightingResolver_nativeResolve(
+    JNIEnv* env,
+    jclass /*clazz*/,
+    jbyteArray packetArr) {
+
+    if (!packetArr) return nullptr;
+    jsize len = env->GetArrayLength(packetArr);
+    if (len < 4) return nullptr;
+    jbyte* rawPtr = env->GetByteArrayElements(packetArr, nullptr);
+    if (!rawPtr) return nullptr;
+
+    std::vector<uint8_t> outPacket = lumenNativeResolveZFightingPacket(
+        reinterpret_cast<const uint8_t*>(rawPtr),
+        static_cast<size_t>(len));
+    env->ReleaseByteArrayElements(packetArr, rawPtr, JNI_ABORT);
+
+    if (outPacket.empty()) return nullptr;
     jbyteArray jOut = env->NewByteArray(static_cast<jsize>(outPacket.size()));
     if (jOut != nullptr) {
         env->SetByteArrayRegion(jOut, 0, static_cast<jsize>(outPacket.size()), reinterpret_cast<const jbyte*>(outPacket.data()));

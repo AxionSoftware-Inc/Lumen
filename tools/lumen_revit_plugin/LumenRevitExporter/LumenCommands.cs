@@ -48,8 +48,29 @@ namespace LumenRevitExporter
 
             exporter.Export(view3d);
 
-            using (var fs = File.Create(outputGlbPath))
+            if (options.ExportLumenPackage ||
+                outputGlbPath.EndsWith(".lumenpkg", StringComparison.OrdinalIgnoreCase))
             {
+                using var ms = new MemoryStream(8 * 1024 * 1024);
+                context.Glb.WriteToStream(ms);
+                string pkgPath = outputGlbPath.EndsWith(".lumenpkg", StringComparison.OrdinalIgnoreCase)
+                    ? outputGlbPath
+                    : Path.ChangeExtension(outputGlbPath, ".lumenpkg");
+                LumenPreBakeResult preBake = LumenPreBakeEngine.BakeGlbToPackage(
+                    ms.ToArray(),
+                    pkgPath,
+                    new LumenPreBakeOptions
+                    {
+                        IsExterior = true,
+                        MaxTextureDimension = options.MaxTextureSize,
+                        EnableStreamingSplit = options.BatchStaticGeometryByFloor,
+                        CompressTexturesToEtc2 = true,
+                    });
+                context.Stats.TrianglesExported = preBake.ShellTriangles;
+            }
+            else
+            {
+                using var fs = File.Create(outputGlbPath);
                 context.Glb.WriteToStream(fs);
             }
 
@@ -97,12 +118,15 @@ namespace LumenRevitExporter
                 return Result.Cancelled;
             }
 
+            bool asPkg = dlg.Options.ExportLumenPackage;
             var sfd = new SaveFileDialog
             {
-                Title = "Lumen GLB faylini saqlash",
-                Filter = "glTF Binary (*.glb)|*.glb",
-                FileName = $"{docName}.glb",
-                DefaultExt = ".glb",
+                Title = asPkg ? "Lumen Pre-Bake Paket (.lumenpkg) saqlash" : "Lumen GLB faylini saqlash",
+                Filter = asPkg
+                    ? "Lumen Pre-Baked Package (*.lumenpkg)|*.lumenpkg|glTF Binary (*.glb)|*.glb"
+                    : "glTF Binary (*.glb)|*.glb|Lumen Pre-Baked Package (*.lumenpkg)|*.lumenpkg",
+                FileName = asPkg ? $"{docName}.lumenpkg" : $"{docName}.glb",
+                DefaultExt = asPkg ? ".lumenpkg" : ".glb",
             };
             if (sfd.ShowDialog() != true)
             {
@@ -174,24 +198,25 @@ namespace LumenRevitExporter
                 string exportFolder = Path.Combine(
                     Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments),
                     "LumenExports");
-                string localGlbPath = Path.Combine(exportFolder, $"{docName}.glb");
+                string ext = dlg.Options.ExportLumenPackage ? ".lumenpkg" : ".glb";
+                string localGlbPath = Path.Combine(exportFolder, $"{docName}{ext}");
 
                 View3D targetView = views[dlg.SelectedViewIndex];
                 LumenExportStats stats = LumenExportRunner.RunExport(doc, targetView, localGlbPath, dlg.Options);
                 long size = new FileInfo(localGlbPath).Length;
 
                 string targetDevice = devices[0];
-                string remoteDir = "/sdcard/Download/Lumen";
+                string remoteDir = "/sdcard/Android/data/com.lumen/files/models";
                 RunAdb(adbPath, $"-s \"{targetDevice}\" shell mkdir -p \"{remoteDir}\"");
                 (int exitCode, string stdOut, string stdErr) = RunAdb(
                     adbPath,
-                    $"-s \"{targetDevice}\" push \"{localGlbPath}\" \"{remoteDir}/{docName}.glb\"");
+                    $"-s \"{targetDevice}\" push \"{localGlbPath}\" \"{remoteDir}/{docName}{ext}\"");
 
                 if (exitCode != 0)
                 {
                     TaskDialog.Show(
                         "Lumen 3D — ADB Push Xatosi",
-                        $"GLB mahalliy saqlandi: {localGlbPath}\nADB xatosi: {stdErr}\n{stdOut}");
+                        $"Fayl mahalliy saqlandi: {localGlbPath}\nADB xatosi: {stdErr}\n{stdOut}");
                     return Result.Failed;
                 }
 
@@ -201,7 +226,7 @@ namespace LumenRevitExporter
                         localGlbPath,
                         stats,
                         size,
-                        $"Planshet ({targetDevice}) manzili:\n{remoteDir}/{docName}.glb"));
+                        $"Planshet ({targetDevice}) manzili:\n{remoteDir}/{docName}{ext}"));
                 return Result.Succeeded;
             }
             catch (Exception ex)

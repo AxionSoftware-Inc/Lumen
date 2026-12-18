@@ -25,6 +25,10 @@ internal class GlbBinaryPacker {
   private val newAccessors = JSONArray()
   private val copiedAccessors = mutableMapOf<Int, Int>()
 
+  fun resetAccessorCopyCache() {
+    copiedAccessors.clear()
+  }
+
   fun appendAlignedBin(bytes: ByteArray, target: Int? = null): Int {
     val pad = (4 - (binTotalSize and 3)) and 3
     if (pad > 0) {

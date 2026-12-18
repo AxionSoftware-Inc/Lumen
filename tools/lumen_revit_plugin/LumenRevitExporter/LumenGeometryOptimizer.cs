@@ -1,0 +1,1030 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+
+namespace LumenRevitExporter
+{
+    /// <summary>
+    /// PC-side geometry optimizer performing glTF parsing, Hybrid Hardware Instancing,
+    /// material draw-call consolidation, coplanar Z-Fighting resolution, and edge-preserving
+    /// Garland-Heckbert Quadric Error Metric (QEM) decimation in parallel on desktop CPU cores.
+    /// </summary>
+    public static class LumenGeometryOptimizer
+    {
+        public sealed class NodeInstance
+        {
+            public int MeshIndex;
+            public string Name = string.Empty;
+            public double[] WorldMatrix = IdentityMatrix();
+            public float MinX, MinY, MinZ, MaxX, MaxY, MaxZ;
+            public int TriCount;
+            public float Cx => (MinX + MaxX) * 0.5f;
+            public float Cy => (MinY + MaxY) * 0.5f;
+            public float Cz => (MinZ + MaxZ) * 0.5f;
+            public float SpanX => MaxX - MinX;
+            public float SpanZ => MaxZ - MinZ;
+        }
+
+        public sealed class ParsedGlb
+        {
+            public JsonNode Root = null!;
+            public byte[] Bin = Array.Empty<byte>();
+            public List<NodeInstance> Nodes = new();
+        }
+
+        public sealed class BucketGeometry
+        {
+            public string Name = "Batch";
+            public int MaterialIndex;
+            public int Priority;
+            public bool DoubleSided;
+            public float[] Positions = Array.Empty<float>();
+            public float[] Normals = Array.Empty<float>();
+            public float[] Uvs = Array.Empty<float>();
+            public int[] Indices = Array.Empty<int>();
+            public int VertexCount => Positions.Length / 3;
+            public int TriCount => Indices.Length / 3;
+        }
+
+        public sealed class OptimizeStats
+        {
+            public int StaticNodes;
+            public int InstancedNodes;
+            public int InstancedGroups;
+            public int UniqueMeshes;
+            public int InputTris;
+            public int OutputTris;
+            public int ZFightDuplicatesRemoved;
+            public int ZFightShiftedVerts;
+        }
+
+        private const int MinInstancesSmall = 6;
+        private const int MinInstancesMedium = 4;
+        private const int MinTrisForInstancing = 200;
+        private const int MinSavedTris = 4500;
+        private const int MaxInstancedGroups = 20;
+        private const int MaxTotalInstancedNodes = 260;
+
+        public static double[] IdentityMatrix() => new double[]
+        {
+            1, 0, 0, 0,
+            0, 1, 0, 0,
+            0, 0, 1, 0,
+            0, 0, 0, 1
+        };
+
+        public static ParsedGlb ParseGlb(byte[] glbBytes)
+        {
+            if (glbBytes.Length < 28) throw new InvalidDataException("Invalid GLB length.");
+            uint magic = BitConverter.ToUInt32(glbBytes, 0);
+            uint version = BitConverter.ToUInt32(glbBytes, 4);
+            if (magic != 0x46546C67u || version != 2u) throw new InvalidDataException("Not a glTF 2.0 binary GLB.");
+
+            byte[]? jsonBytes = null;
+            byte[]? binBytes = null;
+            int pos = 12;
+            while (pos + 8 <= glbBytes.Length)
+            {
+                int chunkLen = BitConverter.ToInt32(glbBytes, pos);
+                uint chunkType = BitConverter.ToUInt32(glbBytes, pos + 4);
+                int dataStart = pos + 8;
+                if (chunkLen < 0 || dataStart + chunkLen > glbBytes.Length) break;
+                if (chunkType == 0x4E4F534Au)
+                {
+                    jsonBytes = new byte[chunkLen];
+                    Buffer.BlockCopy(glbBytes, dataStart, jsonBytes, 0, chunkLen);
+                }
+                else if (chunkType == 0x004E4942u)
+                {
+                    binBytes = new byte[chunkLen];
+                    Buffer.BlockCopy(glbBytes, dataStart, binBytes, 0, chunkLen);
+                }
+                pos = dataStart + ((chunkLen + 3) & ~3);
+            }
+
+            if (jsonBytes == null || binBytes == null) throw new InvalidDataException("Missing JSON or BIN chunk in GLB.");
+            string jsonText = Encoding.UTF8.GetString(jsonBytes).TrimEnd('\0', ' ');
+            JsonNode root = JsonNode.Parse(jsonText) ?? throw new InvalidDataException("Invalid JSON chunk in GLB.");
+            var parsed = new ParsedGlb { Root = root, Bin = binBytes };
+            parsed.Nodes = CollectNodeInstances(parsed);
+            return parsed;
+        }
+
+        public static byte[] OptimizeChunk(
+            ParsedGlb parsed,
+            IReadOnlyList<NodeInstance> subsetNodes,
+            int maxStaticBuckets = 24,
+            bool enableHybridInstancing = true,
+            float? overrideQemRatio = null,
+            float? overrideMaxError = null,
+            string? nodeNamePrefix = null,
+            OptimizeStats? outStats = null)
+        {
+            if (subsetNodes.Count == 0) return Array.Empty<byte>();
+            var meshes = parsed.Root["meshes"]?.AsArray();
+            var materials = parsed.Root["materials"]?.AsArray();
+            var accessors = parsed.Root["accessors"]?.AsArray();
+            var bufferViews = parsed.Root["bufferViews"]?.AsArray();
+            var textures = parsed.Root["textures"]?.AsArray();
+            var images = parsed.Root["images"]?.AsArray();
+            if (meshes == null || accessors == null || bufferViews == null) return Array.Empty<byte>();
+
+            // Map canonical mesh signatures for Hybrid Instancing
+            var instancedGroups = new List<(int CanonMeshIdx, List<NodeInstance> Instances, int Tris)>();
+            var staticNodes = new List<NodeInstance>(subsetNodes.Count);
+
+            if (enableHybridInstancing && subsetNodes.Count >= 12)
+            {
+                var groupsBySig = new Dictionary<string, List<NodeInstance>>(StringComparer.Ordinal);
+                foreach (var n in subsetNodes)
+                {
+                    if (Matrix3Det(n.WorldMatrix) < 0.0 || n.TriCount < MinTrisForInstancing)
+                    {
+                        staticNodes.Add(n);
+                        continue;
+                    }
+                    string sig = ComputeMeshSignature(parsed, n.MeshIndex, n.TriCount);
+                    if (!groupsBySig.TryGetValue(sig, out var list))
+                    {
+                        list = new List<NodeInstance>();
+                        groupsBySig[sig] = list;
+                    }
+                    list.Add(n);
+                }
+
+                var candidates = new List<(List<NodeInstance> Instances, int Tris, int Saved)>();
+                foreach (var kv in groupsBySig)
+                {
+                    int minInst = kv.Value[0].TriCount >= 320 ? MinInstancesMedium : MinInstancesSmall;
+                    int saved = (kv.Value.Count - 1) * kv.Value[0].TriCount;
+                    if (kv.Value.Count >= minInst && saved >= MinSavedTris)
+                    {
+                        candidates.Add((kv.Value, kv.Value[0].TriCount, saved));
+                    }
+                    else
+                    {
+                        staticNodes.AddRange(kv.Value);
+                    }
+                }
+
+                candidates.Sort((a, b) => (b.Saved / (float)b.Instances.Count).CompareTo(a.Saved / (float)a.Instances.Count));
+                int totalInstNodes = 0;
+                foreach (var cand in candidates)
+                {
+                    if (instancedGroups.Count < MaxInstancedGroups &&
+                        (instancedGroups.Count == 0 || totalInstNodes + cand.Instances.Count <= MaxTotalInstancedNodes))
+                    {
+                        instancedGroups.Add((cand.Instances[0].MeshIndex, cand.Instances, cand.Tris));
+                        totalInstNodes += cand.Instances.Count;
+                    }
+                    else
+                    {
+                        staticNodes.AddRange(cand.Instances);
+                    }
+                }
+            }
+            else
+            {
+                staticNodes.AddRange(subsetNodes);
+            }
+
+            // Group static nodes into consolidated material buckets (capped cleanly at maxStaticBuckets)
+            var bucketsMap = new Dictionary<int, BucketAccum>();
+            int totalInputTris = 0;
+            foreach (var n in staticNodes)
+            {
+                totalInputTris += n.TriCount;
+                var mesh = meshes[n.MeshIndex];
+                var prims = mesh?["primitives"]?.AsArray();
+                if (prims == null) continue;
+                foreach (var primNode in prims)
+                {
+                    if (primNode == null || (primNode["mode"]?.GetValue<int>() ?? 4) != 4) continue;
+                    int origMatIdx = primNode["material"]?.GetValue<int>() ?? -1;
+                    int bucketMatIdx = MapConsolidationMaterial(origMatIdx, materials, maxStaticBuckets);
+                    if (!bucketsMap.TryGetValue(bucketMatIdx, out var acc))
+                    {
+                        string mName = origMatIdx >= 0 && materials != null && origMatIdx < materials.Count
+                            ? materials[origMatIdx]?["name"]?.GetValue<string>() ?? $"Mat_{origMatIdx}"
+                            : "Default";
+                        bool ds = origMatIdx >= 0 && materials != null && origMatIdx < materials.Count
+                            && (materials[origMatIdx]?["doubleSided"]?.GetValue<bool>() ?? false);
+                        acc = new BucketAccum
+                        {
+                            Name = mName,
+                            OrigMatIdx = origMatIdx,
+                            Priority = origMatIdx >= 0 ? origMatIdx : 0,
+                            DoubleSided = ds,
+                        };
+                        bucketsMap[bucketMatIdx] = acc;
+                    }
+                    AppendTransformedPrimitive(parsed, primNode, n.WorldMatrix, acc);
+                }
+            }
+
+            // Optimize each static bucket (weld + QEM) in parallel across CPU cores, then Z-fight across buckets
+            var bucketsArr = bucketsMap.Values.Where(a => a.Indices.Count >= 3).ToArray();
+            var finalizedSlots = new BucketGeometry?[bucketsArr.Length];
+            float qemRatio = overrideQemRatio ?? (totalInputTris >= 2_000_000 ? 0.30f : (totalInputTris >= 600_000 ? 0.42f : 0.65f));
+            float qemErr = overrideMaxError ?? (totalInputTris >= 2_000_000 ? 0.010f : 0.005f);
+
+            System.Threading.Tasks.Parallel.For(0, bucketsArr.Length, i =>
+            {
+                var bucket = BuildWeldedBucket(bucketsArr[i]);
+                if (bucket.TriCount >= 1800 && (overrideQemRatio.HasValue || bucket.TriCount >= 4000))
+                {
+                    bucket = DecimateQem(bucket, qemRatio, qemErr);
+                }
+                finalizedSlots[i] = bucket;
+            });
+            var finalizedBuckets = finalizedSlots.Where(b => b != null).Select(b => b!).ToList();
+
+            ResolveZFighting(finalizedBuckets, out int zDupes, out int zShifted);
+
+            // Pack resulting meshes + instanced meshes into a clean binary GLB
+            var outGlb = new GlbWriter();
+            var copiedMaterials = new Dictionary<int, int>();
+            var copiedTextures = new Dictionary<int, int>();
+
+            int EnsureOutMaterial(int origMatIdx)
+            {
+                if (copiedMaterials.TryGetValue(origMatIdx, out int mapped)) return mapped;
+                if (origMatIdx < 0 || materials == null || origMatIdx >= materials.Count)
+                {
+                    int defIdx = outGlb.AddMaterial(new GlbWriter.MaterialSpec { Name = "Lumen_Default" });
+                    copiedMaterials[origMatIdx] = defIdx;
+                    return defIdx;
+                }
+                var mObj = materials[origMatIdx]!;
+                var pbr = mObj["pbrMetallicRoughness"];
+                float[] baseColor = { 0.85f, 0.85f, 0.85f, 1.0f };
+                var bcArr = pbr?["baseColorFactor"]?.AsArray();
+                if (bcArr != null && bcArr.Count >= 4)
+                {
+                    for (int i = 0; i < 4; i++) baseColor[i] = bcArr[i]?.GetValue<float>() ?? baseColor[i];
+                }
+                int? CopyTex(JsonNode? refObj)
+                {
+                    int ti = refObj?["index"]?.GetValue<int>() ?? -1;
+                    if (ti < 0 || textures == null || images == null || ti >= textures.Count) return null;
+                    if (copiedTextures.TryGetValue(ti, out int outTi)) return outTi;
+                    int imgIdx = textures[ti]?["source"]?.GetValue<int>() ?? -1;
+                    if (imgIdx < 0 || imgIdx >= images.Count) return null;
+                    int bvIdx = images[imgIdx]?["bufferView"]?.GetValue<int>() ?? -1;
+                    if (bvIdx < 0 || bvIdx >= bufferViews.Count) return null;
+                    int byteOff = bufferViews[bvIdx]?["byteOffset"]?.GetValue<int>() ?? 0;
+                    int byteLen = bufferViews[bvIdx]?["byteLength"]?.GetValue<int>() ?? 0;
+                    if (byteLen <= 0 || byteOff + byteLen > parsed.Bin.Length) return null;
+                    byte[] imgBytes = new byte[byteLen];
+                    Buffer.BlockCopy(parsed.Bin, byteOff, imgBytes, 0, byteLen);
+                    string mime = images[imgIdx]?["mimeType"]?.GetValue<string>() ?? "image/jpeg";
+                    string name = images[imgIdx]?["name"]?.GetValue<string>() ?? $"tex_{ti}";
+                    int created = outGlb.AddTexture(imgBytes, mime, name);
+                    copiedTextures[ti] = created;
+                    return created;
+                }
+
+                var spec = new GlbWriter.MaterialSpec
+                {
+                    Name = mObj["name"]?.GetValue<string>() ?? $"Mat_{origMatIdx}",
+                    BaseColorFactor = baseColor,
+                    MetallicFactor = pbr?["metallicFactor"]?.GetValue<float>() ?? 0.0f,
+                    RoughnessFactor = pbr?["roughnessFactor"]?.GetValue<float>() ?? 0.65f,
+                    BaseColorTextureIndex = CopyTex(pbr?["baseColorTexture"]),
+                    OcclusionRoughnessMetallicTextureIndex = CopyTex(pbr?["metallicRoughnessTexture"]),
+                    NormalTextureIndex = CopyTex(mObj["normalTexture"]),
+                    AlphaMode = mObj["alphaMode"]?.GetValue<string>() ?? "OPAQUE",
+                    DoubleSided = mObj["doubleSided"]?.GetValue<bool>() ?? false,
+                };
+                int res = outGlb.AddMaterial(spec);
+                copiedMaterials[origMatIdx] = res;
+                return res;
+            }
+
+            int outputTris = 0;
+            for (int i = 0; i < finalizedBuckets.Count; i++)
+            {
+                var b = finalizedBuckets[i];
+                if (b.Indices.Length < 3) continue;
+                int outMat = EnsureOutMaterial(b.MaterialIndex);
+                outputTris += b.TriCount;
+                string nodeName = nodeNamePrefix != null ? $"{nodeNamePrefix}_{i}_{b.Name}" : $"LumenBatch_{i}_{b.Name}";
+                int meshIdx = outGlb.AddMesh(nodeName, new[]
+                {
+                    new GlbWriter.PrimitiveData
+                    {
+                        MaterialIndex = outMat,
+                        Positions = b.Positions,
+                        Normals = b.Normals,
+                        Uvs = b.Uvs,
+                        Indices = b.Indices,
+                    }
+                });
+                outGlb.AddNode(nodeName, meshIdx, null);
+            }
+
+            // Emit canonical instanced groups (1 shared mesh + N transform nodes)
+            int instNodesCount = 0;
+            for (int g = 0; g < instancedGroups.Count; g++)
+            {
+                var group = instancedGroups[g];
+                var meshObj = meshes[group.CanonMeshIdx];
+                var prims = meshObj?["primitives"]?.AsArray();
+                if (prims == null) continue;
+                var canonPrims = new List<GlbWriter.PrimitiveData>(prims.Count);
+                foreach (var primNode in prims)
+                {
+                    if (primNode == null || (primNode["mode"]?.GetValue<int>() ?? 4) != 4) continue;
+                    int origMat = primNode["material"]?.GetValue<int>() ?? -1;
+                    int outMat = EnsureOutMaterial(origMat);
+                    var acc = new BucketAccum { OrigMatIdx = origMat };
+                    AppendTransformedPrimitive(parsed, primNode, IdentityMatrix(), acc);
+                    if (acc.Indices.Count < 3) continue;
+                    var wb = BuildWeldedBucket(acc);
+                    if (wb.TriCount >= 350) wb = DecimateQem(wb, 0.55f, 0.004f);
+                    canonPrims.Add(new GlbWriter.PrimitiveData
+                    {
+                        MaterialIndex = outMat,
+                        Positions = wb.Positions,
+                        Normals = wb.Normals,
+                        Uvs = wb.Uvs,
+                        Indices = wb.Indices,
+                    });
+                }
+                if (canonPrims.Count == 0) continue;
+                string gName = $"LumenInst_{g}";
+                int sharedMeshIdx = outGlb.AddMesh(gName, canonPrims);
+                for (int n = 0; n < group.Instances.Count; n++)
+                {
+                    var inst = group.Instances[n];
+                    outGlb.AddNode($"{inst.Name}", sharedMeshIdx, inst.WorldMatrix);
+                    instNodesCount++;
+                }
+            }
+
+            if (outStats != null)
+            {
+                outStats.StaticNodes = staticNodes.Count;
+                outStats.InstancedNodes = instNodesCount;
+                outStats.InstancedGroups = instancedGroups.Count;
+                outStats.UniqueMeshes = outGlb.MeshCount;
+                outStats.InputTris = totalInputTris;
+                outStats.OutputTris = outputTris;
+                outStats.ZFightDuplicatesRemoved = zDupes;
+                outStats.ZFightShiftedVerts = zShifted;
+            }
+
+            using var outMs = new MemoryStream(1024 * 1024);
+            outGlb.WriteToStream(outMs);
+            return outMs.ToArray();
+        }
+
+        // ------------------------ Z-Fighting Coplanar Solver ------------------------
+        public static void ResolveZFighting(List<BucketGeometry> buckets, out int removedDupes, out int shiftedVerts)
+        {
+            removedDupes = 0;
+            shiftedVerts = 0;
+            if (buckets.Count == 0) return;
+
+            // Step 1: exact coplanar duplicate triangle removal across all buckets (higher priority kept)
+            var seenTris = new HashSet<long>(65536);
+            var order = Enumerable.Range(0, buckets.Count).OrderByDescending(i => buckets[i].Priority).ToArray();
+            foreach (int bIdx in order)
+            {
+                var b = buckets[bIdx];
+                var kept = new List<int>(b.Indices.Length);
+                for (int i = 0; i + 2 < b.Indices.Length; i += 3)
+                {
+                    int i0 = b.Indices[i], i1 = b.Indices[i + 1], i2 = b.Indices[i + 2];
+                    long key = ComputeTriangleHashKey(b.Positions, i0, i1, i2);
+                    if (seenTris.Add(key))
+                    {
+                        kept.Add(i0); kept.Add(i1); kept.Add(i2);
+                    }
+                    else
+                    {
+                        removedDupes++;
+                    }
+                }
+                if (kept.Count != b.Indices.Length)
+                {
+                    b.Indices = kept.ToArray();
+                }
+            }
+
+            // Step 2: micro-offset flush coplanar vertices against base surfaces cleanly (1.8mm)
+            var basePlaneCenters = new HashSet<long>();
+            foreach (int bIdx in order)
+            {
+                var b = buckets[bIdx];
+                var vertOffsetMask = new bool[b.VertexCount];
+                for (int i = 0; i + 2 < b.Indices.Length; i += 3)
+                {
+                    int i0 = b.Indices[i], i1 = b.Indices[i + 1], i2 = b.Indices[i + 2];
+                    long planeCellKey = ComputeQuantizedPlaneCellKey(b.Positions, b.Normals, i0, i1, i2);
+                    if (!basePlaneCenters.Add(planeCellKey))
+                    {
+                        vertOffsetMask[i0] = true;
+                        vertOffsetMask[i1] = true;
+                        vertOffsetMask[i2] = true;
+                    }
+                }
+                for (int v = 0; v < b.VertexCount; v++)
+                {
+                    if (!vertOffsetMask[v]) continue;
+                    b.Positions[v * 3] += b.Normals[v * 3] * 0.0018f;
+                    b.Positions[v * 3 + 1] += b.Normals[v * 3 + 1] * 0.0018f;
+                    b.Positions[v * 3 + 2] += b.Normals[v * 3 + 2] * 0.0018f;
+                    shiftedVerts++;
+                }
+            }
+        }
+
+        private static long ComputeTriangleHashKey(float[] pos, int a, int b, int c)
+        {
+            long h0 = PackCoord(pos, a);
+            long h1 = PackCoord(pos, b);
+            long h2 = PackCoord(pos, c);
+            if (h0 > h1) (h0, h1) = (h1, h0);
+            if (h1 > h2) (h1, h2) = (h2, h1);
+            if (h0 > h1) (h0, h1) = (h1, h0);
+            unchecked
+            {
+                long h = 1469598103934665603L;
+                h = (h ^ h0) * 1099511628211L;
+                h = (h ^ h1) * 1099511628211L;
+                h = (h ^ h2) * 1099511628211L;
+                return h;
+            }
+        }
+
+        private static long PackCoord(float[] pos, int v)
+        {
+            long x = (long)MathF.Round(pos[v * 3] * 2000f);
+            long y = (long)MathF.Round(pos[v * 3 + 1] * 2000f);
+            long z = (long)MathF.Round(pos[v * 3 + 2] * 2000f);
+            return ((x & 0x1FFFFFL) << 42) | ((y & 0x1FFFFFL) << 21) | (z & 0x1FFFFFL);
+        }
+
+        private static long ComputeQuantizedPlaneCellKey(float[] pos, float[] norm, int i0, int i1, int i2)
+        {
+            float cx = (pos[i0 * 3] + pos[i1 * 3] + pos[i2 * 3]) / 3f;
+            float cy = (pos[i0 * 3 + 1] + pos[i1 * 3 + 1] + pos[i2 * 3 + 1]) / 3f;
+            float cz = (pos[i0 * 3 + 2] + pos[i1 * 3 + 2] + pos[i2 * 3 + 2]) / 3f;
+            float nx = norm[i0 * 3], ny = norm[i0 * 3 + 1], nz = norm[i0 * 3 + 2];
+            long qnx = (long)MathF.Round(nx * 16f);
+            long qny = (long)MathF.Round(ny * 16f);
+            long qnz = (long)MathF.Round(nz * 16f);
+            long dMm = (long)MathF.Round((cx * nx + cy * ny + cz * nz) * 500f);
+            long qcx = (long)MathF.Round(cx * 2f);
+            long qcy = (long)MathF.Round(cy * 2f);
+            long qcz = (long)MathF.Round(cz * 2f);
+            unchecked
+            {
+                long h = 1469598103934665603L;
+                h = (h ^ dMm) * 1099511628211L;
+                h = (h ^ qnx) * 1099511628211L;
+                h = (h ^ qny) * 1099511628211L;
+                h = (h ^ qnz) * 1099511628211L;
+                h = (h ^ qcx) * 1099511628211L;
+                h = (h ^ qcy) * 1099511628211L;
+                h = (h ^ qcz) * 1099511628211L;
+                return h;
+            }
+        }
+
+        // ------------------------ Fast Zero-Alloc Garland-Heckbert QEM Decimator ------------------------
+        public static BucketGeometry DecimateQem(BucketGeometry src, float targetRatio, float maxErrorMeters)
+        {
+            int vertCount = src.VertexCount;
+            int triCount = src.TriCount;
+            if (triCount < 120 || targetRatio >= 0.96f) return src;
+            int targetTris = Math.Max(48, (int)(triCount * targetRatio));
+            double maxErrSq = (double)maxErrorMeters * maxErrorMeters;
+
+            // 1. Spatial position weld into flat arrays
+            var spatialId = new int[vertCount];
+            var spatialPos = new List<double>(vertCount * 3);
+            var spatialMap = new Dictionary<long, int>(vertCount);
+            for (int v = 0; v < vertCount; v++)
+            {
+                long k = PackCoord(src.Positions, v);
+                if (!spatialMap.TryGetValue(k, out int sid))
+                {
+                    sid = spatialPos.Count / 3;
+                    spatialMap[k] = sid;
+                    spatialPos.Add(src.Positions[v * 3]);
+                    spatialPos.Add(src.Positions[v * 3 + 1]);
+                    spatialPos.Add(src.Positions[v * 3 + 2]);
+                }
+                spatialId[v] = sid;
+            }
+            int spCount = spatialPos.Count / 3;
+            var quadrics = new double[spCount * 10];
+            var edgeKeys = new ulong[triCount * 3];
+            int edgeWrite = 0;
+
+            for (int t = 0; t < triCount; t++)
+            {
+                int a = src.Indices[t * 3], b = src.Indices[t * 3 + 1], c = src.Indices[t * 3 + 2];
+                int sa = spatialId[a], sb = spatialId[b], sc = spatialId[c];
+                if (sa == sb || sb == sc || sa == sc) continue;
+
+                edgeKeys[edgeWrite++] = PackEdge(sa, sb);
+                edgeKeys[edgeWrite++] = PackEdge(sb, sc);
+                edgeKeys[edgeWrite++] = PackEdge(sc, sa);
+
+                double ax = spatialPos[sa * 3], ay = spatialPos[sa * 3 + 1], az = spatialPos[sa * 3 + 2];
+                double bx = spatialPos[sb * 3] - ax, by = spatialPos[sb * 3 + 1] - ay, bz = spatialPos[sb * 3 + 2] - az;
+                double cx = spatialPos[sc * 3] - ax, cy = spatialPos[sc * 3 + 1] - ay, cz = spatialPos[sc * 3 + 2] - az;
+                double nx = by * cz - bz * cy, ny = bz * cx - bx * cz, nz = bx * cy - by * cx;
+                double area2 = Math.Sqrt(nx * nx + ny * ny + nz * nz);
+                if (area2 < 1e-10) continue;
+                nx /= area2; ny /= area2; nz /= area2;
+                double d = -(nx * ax + ny * ay + nz * az);
+                AddPlaneQuadric(quadrics, sa * 10, nx, ny, nz, d, area2);
+                AddPlaneQuadric(quadrics, sb * 10, nx, ny, nz, d, area2);
+                AddPlaneQuadric(quadrics, sc * 10, nx, ny, nz, d, area2);
+            }
+            if (edgeWrite == 0) return src;
+
+            // 2. Sort flat edge array (0 GC allocations) to detect boundaries & unique edges
+            Array.Sort(edgeKeys, 0, edgeWrite);
+            var borderLocked = new bool[spCount];
+            var pq = new PriorityQueue<(int u, int v), double>();
+            var collapsedTo = new int[spCount];
+            for (int i = 0; i < spCount; i++) collapsedTo[i] = i;
+
+            int idx = 0;
+            while (idx < edgeWrite)
+            {
+                ulong ek = edgeKeys[idx];
+                int runEnd = idx + 1;
+                while (runEnd < edgeWrite && edgeKeys[runEnd] == ek) runEnd++;
+                int u = (int)(ek >> 32), v = (int)(ek & 0xFFFFFFFFu);
+                if (runEnd - idx == 1)
+                {
+                    borderLocked[u] = true;
+                    borderLocked[v] = true;
+                }
+                idx = runEnd;
+            }
+
+            idx = 0;
+            while (idx < edgeWrite)
+            {
+                ulong ek = edgeKeys[idx];
+                while (idx < edgeWrite && edgeKeys[idx] == ek) idx++;
+                int u = (int)(ek >> 32), v = (int)(ek & 0xFFFFFFFFu);
+                if (borderLocked[u] && !borderLocked[v]) (u, v) = (v, u);
+                if (borderLocked[u]) continue;
+                double err = EvalQuadricError(quadrics, u * 10, v * 10,
+                    spatialPos[v * 3], spatialPos[v * 3 + 1], spatialPos[v * 3 + 2]);
+                if (err <= maxErrSq) pq.Enqueue((u, v), err);
+            }
+
+            // 3. Pop edges sorted by Quadric Error and collapse in union-find O(alpha(N))
+            int approxLiveTris = edgeWrite / 3;
+            while (approxLiveTris > targetTris && pq.Count > 0)
+            {
+                var cand = pq.Dequeue();
+                int u = FindRoot(collapsedTo, cand.u);
+                int v = FindRoot(collapsedTo, cand.v);
+                if (u == v || borderLocked[u]) continue;
+                double err = EvalQuadricError(quadrics, u * 10, v * 10,
+                    spatialPos[v * 3], spatialPos[v * 3 + 1], spatialPos[v * 3 + 2]);
+                if (err > maxErrSq) continue;
+
+                collapsedTo[u] = v;
+                for (int k = 0; k < 10; k++) quadrics[v * 10 + k] += quadrics[u * 10 + k];
+                approxLiveTris -= 2;
+            }
+
+            // 4. Compact retained non-degenerate triangles
+            var repVert = new int[spCount];
+            Array.Fill(repVert, -1);
+            for (int v = 0; v < vertCount; v++)
+            {
+                int rootSp = FindRoot(collapsedTo, spatialId[v]);
+                if (repVert[rootSp] < 0 || rootSp == spatialId[v]) repVert[rootSp] = v;
+            }
+
+            var outIndices = new List<int>(approxLiveTris * 3);
+            for (int t = 0; t < triCount; t++)
+            {
+                int v0 = src.Indices[t * 3], v1 = src.Indices[t * 3 + 1], v2 = src.Indices[t * 3 + 2];
+                int sa = FindRoot(collapsedTo, spatialId[v0]);
+                int sb = FindRoot(collapsedTo, spatialId[v1]);
+                int sc = FindRoot(collapsedTo, spatialId[v2]);
+                if (sa == sb || sb == sc || sa == sc) continue;
+                outIndices.Add(repVert[sa] >= 0 ? repVert[sa] : v0);
+                outIndices.Add(repVert[sb] >= 0 ? repVert[sb] : v1);
+                outIndices.Add(repVert[sc] >= 0 ? repVert[sc] : v2);
+            }
+
+            return outIndices.Count < src.Indices.Length * 0.92
+                ? CompactIndexedBucket(src, outIndices.ToArray())
+                : src;
+        }
+
+        private static ulong PackEdge(int a, int b) =>
+            ((ulong)(uint)Math.Min(a, b) << 32) | (uint)Math.Max(a, b);
+
+        private static BucketGeometry CompactIndexedBucket(BucketGeometry src, int[] rawIdx)
+        {
+            var remap = new Dictionary<int, int>(rawIdx.Length / 2);
+            var outPos = new List<float>();
+            var outNorm = new List<float>();
+            var outUv = new List<float>();
+            var outIdx = new int[rawIdx.Length];
+            bool hasUv = src.Uvs.Length == src.VertexCount * 2;
+            for (int i = 0; i < rawIdx.Length; i++)
+            {
+                int ov = rawIdx[i];
+                if (!remap.TryGetValue(ov, out int nv))
+                {
+                    nv = outPos.Count / 3;
+                    remap[ov] = nv;
+                    outPos.Add(src.Positions[ov * 3]);
+                    outPos.Add(src.Positions[ov * 3 + 1]);
+                    outPos.Add(src.Positions[ov * 3 + 2]);
+                    outNorm.Add(src.Normals[ov * 3]);
+                    outNorm.Add(src.Normals[ov * 3 + 1]);
+                    outNorm.Add(src.Normals[ov * 3 + 2]);
+                    if (hasUv)
+                    {
+                        outUv.Add(src.Uvs[ov * 2]);
+                        outUv.Add(src.Uvs[ov * 2 + 1]);
+                    }
+                }
+                outIdx[i] = nv;
+            }
+            return new BucketGeometry
+            {
+                Name = src.Name,
+                MaterialIndex = src.MaterialIndex,
+                Priority = src.Priority,
+                DoubleSided = src.DoubleSided,
+                Positions = outPos.ToArray(),
+                Normals = outNorm.ToArray(),
+                Uvs = outUv.ToArray(),
+                Indices = outIdx,
+            };
+        }
+
+        private static int FindRoot(int[] parent, int x)
+        {
+            while (parent[x] != x)
+            {
+                parent[x] = parent[parent[x]];
+                x = parent[x];
+            }
+            return x;
+        }
+
+        private static void AddPlaneQuadric(double[] q, int off, double a, double b, double c, double d, double w)
+        {
+            q[off + 0] += w * a * a; q[off + 1] += w * a * b; q[off + 2] += w * a * c; q[off + 3] += w * a * d;
+            q[off + 4] += w * b * b; q[off + 5] += w * b * c; q[off + 6] += w * b * d;
+            q[off + 7] += w * c * c; q[off + 8] += w * c * d;
+            q[off + 9] += w * d * d;
+        }
+
+        private static double EvalQuadricError(double[] q, int uOff, int vOff, double x, double y, double z)
+        {
+            double m0 = q[uOff + 0] + q[vOff + 0], m1 = q[uOff + 1] + q[vOff + 1], m2 = q[uOff + 2] + q[vOff + 2], m3 = q[uOff + 3] + q[vOff + 3];
+            double m4 = q[uOff + 4] + q[vOff + 4], m5 = q[uOff + 5] + q[vOff + 5], m6 = q[uOff + 6] + q[vOff + 6];
+            double m7 = q[uOff + 7] + q[vOff + 7], m8 = q[uOff + 8] + q[vOff + 8], m9 = q[uOff + 9] + q[vOff + 9];
+            double e = m0 * x * x + 2 * m1 * x * y + 2 * m2 * x * z + 2 * m3 * x +
+                       m4 * y * y + 2 * m5 * y * z + 2 * m6 * y +
+                       m7 * z * z + 2 * m8 * z + m9;
+            return e < 0 ? 0 : e;
+        }
+
+        // ------------------------ Helpers ------------------------
+        private sealed class BucketAccum
+        {
+            public string Name = "Batch";
+            public int OrigMatIdx;
+            public int Priority;
+            public bool DoubleSided;
+            public readonly List<float> Pos = new();
+            public readonly List<float> Norm = new();
+            public readonly List<float> Uv = new();
+            public readonly List<int> Indices = new();
+            public bool HasUv;
+        }
+
+        private static void AppendTransformedPrimitive(ParsedGlb parsed, JsonNode primNode, double[] world, BucketAccum acc)
+        {
+            var accessors = parsed.Root["accessors"]!.AsArray();
+            var bufferViews = parsed.Root["bufferViews"]!.AsArray();
+            var attrs = primNode["attributes"]!;
+            int posAccIdx = attrs["POSITION"]?.GetValue<int>() ?? -1;
+            if (posAccIdx < 0) return;
+
+            var posData = ReadVecAccessor(parsed.Bin, accessors, bufferViews, posAccIdx, 3);
+            int vertCount = posData.Length / 3;
+            if (vertCount == 0) return;
+            int normAccIdx = attrs["NORMAL"]?.GetValue<int>() ?? -1;
+            float[] normData = normAccIdx >= 0 ? ReadVecAccessor(parsed.Bin, accessors, bufferViews, normAccIdx, 3) : Array.Empty<float>();
+            int uvAccIdx = attrs["TEXCOORD_0"]?.GetValue<int>() ?? -1;
+            float[] uvData = uvAccIdx >= 0 ? ReadVecAccessor(parsed.Bin, accessors, bufferViews, uvAccIdx, 2) : Array.Empty<float>();
+
+            int baseVert = acc.Pos.Count / 3;
+            for (int v = 0; v < vertCount; v++)
+            {
+                double lx = posData[v * 3], ly = posData[v * 3 + 1], lz = posData[v * 3 + 2];
+                acc.Pos.Add((float)(world[0] * lx + world[4] * ly + world[8] * lz + world[12]));
+                acc.Pos.Add((float)(world[1] * lx + world[5] * ly + world[9] * lz + world[13]));
+                acc.Pos.Add((float)(world[2] * lx + world[6] * ly + world[10] * lz + world[14]));
+
+                if (normData.Length == vertCount * 3)
+                {
+                    double nx = normData[v * 3], ny = normData[v * 3 + 1], nz = normData[v * 3 + 2];
+                    double wx = world[0] * nx + world[4] * ny + world[8] * nz;
+                    double wy = world[1] * nx + world[5] * ny + world[9] * nz;
+                    double wz = world[2] * nx + world[6] * ny + world[10] * nz;
+                    double l = Math.Sqrt(wx * wx + wy * wy + wz * wz);
+                    if (l > 1e-6) { wx /= l; wy /= l; wz /= l; } else { wx = 0; wy = 1; wz = 0; }
+                    acc.Norm.Add((float)wx); acc.Norm.Add((float)wy); acc.Norm.Add((float)wz);
+                }
+                else
+                {
+                    acc.Norm.Add(0); acc.Norm.Add(1); acc.Norm.Add(0);
+                }
+
+                if (uvData.Length == vertCount * 2)
+                {
+                    acc.HasUv = true;
+                    acc.Uv.Add(uvData[v * 2]); acc.Uv.Add(uvData[v * 2 + 1]);
+                }
+                else if (acc.HasUv)
+                {
+                    acc.Uv.Add(0); acc.Uv.Add(0);
+                }
+            }
+
+            bool flip = Matrix3Det(world) < 0.0;
+            int idxAccIdx = primNode["indices"]?.GetValue<int>() ?? -1;
+            int[] localIdx = idxAccIdx >= 0
+                ? ReadIndexAccessor(parsed.Bin, accessors, bufferViews, idxAccIdx)
+                : Enumerable.Range(0, vertCount).ToArray();
+            for (int i = 0; i + 2 < localIdx.Length; i += 3)
+            {
+                if (flip)
+                {
+                    acc.Indices.Add(baseVert + localIdx[i]);
+                    acc.Indices.Add(baseVert + localIdx[i + 2]);
+                    acc.Indices.Add(baseVert + localIdx[i + 1]);
+                }
+                else
+                {
+                    acc.Indices.Add(baseVert + localIdx[i]);
+                    acc.Indices.Add(baseVert + localIdx[i + 1]);
+                    acc.Indices.Add(baseVert + localIdx[i + 2]);
+                }
+            }
+        }
+
+        private static BucketGeometry BuildWeldedBucket(BucketAccum acc) => new BucketGeometry
+        {
+            Name = acc.Name,
+            MaterialIndex = acc.OrigMatIdx,
+            Priority = acc.Priority,
+            DoubleSided = acc.DoubleSided,
+            Positions = acc.Pos.ToArray(),
+            Normals = acc.Norm.ToArray(),
+            Uvs = acc.HasUv && acc.Uv.Count == (acc.Pos.Count / 3) * 2 ? acc.Uv.ToArray() : Array.Empty<float>(),
+            Indices = acc.Indices.ToArray(),
+        };
+
+        private static int MapConsolidationMaterial(int origMatIdx, JsonArray? materials, int maxStaticBuckets)
+        {
+            if (origMatIdx < 0 || materials == null || origMatIdx >= materials.Count) return -1;
+            if (materials.Count <= maxStaticBuckets) return origMatIdx;
+            return origMatIdx % maxStaticBuckets;
+        }
+
+        private static string ComputeMeshSignature(ParsedGlb parsed, int meshIdx, int tris)
+        {
+            var mesh = parsed.Root["meshes"]?[meshIdx];
+            var prim = mesh?["primitives"]?[0];
+            int posAcc = prim?["attributes"]?["POSITION"]?.GetValue<int>() ?? -1;
+            int mat = prim?["material"]?.GetValue<int>() ?? -1;
+            var acc = parsed.Root["accessors"]?[posAcc];
+            var min = acc?["min"]?.AsArray();
+            var max = acc?["max"]?.AsArray();
+            if (min == null || max == null) return $"m_{meshIdx}";
+            float sx = (max[0]!.GetValue<float>() - min[0]!.GetValue<float>());
+            float sy = (max[1]!.GetValue<float>() - min[1]!.GetValue<float>());
+            float sz = (max[2]!.GetValue<float>() - min[2]!.GetValue<float>());
+            return $"{tris}_{mat}_{(int)(sx * 200)}_{(int)(sy * 200)}_{(int)(sz * 200)}";
+        }
+
+        private static List<NodeInstance> CollectNodeInstances(ParsedGlb parsed)
+        {
+            var meshes = parsed.Root["meshes"]?.AsArray();
+            var nodes = parsed.Root["nodes"]?.AsArray();
+            var accessors = parsed.Root["accessors"]?.AsArray();
+            var bufferViews = parsed.Root["bufferViews"]?.AsArray();
+            var scenes = parsed.Root["scenes"]?.AsArray();
+            if (meshes == null || nodes == null || accessors == null || bufferViews == null || scenes == null)
+            {
+                return new List<NodeInstance>();
+            }
+
+            int meshCount = meshes.Count;
+            var meshMins = new float[meshCount, 3];
+            var meshMaxs = new float[meshCount, 3];
+            var meshTris = new int[meshCount];
+            for (int m = 0; m < meshCount; m++)
+            {
+                meshMins[m, 0] = meshMins[m, 1] = meshMins[m, 2] = float.PositiveInfinity;
+                meshMaxs[m, 0] = meshMaxs[m, 1] = meshMaxs[m, 2] = float.NegativeInfinity;
+                var prims = meshes[m]?["primitives"]?.AsArray();
+                if (prims == null) continue;
+                foreach (var p in prims)
+                {
+                    if (p == null || (p["mode"]?.GetValue<int>() ?? 4) != 4) continue;
+                    int posIdx = p["attributes"]?["POSITION"]?.GetValue<int>() ?? -1;
+                    int idxIdx = p["indices"]?.GetValue<int>() ?? -1;
+                    if (posIdx < 0) continue;
+                    var posAcc = accessors[posIdx]!;
+                    int vCount = posAcc["count"]?.GetValue<int>() ?? 0;
+                    int iCount = idxIdx >= 0 ? (accessors[idxIdx]?["count"]?.GetValue<int>() ?? vCount) : vCount;
+                    meshTris[m] += iCount / 3;
+                    var minArr = posAcc["min"]?.AsArray();
+                    var maxArr = posAcc["max"]?.AsArray();
+                    if (minArr != null && maxArr != null && minArr.Count >= 3 && maxArr.Count >= 3)
+                    {
+                        for (int k = 0; k < 3; k++)
+                        {
+                            meshMins[m, k] = Math.Min(meshMins[m, k], minArr[k]!.GetValue<float>());
+                            meshMaxs[m, k] = Math.Max(meshMaxs[m, k], maxArr[k]!.GetValue<float>());
+                        }
+                    }
+                    else
+                    {
+                        float[] pData = ReadVecAccessor(parsed.Bin, accessors, bufferViews, posIdx, 3);
+                        for (int v = 0; v < vCount; v++)
+                        {
+                            for (int k = 0; k < 3; k++)
+                            {
+                                meshMins[m, k] = Math.Min(meshMins[m, k], pData[v * 3 + k]);
+                                meshMaxs[m, k] = Math.Max(meshMaxs[m, k], pData[v * 3 + k]);
+                            }
+                        }
+                    }
+                }
+            }
+
+            var outList = new List<NodeInstance>(nodes.Count);
+            int sceneIdx = parsed.Root["scene"]?.GetValue<int>() ?? 0;
+            var rootNodes = scenes[sceneIdx]?["nodes"]?.AsArray();
+            if (rootNodes == null) return outList;
+
+            void Visit(int nodeIdx, double[] parent, string inherited)
+            {
+                if (nodeIdx < 0 || nodeIdx >= nodes.Count) return;
+                var n = nodes[nodeIdx]!;
+                double[] world = MulMat4(parent, NodeLocalMatrix(n));
+                string name = n["name"]?.GetValue<string>() ?? inherited;
+                int mIdx = n["mesh"]?.GetValue<int>() ?? -1;
+                if (mIdx >= 0 && mIdx < meshCount && float.IsFinite(meshMins[mIdx, 0]))
+                {
+                    float mnX = float.PositiveInfinity, mnY = float.PositiveInfinity, mnZ = float.PositiveInfinity;
+                    float mxX = float.NegativeInfinity, mxY = float.NegativeInfinity, mxZ = float.NegativeInfinity;
+                    for (int c = 0; c < 8; c++)
+                    {
+                        double cx = (c & 1) == 0 ? meshMins[mIdx, 0] : meshMaxs[mIdx, 0];
+                        double cy = (c & 2) == 0 ? meshMins[mIdx, 1] : meshMaxs[mIdx, 1];
+                        double cz = (c & 4) == 0 ? meshMins[mIdx, 2] : meshMaxs[mIdx, 2];
+                        float wx = (float)(world[0] * cx + world[4] * cy + world[8] * cz + world[12]);
+                        float wy = (float)(world[1] * cx + world[5] * cy + world[9] * cz + world[13]);
+                        float wz = (float)(world[2] * cx + world[6] * cy + world[10] * cz + world[14]);
+                        mnX = Math.Min(mnX, wx); mnY = Math.Min(mnY, wy); mnZ = Math.Min(mnZ, wz);
+                        mxX = Math.Max(mxX, wx); mxY = Math.Max(mxY, wy); mxZ = Math.Max(mxZ, wz);
+                    }
+                    outList.Add(new NodeInstance
+                    {
+                        MeshIndex = mIdx,
+                        Name = string.IsNullOrWhiteSpace(name) ? $"node_{nodeIdx}" : name,
+                        WorldMatrix = world,
+                        MinX = mnX, MinY = mnY, MinZ = mnZ,
+                        MaxX = mxX, MaxY = mxY, MaxZ = mxZ,
+                        TriCount = meshTris[mIdx],
+                    });
+                }
+                var ch = n["children"]?.AsArray();
+                if (ch != null)
+                {
+                    foreach (var c in ch)
+                    {
+                        if (c != null) Visit(c.GetValue<int>(), world, name);
+                    }
+                }
+            }
+
+            double[] ident = IdentityMatrix();
+            foreach (var rn in rootNodes)
+            {
+                if (rn != null) Visit(rn.GetValue<int>(), ident, "");
+            }
+            return outList;
+        }
+
+        private static float[] ReadVecAccessor(byte[] bin, JsonArray accessors, JsonArray bufferViews, int accIdx, int components)
+        {
+            var acc = accessors[accIdx]!;
+            int bvIdx = acc["bufferView"]!.GetValue<int>();
+            var bv = bufferViews[bvIdx]!;
+            int count = acc["count"]!.GetValue<int>();
+            int offset = (bv["byteOffset"]?.GetValue<int>() ?? 0) + (acc["byteOffset"]?.GetValue<int>() ?? 0);
+            int stride = bv["byteStride"]?.GetValue<int>() ?? (components * 4);
+            var outArr = new float[count * components];
+            for (int i = 0; i < count; i++)
+            {
+                int src = offset + i * stride;
+                for (int c = 0; c < components; c++)
+                {
+                    outArr[i * components + c] = BitConverter.ToSingle(bin, src + c * 4);
+                }
+            }
+            return outArr;
+        }
+
+        private static int[] ReadIndexAccessor(byte[] bin, JsonArray accessors, JsonArray bufferViews, int accIdx)
+        {
+            var acc = accessors[accIdx]!;
+            int bvIdx = acc["bufferView"]!.GetValue<int>();
+            var bv = bufferViews[bvIdx]!;
+            int count = acc["count"]!.GetValue<int>();
+            int compType = acc["componentType"]!.GetValue<int>();
+            int compSize = compType == 5121 ? 1 : (compType == 5123 ? 2 : 4);
+            int offset = (bv["byteOffset"]?.GetValue<int>() ?? 0) + (acc["byteOffset"]?.GetValue<int>() ?? 0);
+            int stride = bv["byteStride"]?.GetValue<int>() ?? compSize;
+            var outArr = new int[count];
+            for (int i = 0; i < count; i++)
+            {
+                int src = offset + i * stride;
+                outArr[i] = compType switch
+                {
+                    5121 => bin[src],
+                    5123 => BitConverter.ToUInt16(bin, src),
+                    _ => (int)BitConverter.ToUInt32(bin, src),
+                };
+            }
+            return outArr;
+        }
+
+        private static double[] NodeLocalMatrix(JsonNode n)
+        {
+            var mArr = n["matrix"]?.AsArray();
+            if (mArr != null && mArr.Count == 16)
+            {
+                return mArr.Select(x => x!.GetValue<double>()).ToArray();
+            }
+            var t = n["translation"]?.AsArray();
+            var r = n["rotation"]?.AsArray();
+            var s = n["scale"]?.AsArray();
+            double tx = t?[0]?.GetValue<double>() ?? 0, ty = t?[1]?.GetValue<double>() ?? 0, tz = t?[2]?.GetValue<double>() ?? 0;
+            double qx = r?[0]?.GetValue<double>() ?? 0, qy = r?[1]?.GetValue<double>() ?? 0, qz = r?[2]?.GetValue<double>() ?? 0, qw = r?[3]?.GetValue<double>() ?? 1;
+            double sx = s?[0]?.GetValue<double>() ?? 1, sy = s?[1]?.GetValue<double>() ?? 1, sz = s?[2]?.GetValue<double>() ?? 1;
+            double xx = qx * qx, yy = qy * qy, zz = qz * qz;
+            double xy = qx * qy, xz = qx * qz, yz = qy * qz;
+            double wx = qw * qx, wy = qw * qy, wz = qw * qz;
+            return new[]
+            {
+                (1 - 2 * (yy + zz)) * sx, (2 * (xy + wz)) * sx, (2 * (xz - wy)) * sx, 0,
+                (2 * (xy - wz)) * sy, (1 - 2 * (xx + zz)) * sy, (2 * (yz + wx)) * sy, 0,
+                (2 * (xz + wy)) * sz, (2 * (yz - wx)) * sz, (1 - 2 * (xx + yy)) * sz, 0,
+                tx, ty, tz, 1
+            };
+        }
+
+        private static double[] MulMat4(double[] a, double[] b)
+        {
+            var outM = new double[16];
+            for (int col = 0; col < 4; col++)
+            {
+                int c4 = col * 4;
+                for (int row = 0; row < 4; row++)
+                {
+                    outM[c4 + row] = a[row] * b[c4] + a[4 + row] * b[c4 + 1] + a[8 + row] * b[c4 + 2] + a[12 + row] * b[c4 + 3];
+                }
+            }
+            return outM;
+        }
+
+        private static double Matrix3Det(double[] m) =>
+            m[0] * (m[5] * m[10] - m[9] * m[6]) +
+            m[4] * (m[9] * m[2] - m[1] * m[10]) +
+            m[8] * (m[1] * m[6] - m[5] * m[2]);
+    }
+}

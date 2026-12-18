@@ -12,6 +12,7 @@ namespace LumenRevitExporter
         public bool BatchStaticGeometryByFloor { get; set; } = true;
         public bool FlipVCoordinate { get; set; } = true;
         public bool IncludeSiteTopography { get; set; } = true;
+        public bool ExportLumenPackage { get; set; } = true;
     }
 
     internal sealed class LumenExportStats

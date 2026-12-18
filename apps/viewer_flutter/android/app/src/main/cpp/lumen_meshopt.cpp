@@ -1,3 +1,4 @@
+#include "lumen_native_ops.h"
 #include <jni.h>
 #include <android/log.h>
 #include <algorithm>
@@ -86,40 +87,22 @@ static void writeBytes(std::vector<uint8_t>& out, const void* src, size_t n) {
 
 } // namespace
 
-extern "C" JNIEXPORT jbyteArray JNICALL
-Java_com_example_viewer_1flutter_renderer_optimizer_LumenMeshOptimizer_nativeDecimatePrimitive(
-    JNIEnv* env,
-    jclass /*clazz*/,
-    jfloatArray posArr,
-    jfloatArray normArr,
-    jfloatArray uvArr,
-    jbyteArray colorArr,
-    jintArray idxArr,
-    jint vertexCount,
-    jint indexCount,
-    jfloat targetRatio,
-    jfloat maxErrorMeters,
-    jfloat minIslandMeters) {
+std::vector<uint8_t> lumenNativeDecimatePacket(
+    const float* posPtr,
+    const float* normPtr,
+    const float* uvPtr,
+    const uint8_t* colPtr,
+    const int32_t* idxPtr,
+    int32_t vertexCount,
+    int32_t indexCount,
+    float targetRatio,
+    float maxErrorMeters,
+    float minIslandMeters) {
 
     const int32_t V = vertexCount;
     const int32_t I = indexCount;
     const int32_t T = I / 3;
-    if (V <= 0 || T < 3) return nullptr;
-
-    jfloat* posPtr = env->GetFloatArrayElements(posArr, nullptr);
-    jfloat* normPtr = env->GetFloatArrayElements(normArr, nullptr);
-    jfloat* uvPtr = uvArr != nullptr ? env->GetFloatArrayElements(uvArr, nullptr) : nullptr;
-    jbyte* colPtr = colorArr != nullptr ? env->GetByteArrayElements(colorArr, nullptr) : nullptr;
-    jint* idxPtr = env->GetIntArrayElements(idxArr, nullptr);
-
-    if (!posPtr || !normPtr || !idxPtr) {
-        if (posPtr) env->ReleaseFloatArrayElements(posArr, posPtr, JNI_ABORT);
-        if (normPtr) env->ReleaseFloatArrayElements(normArr, normPtr, JNI_ABORT);
-        if (uvPtr) env->ReleaseFloatArrayElements(uvArr, uvPtr, JNI_ABORT);
-        if (colPtr) env->ReleaseByteArrayElements(colorArr, colPtr, JNI_ABORT);
-        if (idxPtr) env->ReleaseIntArrayElements(idxArr, idxPtr, JNI_ABORT);
-        return nullptr;
-    }
+    if (V <= 0 || T < 3 || !posPtr || !normPtr || !idxPtr) return {};
 
     // 1. Spatial position welding (0.4 mm grid) so sharp split corners share topological posIds.
     struct PosKey {
@@ -188,12 +171,7 @@ Java_com_example_viewer_1flutter_renderer_optimizer_LumenMeshOptimizer_nativeDec
 
     const int32_t validT = static_cast<int32_t>(tris.size());
     if (validT < 3) {
-        env->ReleaseFloatArrayElements(posArr, posPtr, JNI_ABORT);
-        env->ReleaseFloatArrayElements(normArr, normPtr, JNI_ABORT);
-        if (uvPtr) env->ReleaseFloatArrayElements(uvArr, uvPtr, JNI_ABORT);
-        if (colPtr) env->ReleaseByteArrayElements(colorArr, colPtr, JNI_ABORT);
-        env->ReleaseIntArrayElements(idxArr, idxPtr, JNI_ABORT);
-        return nullptr;
+        return {};
     }
 
     // Drop invisible micro-detail islands (< minIslandMeters) on dense meshes via Union-Find.
@@ -593,12 +571,7 @@ Java_com_example_viewer_1flutter_renderer_optimizer_LumenMeshOptimizer_nativeDec
 
     // Only emit decimated mesh if meaningful reduction achieved (e.g. >= 15% reduction).
     if (activeCount >= static_cast<int32_t>(validT * 0.88)) {
-        env->ReleaseFloatArrayElements(posArr, posPtr, JNI_ABORT);
-        env->ReleaseFloatArrayElements(normArr, normPtr, JNI_ABORT);
-        if (uvPtr) env->ReleaseFloatArrayElements(uvArr, uvPtr, JNI_ABORT);
-        if (colPtr) env->ReleaseByteArrayElements(colorArr, colPtr, JNI_ABORT);
-        env->ReleaseIntArrayElements(idxArr, idxPtr, JNI_ABORT);
-        return nullptr;
+        return {};
     }
 
     // 7. Compact surviving vertices & indices into serialized packet:
@@ -627,12 +600,7 @@ Java_com_example_viewer_1flutter_renderer_optimizer_LumenMeshOptimizer_nativeDec
     const int32_t outV = static_cast<int32_t>(usedVerts.size());
     const int32_t outI = static_cast<int32_t>(outIndices.size());
     if (outV <= 0 || outI < 3) {
-        env->ReleaseFloatArrayElements(posArr, posPtr, JNI_ABORT);
-        env->ReleaseFloatArrayElements(normArr, normPtr, JNI_ABORT);
-        if (uvPtr) env->ReleaseFloatArrayElements(uvArr, uvPtr, JNI_ABORT);
-        if (colPtr) env->ReleaseByteArrayElements(colorArr, colPtr, JNI_ABORT);
-        env->ReleaseIntArrayElements(idxArr, idxPtr, JNI_ABORT);
-        return nullptr;
+        return {};
     }
 
     const bool hasUv = (uvPtr != nullptr);
@@ -654,13 +622,48 @@ Java_com_example_viewer_1flutter_renderer_optimizer_LumenMeshOptimizer_nativeDec
         for (int32_t ov : usedVerts) writeBytes(packet, &colPtr[ov * 4], 4);
     }
     writeBytes(packet, outIndices.data(), static_cast<size_t>(outI) * 4);
+    return packet;
+}
 
-    env->ReleaseFloatArrayElements(posArr, posPtr, JNI_ABORT);
-    env->ReleaseFloatArrayElements(normArr, normPtr, JNI_ABORT);
+extern "C" JNIEXPORT jbyteArray JNICALL
+Java_com_example_viewer_1flutter_renderer_optimizer_LumenMeshOptimizer_nativeDecimatePrimitive(
+    JNIEnv* env,
+    jclass /*clazz*/,
+    jfloatArray posArr,
+    jfloatArray normArr,
+    jfloatArray uvArr,
+    jbyteArray colorArr,
+    jintArray idxArr,
+    jint vertexCount,
+    jint indexCount,
+    jfloat targetRatio,
+    jfloat maxErrorMeters,
+    jfloat minIslandMeters) {
+
+    const int32_t V = vertexCount;
+    const int32_t I = indexCount;
+    if (V <= 0 || (I / 3) < 3) return nullptr;
+
+    jfloat* posPtr = env->GetFloatArrayElements(posArr, nullptr);
+    jfloat* normPtr = env->GetFloatArrayElements(normArr, nullptr);
+    jfloat* uvPtr = uvArr != nullptr ? env->GetFloatArrayElements(uvArr, nullptr) : nullptr;
+    jbyte* colPtr = colorArr != nullptr ? env->GetByteArrayElements(colorArr, nullptr) : nullptr;
+    jint* idxPtr = env->GetIntArrayElements(idxArr, nullptr);
+
+    std::vector<uint8_t> packet;
+    if (posPtr && normPtr && idxPtr) {
+        packet = lumenNativeDecimatePacket(
+            posPtr, normPtr, uvPtr, reinterpret_cast<const uint8_t*>(colPtr), idxPtr,
+            vertexCount, indexCount, targetRatio, maxErrorMeters, minIslandMeters);
+    }
+
+    if (posPtr) env->ReleaseFloatArrayElements(posArr, posPtr, JNI_ABORT);
+    if (normPtr) env->ReleaseFloatArrayElements(normArr, normPtr, JNI_ABORT);
     if (uvPtr) env->ReleaseFloatArrayElements(uvArr, uvPtr, JNI_ABORT);
     if (colPtr) env->ReleaseByteArrayElements(colorArr, colPtr, JNI_ABORT);
-    env->ReleaseIntArrayElements(idxArr, idxPtr, JNI_ABORT);
+    if (idxPtr) env->ReleaseIntArrayElements(idxArr, idxPtr, JNI_ABORT);
 
+    if (packet.empty()) return nullptr;
     jbyteArray jOut = env->NewByteArray(static_cast<jsize>(packet.size()));
     if (jOut != nullptr) {
         env->SetByteArrayRegion(jOut, 0, static_cast<jsize>(packet.size()), reinterpret_cast<const jbyte*>(packet.data()));

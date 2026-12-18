@@ -58,6 +58,7 @@ internal class TexturedGltfAsset private constructor(
   private val appContext: Context?,
   private val shellTexBindings: List<GlbCompressedTexturePipeline.BoundSlot>,
   private val streamingChunks: List<InteriorStreamingController.FloorChunkMetadata>,
+  private val hlodSectors: List<ExteriorHlodStreamingController.HlodSectorMetadata>,
   private val onStreamingChunkReady: (() -> Unit)?,
 ) {
   val roomReflectance = if (isExterior) null else RoomReflectance()
@@ -90,6 +91,8 @@ internal class TexturedGltfAsset private constructor(
   var buildingExplorer: VisualizationBuildingExplorer? = null
     private set
   var streamingController: InteriorStreamingController? = null
+    private set
+  var hlodController: ExteriorHlodStreamingController? = null
     private set
   private var compressedTextures: List<Texture> = emptyList()
   private var disposed = false
@@ -265,6 +268,17 @@ internal class TexturedGltfAsset private constructor(
         )
         Log.i("LumenSample", "Interior streaming ready: ${streamingChunks.size} on-demand floor chunks")
       }
+      if (appContext != null && hlodSectors.isNotEmpty()) {
+        hlodController = ExteriorHlodStreamingController(
+          context = appContext,
+          engine = engine,
+          scene = scene,
+          shellAsset = asset,
+          sectors = hlodSectors,
+          buildingBounds = asset.boundingBox,
+          onSectorReady = { onStreamingChunkReady?.invoke() },
+        )
+      }
     }
   }
 
@@ -310,6 +324,7 @@ internal class TexturedGltfAsset private constructor(
   fun setClayMode(enabled: Boolean) {
     if (disposed || resources != null) return
     clayOverride.setEnabled(enabled, asset, materialsLayout)
+    hlodController?.setClayMode(enabled)
   }
 
   fun destroy() {
@@ -320,6 +335,8 @@ internal class TexturedGltfAsset private constructor(
     source = null
     streamingController?.destroy()
     streamingController = null
+    hlodController?.destroy()
+    hlodController = null
     compressedTextures.forEach(engine::destroyTexture)
     compressedTextures = emptyList()
     scene.removeEntities(asset.entities)
@@ -356,6 +373,7 @@ internal class TexturedGltfAsset private constructor(
       context: Context? = null,
       shellTexBindings: List<GlbCompressedTexturePipeline.BoundSlot> = emptyList(),
       streamingChunks: List<InteriorStreamingController.FloorChunkMetadata> = emptyList(),
+      hlodSectors: List<ExteriorHlodStreamingController.HlodSectorMetadata> = emptyList(),
       onStreamingChunkReady: (() -> Unit)? = null,
       openMaterialAsset: ((String) -> InputStream)? = null,
     ): TexturedGltfAsset {
@@ -406,7 +424,7 @@ internal class TexturedGltfAsset private constructor(
         return TexturedGltfAsset(
           engine, scene, materials, loader, asset, resources, finalBytes,
           materialPreferences, modelKey, isExterior, origFingerprint, openMaterialAsset, floorAnchors,
-          context, shellTexBindings, streamingChunks, onStreamingChunkReady,
+          context, shellTexBindings, streamingChunks, hlodSectors, onStreamingChunkReady,
         )
       } catch (error: Throwable) {
         resources?.destroy()

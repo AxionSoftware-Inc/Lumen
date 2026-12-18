@@ -18,6 +18,7 @@ import 'importer/zip_bundle_importer.dart';
 /// into self-contained GLB 2.0 buffers ready for Filament.
 class LumenModelImporter {
   static const supportedExtensions = <String>[
+    'lumenpkg',
     'glb',
     'gltf',
     'obj',
@@ -31,7 +32,7 @@ class LumenModelImporter {
   ];
 
   static final extensionPattern = RegExp(
-    r'\.(glb|gltf|obj|fbx|stl|ply|dae|ifc|dxf|zip)$',
+    r'\.(lumenpkg|glb|gltf|obj|fbx|stl|ply|dae|ifc|dxf|zip)$',
     caseSensitive: false,
   );
 
@@ -77,6 +78,8 @@ class LumenModelImporter {
     switch (format) {
       case ModelImportFormat.glb:
         return GlbPacker.normalizeGlbBytes(bytes);
+      case ModelImportFormat.lumenpkg:
+        return bytes;
       case ModelImportFormat.zip:
         return ZipBundleImporter.convertToGlb(bytes);
       case ModelImportFormat.gltf:

@@ -11,6 +11,7 @@ target_link_libraries(lumen_texcomp log)
 add_library(lumen_meshopt SHARED
     lumen_meshopt.cpp
     lumen_zfight.cpp
+    lumen_ooc.cpp
 )
 
 target_compile_options(lumen_meshopt PRIVATE -O3 -std=c++17)
