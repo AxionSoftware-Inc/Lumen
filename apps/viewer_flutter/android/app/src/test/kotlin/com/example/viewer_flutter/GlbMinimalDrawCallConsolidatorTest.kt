@@ -1,8 +1,13 @@
 package com.example.viewer_flutter
 
 import com.example.viewer_flutter.renderer.geometry.GlbBinaryPacker
+import com.example.viewer_flutter.renderer.optimizer.BuildingStreamingSplitter
 import com.example.viewer_flutter.renderer.optimizer.ExteriorHlodBuilder
 import com.example.viewer_flutter.renderer.optimizer.GlbDrawCallConsolidator
+import com.example.viewer_flutter.renderer.optimizer.GlbMaterialTierPlanner
+import com.example.viewer_flutter.renderer.optimizer.GlbMeshInstancer
+import com.example.viewer_flutter.renderer.optimizer.GlbZFightingResolver
+import com.example.viewer_flutter.renderer.optimizer.MeshVertexOptimizer
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertTrue
@@ -29,7 +34,7 @@ class GlbMinimalDrawCallConsolidatorTest {
           .put(
             "pbrMetallicRoughness",
             JSONObject()
-              .put("baseColorFactor", JSONArray().put((m % 7) / 6.0).put(((m * 3) % 7) / 6.0).put(0.7).put(if (isGlass) 0.35 else 1.0))
+              .put("baseColorFactor", JSONArray().put((m % 7) / 6.0).put(((m / 7) % 7) / 6.0).put(0.7).put(if (isGlass) 0.35 else 1.0))
               .put("metallicFactor", if (isMetal) 0.9 else 0.0)
               .put("roughnessFactor", if (isMetal) 0.25 else if (isGlass) 0.08 else 0.85),
           )
@@ -330,5 +335,328 @@ class GlbMinimalDrawCallConsolidatorTest {
       .map { it.substringBeforeLast('_') }
       .toSet()
     assertTrue("Expected HLOD_Proxy_0..3 embedded in shell, found $proxyPrefixes", proxyPrefixes.size >= 4)
+  }
+
+  @Test
+  fun resolvesThreeLayerEqualAreaGroundAndOppositeNormalDoubleSidedOverlaps() {
+    // 3 equal-area overlapping horizontal ground quads + 1 opposite-normal overlapping slab at city scale (1500m)
+    val pos = floatArrayOf(
+      // Quad A [0..800] x [0..400] at y=0, +Y normal
+      0f, 0f, 0f, 0f, 0f, 400f, 800f, 0f, 400f, 800f, 0f, 0f,
+      // Quad B [200..1000] x [0..400] at y=0, +Y normal
+      200f, 0f, 0f, 200f, 0f, 400f, 1000f, 0f, 400f, 1000f, 0f, 0f,
+      // Quad C [400..1200] x [0..400] at y=0, +Y normal
+      400f, 0f, 0f, 400f, 0f, 400f, 1200f, 0f, 400f, 1200f, 0f, 0f,
+      // Quad D [500..1500] x [0..400] at y=0.002, -Y normal (doubleSided)
+      500f, 0.002f, 0f, 1500f, 0.002f, 0f, 1500f, 0.002f, 400f, 500f, 0.002f, 400f,
+    )
+    val norm = FloatArray(16 * 3) { i -> if (i % 3 == 1) (if (i < 12 * 3) 1f else -1f) else 0f }
+    val idx = intArrayOf(
+      0, 1, 2, 0, 2, 3,
+      4, 5, 6, 4, 6, 7,
+      8, 9, 10, 8, 10, 11,
+      12, 13, 14, 12, 14, 15,
+    )
+    val bucket = GlbZFightingResolver.ResolvableBucket(
+      name = "CityPaving", priority = 0, doubleSided = true,
+      positions = pos, normals = norm, uvs = null, colors = null,
+      vertexCount = 16, indices = idx, indexCount = idx.size,
+      rawVerts = 16, weldedVerts = 16, rawTris = 8, validTris = 8, outMatIdx = 0,
+    )
+
+    val stats = GlbZFightingResolver.resolveIfNeeded(listOf(bucket))
+    assertTrue("Expected multi-layer ground vertices shifted, got ${stats.shiftedVertices}", stats.shiftedVertices >= 8)
+
+    val quadYs = DoubleArray(4)
+    for (q in 0..3) {
+      val base = q * 4
+      val y0 = bucket.positions[base * 3 + 1]
+      for (v in 1..3) {
+        val yv = bucket.positions[(base + v) * 3 + 1]
+        assertTrue("Quad $q tilted/warped: y0=$y0 vs y$v=$yv", kotlin.math.abs(y0 - yv) < 1e-5f)
+      }
+      quadYs[q] = y0.toDouble()
+    }
+    for (i in 0..3) {
+      for (j in i + 1..3) {
+        val sep = kotlin.math.abs(quadYs[i] - quadYs[j])
+        assertTrue("Expected quads $i and $j separated >= 15mm at 1500m city scale, got ${sep * 1000.0}mm", sep >= 0.015)
+      }
+    }
+  }
+
+  @Test
+  fun buildingStreamingSplitterProtectsLightGreyExteriorSlabsAndSplitsFurniture() {
+    val packer = GlbBinaryPacker()
+    val meshes = JSONArray()
+    val nodes = JSONArray()
+    val sceneNodes = JSONArray()
+    val materials = JSONArray()
+      .put(JSONObject().put("name", "Light Grey ").put("pbrMetallicRoughness", JSONObject().put("baseColorFactor", JSONArray().put(0.5).put(0.5).put(0.5).put(1.0))))
+      .put(JSONObject().put("name", "OakWood").put("pbrMetallicRoughness", JSONObject().put("baseColorFactor", JSONArray().put(0.6).put(0.4).put(0.2).put(1.0))))
+
+    fun addBoxMesh(name: String, sx: Float, sy: Float, sz: Float, matIdx: Int): Int {
+      val pos = floatArrayOf(0f, 0f, 0f, sx, 0f, 0f, sx, sy, sz)
+      val norm = floatArrayOf(0f, 1f, 0f, 0f, 1f, 0f, 0f, 1f, 0f)
+      val prim = packer.packMeshPrimitive(pos, norm, null, intArrayOf(0, 1, 2), 3, intArrayOf(0, 1, 2), 3, matIdx)
+      val mIdx = meshes.length()
+      meshes.put(JSONObject().put("name", name).put("primitives", JSONArray().put(prim)))
+      return mIdx
+    }
+
+    val slabMesh = addBoxMesh("ExteriorSlabMesh", 60f, 4f, 60f, 0)
+    val propMesh = addBoxMesh("FurnitureMesh", 1.2f, 0.9f, 1.2f, 1)
+
+    // 10 large "Light Grey " slabs spanning 240m x 12m x 60m (must NOT be misclassified by "light")
+    for (i in 0 until 10) {
+      val nIdx = nodes.length()
+      nodes.put(
+        JSONObject()
+          .put("name", "Box_$i")
+          .put("mesh", slabMesh)
+          .put("translation", JSONArray().put(i * 20.0).put((i % 2) * 4.0).put(0.0)),
+      )
+      sceneNodes.put(nIdx)
+    }
+
+    // 5 named furniture leaves + 5 parent-grouped furniture leaves across 2 floors
+    for (i in 0 until 5) {
+      val nIdx = nodes.length()
+      nodes.put(
+        JSONObject()
+          .put("name", "Sofa_$i")
+          .put("mesh", propMesh)
+          .put("translation", JSONArray().put(5.0 + i * 3.0).put(0.5).put(5.0)),
+      )
+      sceneNodes.put(nIdx)
+    }
+    for (i in 0 until 5) {
+      val childIdx = nodes.length()
+      nodes.put(JSONObject().put("mesh", propMesh))
+      val parentIdx = nodes.length()
+      nodes.put(
+        JSONObject()
+          .put("name", "Chair_Group_$i")
+          .put("translation", JSONArray().put(5.0 + i * 3.0).put(4.5).put(5.0))
+          .put("children", JSONArray().put(childIdx)),
+      )
+      sceneNodes.put(parentIdx)
+    }
+
+    val glb = packer.finalizeGlb(JSONObject().put("asset", JSONObject().put("version", "2.0")).put("materials", materials), meshes, nodes, sceneNodes)
+    val split = BuildingStreamingSplitter.splitBuildingIfBeneficial(glb)
+    assertTrue("Expected BuildingStreamingSplitter to split furniture", split.modified)
+    assertTrue("Expected 10 interior furniture nodes culled, got ${split.culledNodeCount}", split.culledNodeCount == 10)
+    assertTrue("Expected >= 2 floor chunks, got ${split.floorChunks.size}", split.floorChunks.size >= 2)
+
+    val outLe = split.shellBuffer.duplicate().order(ByteOrder.LITTLE_ENDIAN)
+    val jsonLen = outLe.getInt(12)
+    val jsonBytes = ByteArray(jsonLen)
+    outLe.position(20)
+    outLe.get(jsonBytes)
+    val shellRoot = JSONObject(String(jsonBytes, Charsets.UTF_8).trimEnd('\u0000', ' '))
+    val shellNodes = shellRoot.getJSONArray("nodes")
+    val shellNames = (0 until shellNodes.length()).map { shellNodes.getJSONObject(it).optString("name", "") }
+    assertTrue("Expected all 10 Light Grey exterior slabs preserved in shell, found $shellNames",
+      shellNames.count { it.startsWith("Box_") } == 10)
+  }
+
+  @Test
+  fun materialTierPlannerPreservesSemanticCitySurfacesAndRespectsDrawCallCap() {
+    val packer = GlbBinaryPacker()
+    val ident = floatArrayOf(
+      1f, 0f, 0f, 0f,
+      0f, 1f, 0f, 0f,
+      0f, 0f, 1f, 0f,
+      0f, 0f, 0f, 1f,
+    )
+    val dummyPrim = JSONObject().put("attributes", JSONObject().put("POSITION", 0)).put("mode", 4)
+
+    // Case 1: Identical PBR floats on city surfaces (PAVING, STREET, BLACK PAVE, SAND, GRASSS)
+    // must NOT collapse into one "PAVING" bucket.
+    val cityNames = listOf("PAVING", "STREET", "BLACK PAVE", "SAND", "GRASSS")
+    val cityMats = JSONArray()
+    val cityRefs = mutableListOf<GlbMaterialTierPlanner.PrimRef>()
+    for ((i, name) in cityNames.withIndex()) {
+      cityMats.put(
+        JSONObject()
+          .put("name", name)
+          .put("doubleSided", true)
+          .put(
+            "pbrMetallicRoughness",
+            JSONObject()
+              .put("baseColorFactor", JSONArray().put(0.5).put(0.5).put(0.5).put(1.0))
+              .put("roughnessFactor", 0.0)
+              .put("metallicFactor", 0.0),
+          ),
+      )
+      cityRefs.add(GlbMaterialTierPlanner.PrimRef(dummyPrim, ident, name, i, 200))
+    }
+    val cityBuckets = GlbMaterialTierPlanner.planBuckets(
+      allRefs = cityRefs,
+      origMaterials = cityMats,
+      imagesArr = null,
+      texturesArr = null,
+      bufferViews = JSONArray(),
+      data = ByteBuffer.allocate(0),
+      binStart = 0,
+      maxDrawCalls = 30,
+    )
+    assertTrue(
+      "Expected >= 4 distinct semantic surface buckets (limestone/asphalt/sand/grass), got ${cityBuckets.size}",
+      cityBuckets.size >= 4,
+    )
+
+    // Case 2: 45 distinct textured materials + 10 untextured materials under maxDrawCalls = 16
+    val capMats = JSONArray()
+    val capTextures = JSONArray()
+    val capRefs = mutableListOf<GlbMaterialTierPlanner.PrimRef>()
+    for (t in 0 until 45) {
+      capTextures.put(JSONObject().put("source", t))
+      capMats.put(
+        JSONObject()
+          .put("name", "TexMat_$t")
+          .put(
+            "pbrMetallicRoughness",
+            JSONObject()
+              .put("baseColorTexture", JSONObject().put("index", t))
+              .put("roughnessFactor", 0.6)
+              .put("metallicFactor", 0.0),
+          ),
+      )
+      capRefs.add(GlbMaterialTierPlanner.PrimRef(dummyPrim, ident, "Tex_$t", t, 1000 - t * 10))
+    }
+    for (u in 0 until 10) {
+      val idx = capMats.length()
+      capMats.put(
+        JSONObject()
+          .put("name", "Untex_$u")
+          .put(
+            "pbrMetallicRoughness",
+            JSONObject()
+              .put("baseColorFactor", JSONArray().put((u + 1) / 11.0).put(0.4).put(0.3).put(1.0))
+              .put("roughnessFactor", if (u % 2 == 0) 0.9 else 0.3)
+              .put("metallicFactor", if (u % 3 == 0) 0.9 else 0.0),
+          ),
+      )
+      capRefs.add(GlbMaterialTierPlanner.PrimRef(dummyPrim, ident, "Untex_$u", idx, 50))
+    }
+    val cappedBuckets = GlbMaterialTierPlanner.planBuckets(
+      allRefs = capRefs,
+      origMaterials = capMats,
+      imagesArr = null,
+      texturesArr = capTextures,
+      bufferViews = JSONArray(),
+      data = ByteBuffer.allocate(0),
+      binStart = 0,
+      maxDrawCalls = 16,
+    )
+    assertTrue(
+      "Expected strict draw-call cap <= 16, got ${cappedBuckets.size}",
+      cappedBuckets.size in 1..16,
+    )
+  }
+
+  @Test
+  fun meshInstancerDeduplicatesIdenticalMeshesWithDifferentAccessorsAndProtectsParentChildren() {
+    val packer = GlbBinaryPacker()
+    val meshes = JSONArray()
+    val nodes = JSONArray()
+    val sceneNodes = JSONArray()
+    val mats = JSONArray().put(
+      JSONObject().put("name", "Concrete").put(
+        "pbrMetallicRoughness",
+        JSONObject().put("baseColorFactor", JSONArray().put(0.7).put(0.7).put(0.7).put(1.0)),
+      ),
+    )
+
+    val norm = floatArrayOf(0f, 0f, 1f, 0f, 0f, 1f, 0f, 0f, 1f)
+    val uniqueSrc = intArrayOf(0, 1, 2)
+    val idx = intArrayOf(0, 1, 2)
+
+    // 4 leaf nodes with identical shape packed into distinct accessors (2 with baked +10 X offset)
+    for (i in 0 until 4) {
+      val off = if (i >= 2) 10f else 0f
+      val pos = floatArrayOf(off, 0f, 0f, off + 1f, 0f, 0f, off, 1f, 0f)
+      val prim = packer.packMeshPrimitive(pos, norm, null, uniqueSrc, 3, idx, 3, 0)
+      meshes.put(JSONObject().put("name", "LeafMesh_$i").put("primitives", JSONArray().put(prim)))
+      val nIdx = nodes.length()
+      nodes.put(
+        JSONObject()
+          .put("name", "LeafNode_$i")
+          .put("mesh", i)
+          .put("translation", JSONArray().put(i * 3.0).put(0.0).put(0.0)),
+      )
+      sceneNodes.put(nIdx)
+    }
+
+    // Parent node carrying its own baked-offset mesh AND a child node whose world X must remain at 5.0
+    val childPos = floatArrayOf(0f, 0f, 0f, 0.5f, 0f, 0f, 0f, 0.5f, 0f)
+    val childPrim = packer.packMeshPrimitive(childPos, norm, null, uniqueSrc, 3, idx, 3, 0)
+    val childMeshIdx = meshes.length()
+    meshes.put(JSONObject().put("name", "ChildMesh").put("primitives", JSONArray().put(childPrim)))
+    val childNodeIdx = nodes.length()
+    nodes.put(
+      JSONObject()
+        .put("name", "ProtectedChild")
+        .put("mesh", childMeshIdx)
+        .put("translation", JSONArray().put(2.0).put(0.0).put(0.0)),
+    )
+
+    val parentPos = floatArrayOf(25f, 0f, 0f, 26f, 0f, 0f, 25f, 1f, 0f)
+    val parentPrim = packer.packMeshPrimitive(parentPos, norm, null, uniqueSrc, 3, idx, 3, 0)
+    val parentMeshIdx = meshes.length()
+    meshes.put(JSONObject().put("name", "ParentMesh").put("primitives", JSONArray().put(parentPrim)))
+    val parentNodeIdx = nodes.length()
+    nodes.put(
+      JSONObject()
+        .put("name", "ParentWithOffset")
+        .put("mesh", parentMeshIdx)
+        .put("translation", JSONArray().put(3.0).put(0.0).put(0.0))
+        .put("children", JSONArray().put(childNodeIdx)),
+    )
+    sceneNodes.put(parentNodeIdx)
+
+    val glb = packer.finalizeGlb(JSONObject().put("asset", JSONObject().put("version", "2.0")).put("materials", mats), meshes, nodes, sceneNodes)
+    val res = GlbMeshInstancer.instancingIfBeneficial(glb)
+    assertTrue("Expected GlbMeshInstancer to deduplicate identical meshes across accessors", res.modified)
+    assertTrue("Expected uniqueMeshes < ${res.originalMeshes}, got ${res.uniqueMeshes}", res.uniqueMeshes < res.originalMeshes)
+
+    // Verify ParentWithOffset translation was not displaced by a centroid compensation shift (would have become +28.0!)
+    val outLe = res.buffer.duplicate().order(ByteOrder.LITTLE_ENDIAN)
+    val jsonLen = outLe.getInt(12)
+    val jsonBytes = ByteArray(jsonLen)
+    outLe.position(20)
+    outLe.get(jsonBytes)
+    val outRoot = JSONObject(String(jsonBytes, Charsets.UTF_8).trimEnd('\u0000', ' '))
+    val outParent = outRoot.getJSONArray("nodes").getJSONObject(parentNodeIdx)
+    val tx = outParent.optJSONArray("translation")?.optDouble(0, -999.0) ?: -999.0
+    assertTrue("Expected parent node with children to keep translation X=3.0 (not shifted), got $tx", kotlin.math.abs(tx - 3.0) < 1e-4)
+  }
+
+  @Test
+  fun meshVertexOptimizerHandlesLargeUtmCoordinatesAndMalformedIndices() {
+    // 2 separated triangles at UTM coordinates (> 214,748m where Int32 * 10000 overflows)
+    val pos = floatArrayOf(
+      500_000f, 4_500_000f, 0f,
+      500_001f, 4_500_000f, 0f,
+      500_000f, 4_500_001f, 0f,
+      500_000f, 4_500_000f, 0f, // exact duplicate of v0
+      500_002f, 4_500_000f, 0f,
+      500_002f, 4_500_001f, 0f,
+    )
+    // Include one malformed out-of-bounds triangle index alongside 2 valid triangles
+    val idx = intArrayOf(0, 1, 2, 3, 4, 5, 0, 1, 999)
+    val res = MeshVertexOptimizer.weldAndFilterTriangles(
+      positions = pos,
+      normals = null,
+      uvs = null,
+      indices = idx,
+      vertexCount = 6,
+      indexCount = idx.size,
+      clusterDense = false,
+    )
+    assertTrue("Expected 5 unique verts after welding duplicate at UTM coords, got ${res.uniqueVerts}", res.uniqueVerts == 5)
+    assertTrue("Expected 6 valid indices (2 valid tris, malformed tri skipped), got ${res.validIndexCount}", res.validIndexCount == 6)
   }
 }

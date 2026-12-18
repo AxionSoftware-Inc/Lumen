@@ -252,6 +252,9 @@ internal class TexturedGltfAsset private constructor(
           scene = scene,
           chunks = streamingChunks,
           buildingBounds = asset.boundingBox,
+          onApplyChunkMaterials = { chunkAsset, chunkLayout ->
+            upgradeSurfaceAndOptics(chunkAsset, chunkLayout, officeExterior = false)
+          },
           onChunkReady = { onStreamingChunkReady?.invoke() },
         )
         Log.i("LumenSample", "Interior streaming ready: ${streamingChunks.size} on-demand floor chunks")
@@ -394,6 +397,7 @@ internal class TexturedGltfAsset private constructor(
     shadowProxy.beforeMaterialChange()
     try {
       clayOverride.setEnabled(enabled, asset, materialsLayout)
+      streamingController?.setClayMode(enabled)
       hlodController?.setClayMode(enabled)
     } finally {
       shadowProxy.afterMaterialChange()

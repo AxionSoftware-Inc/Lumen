@@ -150,9 +150,13 @@ internal object ExteriorHlodBuilder {
     val cellBuckets = Array(cols * rows) { mutableListOf<NodeGeom>() }
 
     for (gn in geomNodes) {
-      // Only truly site-wide horizontal terrain / plaza slabs stay permanently in baseGlobal;
-      // facade/gable walls stay inside their quadrant sector so Z-fighting resolves coplanar layers together.
-      if (gn.spanX > spanX * 0.85f && gn.spanZ > spanZ * 0.85f) {
+      // Keep site-wide slabs and cross-sector horizontal ground/paving/water slabs in baseGlobal
+      // so Z-fighting resolves overlapping ground planes together instead of across separate sectors.
+      val isSiteWide = gn.spanX > spanX * 0.85f && gn.spanZ > spanZ * 0.85f
+      val crossesCell = gn.spanX > cellW * 0.72f || gn.spanZ > cellH * 0.72f
+      val isLargeGroundSlab = gn.triCount <= 2000 &&
+        (crossesCell || (max(gn.spanX, gn.spanZ) > min(cellW, cellH) * 0.35f && (gn.maxY - gn.minY) <= max(gn.spanX, gn.spanZ) * 0.15f))
+      if (isSiteWide || isLargeGroundSlab) {
         baseGlobalNodes.add(gn)
       } else {
         val col = ((gn.cx - gMinX) / cellW).toInt().coerceIn(0, cols - 1)

@@ -53,8 +53,9 @@ internal object LumenMeshOptimizer {
     targetRatio: Float,
     maxErrorMeters: Float,
     minIslandMeters: Float = 0f,
+    minIndices: Int = if (targetRatio < 0.5f) 360 else 2400,
   ): DecimatedMesh? {
-    if (!loaded || vertexCount <= 0 || indexCount < 2400) return null
+    if (!loaded || vertexCount <= 0 || indexCount < minIndices) return null
     val colorBytes = if (colors != null) {
       ByteArray(vertexCount * 4).also { out ->
         for (i in 0 until vertexCount * 4) {

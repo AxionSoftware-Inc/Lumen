@@ -185,7 +185,7 @@ internal object GlbTextureAtlas {
         val materialPbr = material.getJSONObject("pbrMetallicRoughness")
         materialPbr.remove("baseColorFactor")
         val samplerIndex = samplers.length()
-        samplers.put(JSONObject().put("wrapS", CLAMP).put("wrapT", CLAMP).put("magFilter", 9729).put("minFilter", 9729))
+        samplers.put(JSONObject().put("wrapS", CLAMP).put("wrapT", CLAMP).put("magFilter", 9729).put("minFilter", 9987))
         root.put("samplers", samplers)
         for ((slot, bytes) in roleImages) {
           val image = JSONObject().put("mimeType", "image/png")

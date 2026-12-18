@@ -181,8 +181,17 @@ internal object LumenOocChunker {
     }.getOrElse {
       return emptyList()
     }
-    if (texRes.buffer !== mapped && texRes.bindings.isNotEmpty()) {
-      VisualizationAutoOptimizer.writeBufferAtomically(glbFile, texRes.buffer)
+    val afterComp = if (texRes.buffer !== mapped && texRes.bindings.isNotEmpty()) {
+      texRes.buffer
+    } else {
+      mapped
+    }
+    // Downscale any leftover uncompressed >1536px textures (e.g. 4K/8K normal maps) to <=1024px lossless PNG.
+    val finalOut = runCatching {
+      GlbTextureOptimizer.optimizeStandaloneGlb(afterComp)
+    }.getOrDefault(afterComp)
+    if (finalOut !== mapped) {
+      VisualizationAutoOptimizer.writeBufferAtomically(glbFile, finalOut)
     }
     return texRes.bindings
   }

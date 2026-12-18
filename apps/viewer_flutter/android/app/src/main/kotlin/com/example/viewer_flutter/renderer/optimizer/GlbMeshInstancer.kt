@@ -9,6 +9,7 @@ import java.security.MessageDigest
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.roundToInt
 import kotlin.math.roundToLong
 
 /**
@@ -168,10 +169,12 @@ internal object GlbMeshInstancer {
       return Result(source, meshes.length(), meshes.length(), totalMeshNodes, false)
     }
 
-    // Ensure animated nodes do not combine with a baked centroid offset unless offset is ~0.
+    // Ensure animated nodes and nodes with children do not receive a baked centroid
+    // post-translation offset (shifting a parent node would displace all its children).
     for (i in 0 until nodes.length()) {
-      if (i !in animatedNodes) continue
       val n = nodes.optJSONObject(i) ?: continue
+      val hasChildren = (n.optJSONArray("children")?.length() ?: 0) > 0
+      if (i !in animatedNodes && !hasChildren) continue
       val mIdx = n.optInt("mesh", -1)
       val remap = oldToRemap.getOrNull(mIdx) ?: continue
       val offsetMag = max(abs(remap.dx), max(abs(remap.dy), abs(remap.dz)))
@@ -180,6 +183,9 @@ internal object GlbMeshInstancer {
         canonicalMeshes.add(mIdx)
         oldToRemap[mIdx] = RemappedMesh(mIdx, ownNewIdx, 0f, 0f, 0f)
       }
+    }
+    if (meshes.length() - canonicalMeshes.size <= 0) {
+      return Result(source, meshes.length(), meshes.length(), totalMeshNodes, false)
     }
 
     val packer = GlbBinaryPacker()
@@ -244,7 +250,8 @@ internal object GlbMeshInstancer {
         val remap = oldToRemap[mIdx]
         if (remap != null) {
           clonedNode.put("mesh", remap.newMeshIdx)
-          if (max(abs(remap.dx), max(abs(remap.dy), abs(remap.dz))) > 1e-4f) {
+          val hasChildren = (clonedNode.optJSONArray("children")?.length() ?: 0) > 0
+          if (!hasChildren && max(abs(remap.dx), max(abs(remap.dy), abs(remap.dz))) > 1e-4f) {
             applyPostTranslation(clonedNode, remap.dx, remap.dy, remap.dz)
           }
         }
@@ -416,32 +423,57 @@ internal object GlbMeshInstancer {
       val normIdx = attrs.optInt("NORMAL", -1)
       if (normIdx >= 0) {
         val normInfo = GlbBinaryPacker.readAccInfo(accessors, bufferViews, binStart, normIdx)
-        if (normInfo != null && normInfo.type == "VEC3" && normInfo.compType == 5126) {
-          putInt(normInfo.count)
-          for (v in 0 until normInfo.count) {
-            val off = normInfo.offset + v * normInfo.stride
-            putInt((buf.getFloat(off) * 500.0f).toInt())
-            putInt((buf.getFloat(off + 4) * 500.0f).toInt())
-            putInt((buf.getFloat(off + 8) * 500.0f).toInt())
-          }
+          ?: return null
+        if (normInfo.type != "VEC3" || normInfo.compType != 5126) return null
+        putInt(normInfo.count)
+        for (v in 0 until normInfo.count) {
+          val off = normInfo.offset + v * normInfo.stride
+          putInt((buf.getFloat(off) * 500.0f).roundToInt())
+          putInt((buf.getFloat(off + 4) * 500.0f).roundToInt())
+          putInt((buf.getFloat(off + 8) * 500.0f).roundToInt())
         }
       }
 
       val uvIdx = attrs.optInt("TEXCOORD_0", -1)
       if (uvIdx >= 0) {
         val uvInfo = GlbBinaryPacker.readAccInfo(accessors, bufferViews, binStart, uvIdx)
-        if (uvInfo != null && uvInfo.type == "VEC2" && uvInfo.compType == 5126) {
-          putInt(uvInfo.count)
-          for (v in 0 until uvInfo.count) {
-            val off = uvInfo.offset + v * uvInfo.stride
-            putInt((buf.getFloat(off) * 1000.0f).toInt())
-            putInt((buf.getFloat(off + 4) * 1000.0f).toInt())
+          ?: return null
+        if (uvInfo.type != "VEC2" || uvInfo.compType != 5126) return null
+        putInt(uvInfo.count)
+        for (v in 0 until uvInfo.count) {
+          val off = uvInfo.offset + v * uvInfo.stride
+          putInt((buf.getFloat(off) * 1000.0f).roundToInt())
+          putInt((buf.getFloat(off + 4) * 1000.0f).roundToInt())
+        }
+      }
+
+      val colIdx = attrs.optInt("COLOR_0", -1)
+      if (colIdx >= 0) {
+        val colInfo = GlbBinaryPacker.readAccInfo(accessors, bufferViews, binStart, colIdx)
+          ?: return null
+        val comps = when (colInfo.type) {
+          "VEC3" -> 3
+          "VEC4" -> 4
+          else -> return null
+        }
+        putInt(colInfo.count)
+        putInt(comps)
+        for (v in 0 until colInfo.count) {
+          val off = colInfo.offset + v * colInfo.stride
+          for (c in 0 until comps) {
+            val qVal = when (colInfo.compType) {
+              5126 -> (buf.getFloat(off + c * 4) * 255.0f).roundToInt()
+              5121 -> buf.get(off + c).toInt() and 0xFF
+              5123 -> (((buf.getShort(off + c * 2).toInt() and 0xFFFF) / 65535.0f) * 255.0f).roundToInt()
+              else -> return null
+            }
+            putInt(qVal)
           }
         }
       }
 
       val idxAcc = prim.optInt("indices", -1)
-      putInt(idxAcc)
+      putInt(if (idxAcc >= 0) 1 else 0)
       if (idxAcc >= 0) {
         val idxInfo = GlbBinaryPacker.readAccInfo(accessors, bufferViews, binStart, idxAcc) ?: return null
         if (idxInfo.type != "SCALAR") return null

@@ -202,10 +202,10 @@ internal class ExteriorHlodStreamingController(
     }
   }
 
-  fun update(pose: VisualizationCameraPose): Boolean {
+  fun update(pose: VisualizationCameraPose, cameraInsideInterior: Boolean = false): Boolean {
     if (disposed || sectors.isEmpty()) return false
 
-    val desired = computeDesiredSectors(pose)
+    val desired = computeDesiredSectors(pose, cameraInsideInterior)
     if (desired != lastDesired) {
       lastDesired = desired
       for (sId in desired) {
@@ -240,10 +240,27 @@ internal class ExteriorHlodStreamingController(
     return animating || inFlight.isNotEmpty()
   }
 
-  private fun computeDesiredSectors(pose: VisualizationCameraPose): Set<Int> {
+  private fun computeDesiredSectors(
+    pose: VisualizationCameraPose,
+    cameraInsideInterior: Boolean,
+  ): Set<Int> {
     val camX = pose.x.toFloat()
     val camY = pose.y.toFloat()
     val camZ = pose.z.toFloat()
+    if (cameraInsideInterior) {
+      val containing = sectors.filter { s ->
+        abs(camX - s.centerX) <= s.halfX &&
+          abs(camY - s.centerY) <= s.halfY &&
+          abs(camZ - s.centerZ) <= s.halfZ
+      }
+      val chosen = containing.minByOrNull { s ->
+        val dx = camX - s.centerX
+        val dy = camY - s.centerY
+        val dz = camZ - s.centerZ
+        dx * dx + dy * dy + dz * dz
+      }
+      return chosen?.let { setOf(it.sectorId) } ?: emptySet()
+    }
     val fwdX = (-cos(pose.yaw)).toFloat()
     val fwdZ = (-sin(pose.yaw)).toFloat()
 

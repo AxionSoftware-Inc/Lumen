@@ -273,7 +273,12 @@ internal object GlbDrawCallConsolidator {
         bucket.matJson.put("doubleSided", true)
       }
       if (bucket.texCoordIndex != 0) {
-        bucket.matJson.optJSONObject("pbrMetallicRoughness")?.optJSONObject("baseColorTexture")?.put("texCoord", 0)
+        val pbr = bucket.matJson.optJSONObject("pbrMetallicRoughness")
+        pbr?.optJSONObject("baseColorTexture")?.put("texCoord", 0)
+        pbr?.optJSONObject("metallicRoughnessTexture")?.put("texCoord", 0)
+        bucket.matJson.optJSONObject("normalTexture")?.put("texCoord", 0)
+        bucket.matJson.optJSONObject("occlusionTexture")?.put("texCoord", 0)
+        bucket.matJson.optJSONObject("emissiveTexture")?.put("texCoord", 0)
       }
       val matKey = "${bucket.key}|${bucket.matJson}"
       val outMatIdx = sharedMaterialByKey.getOrPut(matKey) {

@@ -6,6 +6,7 @@
 #include <cstdint>
 #include <cstring>
 #include <unordered_map>
+#include <unordered_set>
 #include <vector>
 
 #define LOGI_ZF(...) __android_log_print(ANDROID_LOG_INFO, "LumenZFight", __VA_ARGS__)
@@ -29,6 +30,15 @@ inline Vec3 cross(const Vec3& a, const Vec3& b) {
 }
 inline double lenSq(const Vec3& a) { return a.x * a.x + a.y * a.y + a.z * a.z; }
 
+inline Vec3 canonicalizeNormal(const Vec3& n) {
+    if (n.y < -1e-4 ||
+        (std::abs(n.y) <= 1e-4 && n.x < -1e-4) ||
+        (std::abs(n.y) <= 1e-4 && std::abs(n.x) <= 1e-4 && n.z < 0.0)) {
+        return {-n.x, -n.y, -n.z};
+    }
+    return n;
+}
+
 struct PosKey {
     int32_t x, y, z;
     bool operator==(const PosKey& o) const { return x == o.x && y == o.y && z == o.z; }
@@ -40,25 +50,6 @@ struct PosKeyHash {
                      static_cast<uint32_t>(k.y) * 19349663ULL ^
                      static_cast<uint32_t>(k.z) * 83492791ULL;
         return static_cast<size_t>(h);
-    }
-};
-
-struct DupTriKey {
-    int32_t bucket;
-    PosKey a, b, c;
-    bool operator==(const DupTriKey& o) const {
-        return bucket == o.bucket && a == o.a && b == o.b && c == o.c;
-    }
-};
-
-struct DupTriKeyHash {
-    size_t operator()(const DupTriKey& k) const {
-        PosKeyHash ph;
-        size_t h = static_cast<size_t>(k.bucket) * 2654435761ULL;
-        h ^= ph(k.a) + 0x9e3779b9 + (h << 6) + (h >> 2);
-        h ^= ph(k.b) + 0x9e3779b9 + (h << 6) + (h >> 2);
-        h ^= ph(k.c) + 0x9e3779b9 + (h << 6) + (h >> 2);
-        return h;
     }
 };
 
@@ -186,22 +177,37 @@ static double clippedTriangleOverlapArea(const Vec2 a[3], const Vec2 b[3]) {
 struct TriRec {
     int32_t bucket;
     int32_t localTriIdx;
+    int32_t patchId = -1;
     int32_t v[3];
     int32_t posId[3];
     Vec3 p[3];
     Vec3 n;
+    Vec3 canonN;
     Vec3 centroid;
     double d;
+    double canonD;
     double area;
     float minX, minY, minZ;
     float maxX, maxY, maxZ;
+};
+
+struct PatchRec {
+    int32_t bucket = 0;
+    int32_t triCount = 0;
+    int32_t firstTri = -1;
+    double totalArea = 0.0;
+    Vec3 canonN{0.0, 1.0, 0.0};
+    Vec3 avgN{0.0, 1.0, 0.0};
+    Vec3 centroid{0.0, 0.0, 0.0};
+    double origD = 0.0;
 };
 
 } // namespace
 
 /**
  * Resolves exact coplanar duplicate triangles and partial coplanar Z-fighting overlays
- * across all material buckets of a consolidated scene.
+ * across all material buckets of a consolidated scene using connected coplanar patch
+ * grouping and DAG topological layering.
  *
  * Packet layout IN (little-endian):
  *   int32 numBuckets
@@ -257,6 +263,9 @@ std::vector<uint8_t> lumenNativeResolveZFightingPacket(
     std::vector<BucketIn> buckets(numBuckets);
     constexpr double kWeldInv = 2500.0; // 0.4 mm
 
+    double gMinX = 1e30, gMinY = 1e30, gMinZ = 1e30;
+    double gMaxX = -1e30, gMaxY = -1e30, gMaxZ = -1e30;
+
     for (int32_t b = 0; b < numBuckets; ++b) {
         BucketIn& bk = buckets[b];
         if (!readI32(bk.V) || !readI32(bk.I) || !readI32(bk.prio) || !readI32(bk.doubleSided)) {
@@ -282,7 +291,15 @@ std::vector<uint8_t> lumenNativeResolveZFightingPacket(
             struct VEntry { PosKey pk; int32_t v; };
             std::vector<VEntry> ve(bk.V);
             for (int32_t v = 0; v < bk.V; ++v) {
-                ve[v] = {quantizePos(bk.pos[v * 3 + 0], bk.pos[v * 3 + 1], bk.pos[v * 3 + 2], kWeldInv), v};
+                double x = bk.pos[v * 3 + 0];
+                double y = bk.pos[v * 3 + 1];
+                double z = bk.pos[v * 3 + 2];
+                if (std::isfinite(x) && std::isfinite(y) && std::isfinite(z)) {
+                    gMinX = std::min(gMinX, x); gMaxX = std::max(gMaxX, x);
+                    gMinY = std::min(gMinY, y); gMaxY = std::max(gMaxY, y);
+                    gMinZ = std::min(gMinZ, z); gMaxZ = std::max(gMaxZ, z);
+                }
+                ve[v] = {quantizePos(x, y, z, kWeldInv), v};
             }
             std::sort(ve.begin(), ve.end(), [](const VEntry& a, const VEntry& b) {
                 return posKeyLess(a.pk, b.pk);
@@ -298,11 +315,30 @@ std::vector<uint8_t> lumenNativeResolveZFightingPacket(
         bk.triKeep.assign(static_cast<size_t>(bk.I / 3), 1);
     }
 
+    double sceneSpan = 1.0;
+    if (gMaxX > gMinX || gMaxY > gMinY || gMaxZ > gMinZ) {
+        sceneSpan = std::max({gMaxX - gMinX, gMaxY - gMinY, gMaxZ - gMinZ, 1.0});
+    }
+    const double maxPlaneGap = std::clamp(sceneSpan * 0.000012, 0.004, 0.018);
+    const double slabSize = std::max(0.006, maxPlaneGap * 1.25);
+    const float aabbPad = static_cast<float>(std::max(0.004, maxPlaneGap * 1.2));
+
+    auto requiredStep = [&](double minPatchArea, int32_t frontPrio) -> double {
+        double base = (sceneSpan > 200.0 && minPatchArea < 12.0)
+            ? std::clamp(sceneSpan * 0.0000095, 0.005, 0.014)
+            : std::clamp(sceneSpan * 0.0000105, 0.0042, 0.016);
+        if (frontPrio >= 3 && base < 0.0055) {
+            base = 0.0055;
+        }
+        return base;
+    };
+
     // Phase 1: Remove exact duplicate triangles per bucket via contiguous sort (zero hash-node mallocs).
     size_t estTotalTris = 0;
     for (int32_t b = 0; b < numBuckets; ++b) estTotalTris += static_cast<size_t>(buckets[b].I / 3);
     std::vector<TriRec> tris;
     tris.reserve(estTotalTris);
+    std::vector<std::pair<int32_t, int32_t>> bucketTriRanges(numBuckets, {0, 0});
     int32_t removedDupes = 0;
 
     struct TriKeyRec {
@@ -362,6 +398,7 @@ std::vector<uint8_t> lumenNativeResolveZFightingPacket(
             return l.t < r.t;
         });
 
+        int32_t rangeStart = static_cast<int32_t>(tris.size());
         for (size_t i = 0; i < cand.size(); ) {
             size_t j = i + 1;
             while (j < cand.size() &&
@@ -371,7 +408,6 @@ std::vector<uint8_t> lumenNativeResolveZFightingPacket(
                    cand[j].qc == cand[i].qc) {
                 j++;
             }
-            // Keep non-duplicate orientations within [i, j).
             for (size_t k = i; k < j; ++k) {
                 bool isDup = false;
                 for (size_t m = i; m < k; ++m) {
@@ -403,8 +439,10 @@ std::vector<uint8_t> lumenNativeResolveZFightingPacket(
                 rec.posId[2] = bk.vertToPos[i2];
                 rec.p[0] = c.p0; rec.p[1] = c.p1; rec.p[2] = c.p2;
                 rec.n = c.n;
+                rec.canonN = canonicalizeNormal(c.n);
                 rec.centroid = mul(add(add(c.p0, c.p1), c.p2), 1.0 / 3.0);
                 rec.d = dot(c.n, rec.centroid);
+                rec.canonD = dot(rec.canonN, rec.centroid);
                 rec.area = c.area;
                 rec.minX = static_cast<float>(std::min({c.p0.x, c.p1.x, c.p2.x}));
                 rec.minY = static_cast<float>(std::min({c.p0.y, c.p1.y, c.p2.y}));
@@ -416,12 +454,130 @@ std::vector<uint8_t> lumenNativeResolveZFightingPacket(
             }
             i = j;
         }
+        bucketTriRanges[b] = {rangeStart, static_cast<int32_t>(tris.size())};
     }
 
-    // Phase 2: Build spatial plane index (4mm d-slabs x 5x5 normal grid),
-    // sorted along dominant tangent axis (Y for +-X faces, X otherwise) for O(N log N) Sweep-and-Prune.
-    constexpr double kSlabSize = 0.004;
-    constexpr double kMaxPlaneGap = 0.0028; // 2.8 mm Z-fighting window
+    const int32_t numTris = static_cast<int32_t>(tris.size());
+
+    // Phase 1.5: Connected Coplanar Patch Grouping (DSU) per bucket so rigid polygons/slabs move cleanly as whole units.
+    std::vector<int32_t> parent(numTris);
+    for (int32_t i = 0; i < numTris; ++i) parent[i] = i;
+
+    auto dsuFind = [&](int32_t x) -> int32_t {
+        while (parent[x] != x) {
+            parent[x] = parent[parent[x]];
+            x = parent[x];
+        }
+        return x;
+    };
+    auto dsuUnion = [&](int32_t a, int32_t b) {
+        int32_t ra = dsuFind(a), rb = dsuFind(b);
+        if (ra != rb) {
+            if (ra < rb) parent[rb] = ra;
+            else parent[ra] = rb;
+        }
+    };
+
+    for (int32_t b = 0; b < numBuckets; ++b) {
+        const auto [rStart, rEnd] = bucketTriRanges[b];
+        if (rEnd - rStart <= 1) continue;
+        const size_t pCnt = buckets[b].spatialPositions.size();
+        if (pCnt == 0) continue;
+
+        // CSR adjacency: posId -> incident triangle indices in this bucket
+        std::vector<int32_t> posDeg(pCnt + 1, 0);
+        for (int32_t gi = rStart; gi < rEnd; ++gi) {
+            for (int k = 0; k < 3; ++k) {
+                int32_t pid = tris[gi].posId[k];
+                if (pid >= 0) posDeg[pid + 1]++;
+            }
+        }
+        for (size_t i = 0; i < pCnt; ++i) posDeg[i + 1] += posDeg[i];
+        std::vector<int32_t> posTris(posDeg[pCnt]);
+        std::vector<int32_t> cursor = posDeg;
+        for (int32_t gi = rStart; gi < rEnd; ++gi) {
+            for (int k = 0; k < 3; ++k) {
+                int32_t pid = tris[gi].posId[k];
+                if (pid >= 0) posTris[cursor[pid]++] = gi;
+            }
+        }
+
+        int32_t reps[8];
+        for (size_t pid = 0; pid < pCnt; ++pid) {
+            int32_t begin = posDeg[pid], end = posDeg[pid + 1];
+            if (end - begin <= 1) continue;
+            int repCount = 0;
+            for (int32_t idx = begin; idx < end; ++idx) {
+                int32_t gi = posTris[idx];
+                const TriRec& T = tris[gi];
+                bool matched = false;
+                for (int r = 0; r < repCount; ++r) {
+                    const TriRec& R = tris[reps[r]];
+                    if (dot(T.n, R.n) >= 0.995 &&
+                        std::abs(dot(T.n, sub(T.centroid, R.centroid))) <= 0.002) {
+                        dsuUnion(reps[r], gi);
+                        matched = true;
+                        break;
+                    }
+                }
+                if (!matched && repCount < 8) {
+                    reps[repCount++] = gi;
+                }
+            }
+        }
+    }
+
+    std::vector<int32_t> rootToPatch(numTris, -1);
+    std::vector<PatchRec> patches;
+    patches.reserve(numTris / 2 + 16);
+    std::vector<Vec3> patchNormSum;
+    std::vector<Vec3> patchTrueNormSum;
+    std::vector<Vec3> patchCentroidSum;
+    std::vector<int32_t> nextTriInPatch(numTris, -1);
+
+    for (int32_t gi = 0; gi < numTris; ++gi) {
+        int32_t root = dsuFind(gi);
+        int32_t pid = rootToPatch[root];
+        if (pid < 0) {
+            pid = static_cast<int32_t>(patches.size());
+            rootToPatch[root] = pid;
+            PatchRec pr;
+            pr.bucket = tris[gi].bucket;
+            pr.canonN = tris[gi].canonN;
+            pr.avgN = tris[gi].n;
+            patches.push_back(pr);
+            patchNormSum.push_back({0.0, 0.0, 0.0});
+            patchTrueNormSum.push_back({0.0, 0.0, 0.0});
+            patchCentroidSum.push_back({0.0, 0.0, 0.0});
+        }
+        tris[gi].patchId = pid;
+        PatchRec& pr = patches[pid];
+        double w = std::max(tris[gi].area, 1e-8);
+        pr.totalArea += tris[gi].area;
+        pr.triCount++;
+        nextTriInPatch[gi] = pr.firstTri;
+        pr.firstTri = gi;
+        Vec3 alignedCanon = (dot(tris[gi].canonN, pr.canonN) >= 0.0) ? tris[gi].canonN : mul(tris[gi].canonN, -1.0);
+        patchNormSum[pid] = add(patchNormSum[pid], mul(alignedCanon, w));
+        patchTrueNormSum[pid] = add(patchTrueNormSum[pid], mul(tris[gi].n, w));
+        patchCentroidSum[pid] = add(patchCentroidSum[pid], mul(tris[gi].centroid, w));
+    }
+
+    const int32_t numPatches = static_cast<int32_t>(patches.size());
+    for (int32_t p = 0; p < numPatches; ++p) {
+        PatchRec& pr = patches[p];
+        double nl = std::sqrt(lenSq(patchNormSum[p]));
+        if (nl > 1e-12) {
+            pr.canonN = canonicalizeNormal(mul(patchNormSum[p], 1.0 / nl));
+        }
+        double tnl = std::sqrt(lenSq(patchTrueNormSum[p]));
+        pr.avgN = (tnl > 1e-12) ? mul(patchTrueNormSum[p], 1.0 / tnl) : pr.canonN;
+        double invW = 1.0 / std::max(pr.totalArea, 1e-8);
+        pr.centroid = mul(patchCentroidSum[p], invW);
+        pr.origD = dot(pr.canonN, pr.centroid);
+    }
+
+    // Phase 2: Build spatial plane index on canonical (canonN, canonD) and Sweep-and-Prune for patch conflicts.
     struct PlaneBucket {
         int face, gu, gv;
         int32_t db;
@@ -441,12 +597,12 @@ std::vector<uint8_t> lumenNativeResolveZFightingPacket(
         return (face <= 1) ? tris[idx].maxY : tris[idx].maxX;
     };
 
-    for (int32_t gi = 0; gi < static_cast<int32_t>(tris.size()); ++gi) {
+    for (int32_t gi = 0; gi < numTris; ++gi) {
         const TriRec& r = tris[gi];
         int face, gu, gv;
         bool eu, ev;
-        normalToCell(r.n, face, gu, gv, eu, ev);
-        int32_t db = static_cast<int32_t>(std::floor(r.d / kSlabSize));
+        normalToCell(r.canonN, face, gu, gv, eu, ev);
+        int32_t db = static_cast<int32_t>(std::floor(r.canonD / slabSize));
         uint64_t key = packPlaneKey(face, gu, gv, db);
         auto [it, ins] = keyToBucketIdx.emplace(key, pBuckets.size());
         if (ins) {
@@ -467,40 +623,37 @@ std::vector<uint8_t> lumenNativeResolveZFightingPacket(
         }
     }
 
-    // Per-bucket per-spatial-posId accumulated offset vector (keeps topology welded cleanly).
-    std::vector<std::vector<Vec3>> bucketShiftSum(numBuckets);
-    std::vector<std::vector<float>> bucketMaxOffset(numBuckets);
-    for (int32_t b = 0; b < numBuckets; ++b) {
-        size_t pCnt = buckets[b].spatialPositions.size();
-        bucketShiftSum[b].assign(pCnt, {0.0, 0.0, 0.0});
-        bucketMaxOffset[b].assign(pCnt, 0.0f);
-    }
+    std::unordered_set<uint64_t> seenConflicts;
+    seenConflicts.reserve(std::max<size_t>(64, numPatches / 2));
+    std::vector<std::pair<int32_t, int32_t>> conflictEdges;
 
     auto testPair = [&](int32_t gi, int32_t gj, Vec3& e1, Vec3& e2, bool& basisBuilt, Vec2 a2d[3]) {
         const TriRec& A = tris[gi];
         const TriRec& B = tris[gj];
-        if (A.maxX + 0.003f < B.minX || B.maxX + 0.003f < A.minX) return;
-        if (A.maxY + 0.003f < B.minY || B.maxY + 0.003f < A.minY) return;
-        if (A.maxZ + 0.003f < B.minZ || B.maxZ + 0.003f < A.minZ) return;
-        if (dot(A.n, B.n) < 0.985) return;
-        double planeGap = std::abs(dot(A.n, sub(B.centroid, A.centroid)));
-        if (planeGap > kMaxPlaneGap) return;
+        if (A.patchId == B.patchId) return;
+        if (A.maxX + aabbPad < B.minX || B.maxX + aabbPad < A.minX) return;
+        if (A.maxY + aabbPad < B.minY || B.maxY + aabbPad < A.minY) return;
+        if (A.maxZ + aabbPad < B.minZ || B.maxZ + aabbPad < A.minZ) return;
+
+        double nd = dot(A.n, B.n);
+        bool sameNormal = (nd >= 0.985);
+        bool oppDoubleSided = (nd <= -0.985) &&
+            (buckets[A.bucket].doubleSided != 0 || buckets[B.bucket].doubleSided != 0);
+        if (!sameNormal && !oppDoubleSided) return;
+
+        double planeGap = std::abs(dot(A.canonN, sub(B.centroid, A.centroid)));
+        if (planeGap > maxPlaneGap) return;
 
         if (A.bucket == B.bucket) {
-            bool shared = false;
-            for (int ka = 0; ka < 3 && !shared; ++ka) {
+            for (int ka = 0; ka < 3; ++ka) {
                 for (int kb = 0; kb < 3; ++kb) {
-                    if (A.posId[ka] == B.posId[kb]) {
-                        shared = true;
-                        break;
-                    }
+                    if (A.posId[ka] == B.posId[kb]) return;
                 }
             }
-            if (shared) return;
         }
 
         if (!basisBuilt) {
-            buildPlaneBasis(A.n, e1, e2);
+            buildPlaneBasis(A.canonN, e1, e2);
             for (int k = 0; k < 3; ++k) {
                 Vec3 d = sub(A.p[k], A.centroid);
                 a2d[k] = {dot(d, e1), dot(d, e2)};
@@ -514,55 +667,26 @@ std::vector<uint8_t> lumenNativeResolveZFightingPacket(
         }
         double ovArea = clippedTriangleOverlapArea(a2d, b2d);
         double minA = std::min(A.area, B.area);
-        if (ovArea < 1e-4 || ovArea < minA * 0.03) return;
+        if (ovArea < 1e-4 || (ovArea < 0.05 && ovArea < minA * 0.03)) return;
 
-        bool pushA = false;
-        if (A.bucket != B.bucket) {
-            int pA = buckets[A.bucket].prio;
-            int pB = buckets[B.bucket].prio;
-            if (pA != pB) {
-                pushA = (pA > pB);
-            } else {
-                double arA = buckets[A.bucket].totalArea;
-                double arB = buckets[B.bucket].totalArea;
-                if (std::abs(arA - arB) > 1e-3) pushA = (arA < arB);
-                else pushA = (A.bucket > B.bucket);
-            }
-        } else {
-            if (std::abs(A.area - B.area) > 1e-4) pushA = (A.area < B.area);
-            else pushA = (gi > gj);
-        }
-
-        const TriRec& front = pushA ? A : B;
-        const TriRec& back = pushA ? B : A;
-        // Never warp/tilt a large structural wall (>1.5x area) toward a smaller backing face;
-        // instead tuck the smaller coplanar backing face slightly behind the structural wall.
-        const bool tuckBack = (front.area > back.area * 1.5 && A.bucket != B.bucket);
-        const TriRec& target = tuckBack ? back : front;
-        const float dirSign = tuckBack ? -1.0f : 1.0f;
-        float offsetM = (buckets[target.bucket].prio >= 3) ? 0.0055f : 0.0038f;
-        for (int k = 0; k < 3; ++k) {
-            int32_t pid = target.posId[k];
-            Vec3& acc = bucketShiftSum[target.bucket][pid];
-            acc.x += target.n.x * dirSign;
-            acc.y += target.n.y * dirSign;
-            acc.z += target.n.z * dirSign;
-            if (offsetM > bucketMaxOffset[target.bucket][pid]) {
-                bucketMaxOffset[target.bucket][pid] = offsetM;
-            }
+        uint32_t u = static_cast<uint32_t>(std::min(A.patchId, B.patchId));
+        uint32_t v = static_cast<uint32_t>(std::max(A.patchId, B.patchId));
+        uint64_t edgeKey = (static_cast<uint64_t>(u) << 32) | static_cast<uint64_t>(v);
+        if (seenConflicts.insert(edgeKey).second) {
+            conflictEdges.emplace_back(static_cast<int32_t>(u), static_cast<int32_t>(v));
         }
     };
 
     for (const auto& pb : pBuckets) {
         const auto& listA = pb.tris;
         const size_t nA = listA.size();
-        if (nA == 0 || nA > 20000) continue;
+        if (nA == 0 || nA > 100000) continue;
         const int face = pb.face;
 
         // 1. Intra-bucket sweep-and-prune
         for (size_t i = 0; i < nA; ++i) {
             int32_t gi = listA[i];
-            float limitMax = getCoordMax(gi, face) + 0.003f;
+            float limitMax = getCoordMax(gi, face) + aabbPad;
             Vec3 e1{}, e2{};
             bool basisBuilt = false;
             Vec2 a2d[3]{};
@@ -590,13 +714,13 @@ std::vector<uint8_t> lumenNativeResolveZFightingPacket(
                     if (it == keyToBucketIdx.end()) continue;
                     const auto& listB = pBuckets[it->second].tris;
                     const size_t nB = listB.size();
-                    if (nB == 0 || nB > 20000) continue;
+                    if (nB == 0 || nB > 100000) continue;
 
                     size_t startB = 0;
                     for (size_t i = 0; i < nA; ++i) {
                         int32_t gi = listA[i];
-                        float aMin = getCoordMin(gi, face) - 0.003f;
-                        float aMax = getCoordMax(gi, face) + 0.003f;
+                        float aMin = getCoordMin(gi, face) - aabbPad;
+                        float aMax = getCoordMax(gi, face) + aabbPad;
                         while (startB < nB && getCoordMax(listB[startB], face) < aMin) {
                             startB++;
                         }
@@ -614,31 +738,198 @@ std::vector<uint8_t> lumenNativeResolveZFightingPacket(
         }
     }
 
-    // Phase 3: Apply micro-offsets cleanly per spatial posId and compact indices.
+    // Phase 3: Connected-Component DAG Topological Layering & Rigid Patch Shift.
+    std::vector<std::vector<Vec3>> bucketPosDelta(numBuckets);
+    std::vector<std::vector<uint8_t>> bucketPosMoved(numBuckets);
+    std::vector<std::vector<int32_t>> posSeenStamp(numBuckets);
+    for (int32_t b = 0; b < numBuckets; ++b) {
+        size_t pCnt = buckets[b].spatialPositions.size();
+        bucketPosDelta[b].assign(pCnt, {0.0, 0.0, 0.0});
+        bucketPosMoved[b].assign(pCnt, 0);
+        posSeenStamp[b].assign(pCnt, 0);
+    }
+
+    if (!conflictEdges.empty()) {
+        std::vector<std::vector<int32_t>> adj(numPatches);
+        for (const auto& [u, v] : conflictEdges) {
+            adj[u].push_back(v);
+            adj[v].push_back(u);
+        }
+
+        std::vector<uint8_t> visited(numPatches, 0);
+        std::vector<int32_t> posInComp(numPatches, -1);
+        std::vector<int32_t> comp;
+        std::vector<int32_t> queue;
+        int32_t patchStamp = 0;
+
+        for (int32_t startP = 0; startP < numPatches; ++startP) {
+            if (adj[startP].empty() || visited[startP]) continue;
+            comp.clear();
+            queue.clear();
+            visited[startP] = 1;
+            queue.push_back(startP);
+            for (size_t qi = 0; qi < queue.size(); ++qi) {
+                int32_t u = queue[qi];
+                comp.push_back(u);
+                for (int32_t v : adj[u]) {
+                    if (!visited[v]) {
+                        visited[v] = 1;
+                        queue.push_back(v);
+                    }
+                }
+            }
+            if (comp.size() < 2) continue;
+
+            // Use canonical normal for horizontal slabs (so top & bottom faces of thin 6cm slabs
+            // shift synchronously in +Y rather than crossing each other); use outward avgN on vertical walls.
+            int32_t largestPatch = comp[0];
+            for (int32_t p : comp) {
+                if (patches[p].totalArea > patches[largestPatch].totalArea) largestPatch = p;
+            }
+            Vec3 compN = (std::abs(patches[largestPatch].canonN.y) > 0.9)
+                ? patches[largestPatch].canonN
+                : patches[largestPatch].avgN;
+
+            std::vector<double> compOrigD(comp.size());
+            double minD = 1e30, maxD = -1e30;
+            for (size_t i = 0; i < comp.size(); ++i) {
+                double d = dot(compN, patches[comp[i]].centroid);
+                compOrigD[i] = d;
+                minD = std::min(minD, d);
+                maxD = std::max(maxD, d);
+            }
+            double spread = maxD - minD;
+            bool preserveExistingOrder = (spread > 0.0025);
+
+            // Build sort indices over `comp` using strict total order keys (back -> front).
+            struct OrderEntry {
+                int32_t patchId;
+                double origD;
+                int64_t dBin;
+                int32_t prio;
+                int64_t negBucketAreaMm;
+                int32_t bucket;
+                int64_t negPatchAreaCm;
+                int64_t cxCm, cyCm, czCm;
+            };
+            std::vector<OrderEntry> entries;
+            entries.reserve(comp.size());
+            for (size_t i = 0; i < comp.size(); ++i) {
+                int32_t p = comp[i];
+                const PatchRec& pr = patches[p];
+                const BucketIn& bk = buckets[pr.bucket];
+                entries.push_back({
+                    p,
+                    compOrigD[i],
+                    static_cast<int64_t>(std::llround(compOrigD[i] / 0.002)),
+                    bk.prio,
+                    -static_cast<int64_t>(std::llround(bk.totalArea * 1000.0)),
+                    pr.bucket,
+                    -static_cast<int64_t>(std::llround(pr.totalArea * 10000.0)),
+                    static_cast<int64_t>(std::llround(pr.centroid.x * 100.0)),
+                    static_cast<int64_t>(std::llround(pr.centroid.y * 100.0)),
+                    static_cast<int64_t>(std::llround(pr.centroid.z * 100.0))
+                });
+            }
+
+            std::sort(entries.begin(), entries.end(), [&](const OrderEntry& a, const OrderEntry& b) {
+                if (preserveExistingOrder && a.dBin != b.dBin) return a.dBin < b.dBin;
+                if (a.prio != b.prio) return a.prio < b.prio;
+                if (a.negBucketAreaMm != b.negBucketAreaMm) return a.negBucketAreaMm < b.negBucketAreaMm;
+                if (a.bucket != b.bucket) return a.bucket < b.bucket;
+                if (a.negPatchAreaCm != b.negPatchAreaCm) return a.negPatchAreaCm < b.negPatchAreaCm;
+                if (a.cxCm != b.cxCm) return a.cxCm < b.cxCm;
+                if (a.cyCm != b.cyCm) return a.cyCm < b.cyCm;
+                if (a.czCm != b.czCm) return a.czCm < b.czCm;
+                return a.patchId < b.patchId;
+            });
+
+            const int32_t M = static_cast<int32_t>(entries.size());
+            std::vector<int32_t> patchLayer(M, 0);
+            double compStep = 0.0042;
+            for (int32_t idx = 0; idx < M; ++idx) {
+                posInComp[entries[idx].patchId] = idx;
+            }
+
+            // Conflict-graph layer assignment in topological order (prevents non-overlapping chains
+            // from drifting tens of centimeters; mutually overlapping cliques stack cleanly by layer).
+            std::vector<int32_t> forbiddenLayers;
+            for (int32_t uIdx = 0; uIdx < M; ++uIdx) {
+                int32_t u = entries[uIdx].patchId;
+                int32_t minLayer = 0;
+                forbiddenLayers.clear();
+                for (int32_t v : adj[u]) {
+                    int32_t vIdx = posInComp[v];
+                    if (vIdx < 0 || vIdx >= uIdx) continue;
+                    double minA = std::min(patches[u].totalArea, patches[v].totalArea);
+                    int32_t frontPrio = std::max(buckets[patches[u].bucket].prio, buckets[patches[v].bucket].prio);
+                    compStep = std::max(compStep, requiredStep(minA, frontPrio));
+
+                    bool mustBeAbove =
+                        (preserveExistingOrder && entries[vIdx].origD + 0.0025 < entries[uIdx].origD) ||
+                        (buckets[patches[v].bucket].prio < buckets[patches[u].bucket].prio);
+                    if (mustBeAbove) {
+                        minLayer = std::max(minLayer, patchLayer[vIdx] + 1);
+                    } else {
+                        forbiddenLayers.push_back(patchLayer[vIdx]);
+                    }
+                }
+                int32_t chosen = minLayer;
+                while (std::find(forbiddenLayers.begin(), forbiddenLayers.end(), chosen) != forbiddenLayers.end()) {
+                    chosen++;
+                }
+                patchLayer[uIdx] = chosen;
+            }
+
+            // Anchor the largest-area patch in layer 0 (or largest overall if layer 0 is empty)
+            // so top (+Y) overlays only push outward (+Y) and bottom (-Y) faces only push outward (-Y).
+            int32_t anchorIdx = 0;
+            for (int32_t idx = 1; idx < M; ++idx) {
+                bool candL0 = (patchLayer[idx] == 0);
+                bool bestL0 = (patchLayer[anchorIdx] == 0);
+                if (candL0 != bestL0) {
+                    if (candL0) anchorIdx = idx;
+                } else if (patches[entries[idx].patchId].totalArea > patches[entries[anchorIdx].patchId].totalArea) {
+                    anchorIdx = idx;
+                }
+            }
+            double baseD = entries[anchorIdx].origD - static_cast<double>(patchLayer[anchorIdx]) * compStep;
+
+            // Apply rigid orthogonal-preserving shifts per patch.
+            for (int32_t idx = 0; idx < M; ++idx) {
+                double targetD = baseD + static_cast<double>(patchLayer[idx]) * compStep;
+                double shift = std::clamp(targetD - entries[idx].origD, -0.09, 0.09);
+                int32_t p = entries[idx].patchId;
+                posInComp[p] = -1; // clean up for next component
+                if (std::abs(shift) <= 1e-6) continue;
+
+                int32_t b = patches[p].bucket;
+                patchStamp++;
+                for (int32_t ti = patches[p].firstTri; ti >= 0; ti = nextTriInPatch[ti]) {
+                    for (int k = 0; k < 3; ++k) {
+                        int32_t pid = tris[ti].posId[k];
+                        if (pid < 0 || posSeenStamp[b][pid] == patchStamp) continue;
+                        posSeenStamp[b][pid] = patchStamp;
+                        double curProj = dot(bucketPosDelta[b][pid], compN);
+                        if (std::abs(shift) > std::abs(curProj)) {
+                            bucketPosDelta[b][pid] = add(bucketPosDelta[b][pid], mul(compN, shift - curProj));
+                            bucketPosMoved[b][pid] = 1;
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     int32_t shiftedVerts = 0;
     for (int32_t b = 0; b < numBuckets; ++b) {
         BucketIn& bk = buckets[b];
-        const size_t pCnt = bk.spatialPositions.size();
-        std::vector<Vec3> posDelta(pCnt, {0.0, 0.0, 0.0});
-        std::vector<uint8_t> posMoved(pCnt, 0);
-        for (size_t pid = 0; pid < pCnt; ++pid) {
-            float maxOff = bucketMaxOffset[b][pid];
-            if (maxOff <= 0.0f) continue;
-            Vec3 s = bucketShiftSum[b][pid];
-            double sl = std::sqrt(lenSq(s));
-            if (sl > 1e-12) {
-                double sc = static_cast<double>(maxOff) / sl;
-                posDelta[pid] = {s.x * sc, s.y * sc, s.z * sc};
-                posMoved[pid] = 1;
-            }
-        }
-
         for (int32_t v = 0; v < bk.V; ++v) {
             int32_t pid = bk.vertToPos[v];
-            if (pid >= 0 && posMoved[pid]) {
-                bk.pos[v * 3 + 0] += static_cast<float>(posDelta[pid].x);
-                bk.pos[v * 3 + 1] += static_cast<float>(posDelta[pid].y);
-                bk.pos[v * 3 + 2] += static_cast<float>(posDelta[pid].z);
+            if (pid >= 0 && bucketPosMoved[b][pid]) {
+                bk.pos[v * 3 + 0] += static_cast<float>(bucketPosDelta[b][pid].x);
+                bk.pos[v * 3 + 1] += static_cast<float>(bucketPosDelta[b][pid].y);
+                bk.pos[v * 3 + 2] += static_cast<float>(bucketPosDelta[b][pid].z);
                 shiftedVerts++;
             }
         }
@@ -660,8 +951,8 @@ std::vector<uint8_t> lumenNativeResolveZFightingPacket(
         return {};
     }
 
-    LOGI_ZF("ZFightResolver: removed %d duplicate tris, shifted %d coplanar overlay verts across %d buckets",
-            removedDupes, shiftedVerts, numBuckets);
+    LOGI_ZF("ZFightResolver: removed %d duplicate tris, shifted %d coplanar overlay verts across %d buckets (span=%.1fm)",
+            removedDupes, shiftedVerts, numBuckets, sceneSpan);
 
     size_t outBytes = 8;
     for (int32_t b = 0; b < numBuckets; ++b) {

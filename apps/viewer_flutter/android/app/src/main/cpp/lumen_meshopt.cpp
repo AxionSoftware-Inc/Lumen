@@ -66,7 +66,8 @@ struct CollapseCandidate {
     double cost;
     int32_t pFrom;
     int32_t pTo;
-    uint32_t stamp;
+    uint32_t stampFrom;
+    uint32_t stampTo;
 
     bool operator>(const CollapseCandidate& o) const {
         return cost > o.cost;
@@ -104,17 +105,19 @@ std::vector<uint8_t> lumenNativeDecimatePacket(
     const int32_t T = I / 3;
     if (V <= 0 || T < 3 || !posPtr || !normPtr || !idxPtr) return {};
 
-    // 1. Spatial position welding (0.4 mm grid) so sharp split corners share topological posIds.
+    // 1. Spatial position welding (0.4 mm grid) using 64-bit keys to avoid overflow on UTM coords.
     struct PosKey {
-        int32_t x, y, z;
+        int64_t x, y, z;
         bool operator==(const PosKey& o) const { return x == o.x && y == o.y && z == o.z; }
     };
     struct PosKeyHash {
         size_t operator()(const PosKey& k) const {
-            uint64_t h = static_cast<uint32_t>(k.x) * 73856093ULL ^
-                         static_cast<uint32_t>(k.y) * 19349663ULL ^
-                         static_cast<uint32_t>(k.z) * 83492791ULL;
-            return static_cast<size_t>(h);
+            uint64_t hx = static_cast<uint64_t>(k.x) * 0x9E3779B97F4A7C15ULL;
+            uint64_t hy = static_cast<uint64_t>(k.y) * 0xBF58476D1CE4E5B9ULL;
+            uint64_t hz = static_cast<uint64_t>(k.z) * 0x94D049BB133111EBULL;
+            uint64_t h = hx ^ (hy + 0x9E3779B97F4A7C15ULL + (hx << 6) + (hx >> 2));
+            h ^= (hz + 0x9E3779B97F4A7C15ULL + (h << 6) + (h >> 2));
+            return static_cast<size_t>(h ^ (h >> 33));
         }
     };
 
@@ -132,9 +135,9 @@ std::vector<uint8_t> lumenNativeDecimatePacket(
         double y = posPtr[v * 3 + 1];
         double z = posPtr[v * 3 + 2];
         PosKey key{
-            static_cast<int32_t>(std::llround(x * kInvWeld)),
-            static_cast<int32_t>(std::llround(y * kInvWeld)),
-            static_cast<int32_t>(std::llround(z * kInvWeld))
+            static_cast<int64_t>(std::llround(x * kInvWeld)),
+            static_cast<int64_t>(std::llround(y * kInvWeld)),
+            static_cast<int64_t>(std::llround(z * kInvWeld))
         };
         auto [it, inserted] = posMap.emplace(key, static_cast<int32_t>(positions.size()));
         int32_t pid = it->second;
@@ -340,21 +343,24 @@ std::vector<uint8_t> lumenNativeDecimatePacket(
     std::priority_queue<CollapseCandidate, std::vector<CollapseCandidate>, std::greater<CollapseCandidate>> pq;
 
     auto evalCost = [&](int32_t pFrom, int32_t pTo) -> double {
-        // Strictly allow smooth/planar interior vertices (FREE -> FREE) to collapse.
-        if (posLocked[pFrom] || posLocked[pTo]) return std::numeric_limits<double>::infinity();
+        // Allow FREE -> FREE and FREE -> LOCKED collapses (pTo remains stationary, preserving
+        // boundaries, sharp creases, and UV seams while simplifying subdivided interior vertices).
+        if (posLocked[pFrom]) return std::numeric_limits<double>::infinity();
         SymQuadric q = quadrics[pFrom];
         q.add(quadrics[pTo]);
-        return q.evaluate(positions[pTo]) / std::max(posArea[pFrom], 1e-6);
+        return q.evaluate(positions[pTo]) / std::max(posArea[pFrom] + posArea[pTo], 1e-6);
     };
 
     for (const auto& [ekey, er] : edgeMap) {
         int32_t pA = static_cast<int32_t>(ekey >> 32);
         int32_t pB = static_cast<int32_t>(ekey & 0xFFFFFFFFULL);
-        if (!posLocked[pA] && !posLocked[pB]) {
+        if (!posLocked[pA]) {
             double cAB = evalCost(pA, pB);
-            if (cAB >= 0.0 && cAB < 1e18) pq.push({cAB, pA, pB, 0});
+            if (cAB >= 0.0 && cAB < 1e18) pq.push({cAB, pA, pB, 0, 0});
+        }
+        if (!posLocked[pB]) {
             double cBA = evalCost(pB, pA);
-            if (cBA >= 0.0 && cBA < 1e18) pq.push({cBA, pB, pA, 0});
+            if (cBA >= 0.0 && cBA < 1e18) pq.push({cBA, pB, pA, 0, 0});
         }
     }
 
@@ -378,13 +384,13 @@ std::vector<uint8_t> lumenNativeDecimatePacket(
                 int da = std::abs(static_cast<int>(static_cast<uint8_t>(colPtr[vFrom * 4 + 3])) - static_cast<int>(static_cast<uint8_t>(colPtr[vc * 4 + 3])));
                 if (dr > 3 || dg > 3 || db > 3 || da > 3) continue;
             }
-            if (uvPtr != nullptr && cands.size() > 1) {
-                // Prefer closest UV match when multiple split vertices share same normal & pos.
+            if (uvPtr != nullptr) {
+                // Guard UV distortion even when cands.size() == 1 to avoid tearing/atlas jumps.
                 double du = uvPtr[vFrom * 2 + 0] - uvPtr[vc * 2 + 0];
                 double dv = uvPtr[vFrom * 2 + 1] - uvPtr[vc * 2 + 1];
                 double uvDist = du * du + dv * dv;
-                if (uvDist > 4.0) continue; // Reject UV seam jump
-                double score = dotN - 0.05 * uvDist;
+                if (uvDist > 0.25) continue;
+                double score = dotN - 0.1 * uvDist;
                 if (score > bestScore) { bestScore = score; best = vc; }
             } else {
                 if (dotN > bestScore) { bestScore = dotN; best = vc; }
@@ -404,8 +410,8 @@ std::vector<uint8_t> lumenNativeDecimatePacket(
         pq.pop();
         int32_t pFrom = top.pFrom;
         int32_t pTo = top.pTo;
-        if (!posAlive[pFrom] || !posAlive[pTo] || posLocked[pFrom] || posLocked[pTo]) continue;
-        if (top.stamp != posStamp[pFrom]) continue;
+        if (!posAlive[pFrom] || !posAlive[pTo] || posLocked[pFrom]) continue;
+        if (top.stampFrom != posStamp[pFrom] || top.stampTo != posStamp[pTo]) continue;
         if (!(top.cost <= maxQuadricThresh)) break;
 
         // Check Link Condition + area conservation + normal-flip + split-vertex remap.
@@ -455,8 +461,9 @@ std::vector<uint8_t> lumenNativeDecimatePacket(
         bool allCoplanar = true;
         bool hasRefN = false;
         Vec3 refN{0, 0, 1};
-        double maxIncidentEdgeSq = 0.0;
 
+        // Pre-compute maxIncidentEdgeSq across all active incident triangles before checking edge stretch.
+        double maxIncidentEdgeSq = 0.0;
         for (int32_t t : incident) {
             const Tri& tri = tris[t];
             if (!tri.active) continue;
@@ -464,6 +471,13 @@ std::vector<uint8_t> lumenNativeDecimatePacket(
                 double eSq = lenSq(sub(positions[tri.p[(k + 1) % 3]], positions[tri.p[k]]));
                 if (eSq > maxIncidentEdgeSq) maxIncidentEdgeSq = eSq;
             }
+        }
+        double maxAllowedEdge = std::sqrt(maxIncidentEdgeSq) * 1.65 + 0.08;
+        double maxAllowedSq = maxAllowedEdge * maxAllowedEdge;
+
+        for (int32_t t : incident) {
+            const Tri& tri = tris[t];
+            if (!tri.active) continue;
             if (!hasRefN) {
                 refN = tri.fn;
                 hasRefN = true;
@@ -482,8 +496,6 @@ std::vector<uint8_t> lumenNativeDecimatePacket(
             for (int k = 0; k < 3; ++k) {
                 np[k] = (tri.p[k] == pFrom) ? positions[pTo] : positions[tri.p[k]];
             }
-            double maxAllowedEdge = std::sqrt(maxIncidentEdgeSq) * 1.65 + 0.08;
-            double maxAllowedSq = maxAllowedEdge * maxAllowedEdge;
             if (lenSq(sub(np[1], np[0])) > maxAllowedSq ||
                 lenSq(sub(np[2], np[1])) > maxAllowedSq ||
                 lenSq(sub(np[0], np[2])) > maxAllowedSq) {
@@ -554,17 +566,32 @@ std::vector<uint8_t> lumenNativeDecimatePacket(
             }
         }
 
-        // Re-enqueue updated half-edges incident to pTo.
-        for (int32_t t : posTris[pTo]) {
+        // Prune inactive triangles from posTris[pTo] and deduplicate 1-ring neighbors before re-enqueueing.
+        auto& toList = posTris[pTo];
+        toList.erase(
+            std::remove_if(toList.begin(), toList.end(), [&](int32_t t) { return !tris[t].active; }),
+            toList.end());
+
+        std::vector<int32_t> ringNeighbors;
+        ringNeighbors.reserve(toList.size() * 2);
+        for (int32_t t : toList) {
             const Tri& tri = tris[t];
-            if (!tri.active) continue;
             for (int k = 0; k < 3; ++k) {
                 int32_t nb = tri.p[k];
-                if (nb == pTo || !posAlive[nb] || posLocked[pTo] || posLocked[nb]) continue;
+                if (nb != pTo && posAlive[nb]) ringNeighbors.push_back(nb);
+            }
+        }
+        std::sort(ringNeighbors.begin(), ringNeighbors.end());
+        ringNeighbors.erase(std::unique(ringNeighbors.begin(), ringNeighbors.end()), ringNeighbors.end());
+
+        for (int32_t nb : ringNeighbors) {
+            if (!posLocked[pTo]) {
                 double c1 = evalCost(pTo, nb);
-                if (c1 >= 0.0 && c1 <= maxQuadricThresh) pq.push({c1, pTo, nb, posStamp[pTo]});
+                if (c1 >= 0.0 && c1 <= maxQuadricThresh) pq.push({c1, pTo, nb, posStamp[pTo], posStamp[nb]});
+            }
+            if (!posLocked[nb]) {
                 double c2 = evalCost(nb, pTo);
-                if (c2 >= 0.0 && c2 <= maxQuadricThresh) pq.push({c2, nb, pTo, posStamp[nb]});
+                if (c2 >= 0.0 && c2 <= maxQuadricThresh) pq.push({c2, nb, pTo, posStamp[nb], posStamp[pTo]});
             }
         }
     }

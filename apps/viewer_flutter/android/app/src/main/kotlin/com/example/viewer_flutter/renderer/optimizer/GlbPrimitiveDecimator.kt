@@ -37,6 +37,7 @@ internal object GlbPrimitiveDecimator {
     for (ref in bucket.refs) {
       val attrs = ref.prim.getJSONObject("attributes")
       val posAcc = GlbBinaryPacker.readAccInfo(accessors, bufferViews, binStart, attrs.optInt("POSITION", -1)) ?: return null
+      if (posAcc.type != "VEC3" || posAcc.compType != 5126) return null
       totalVerts += posAcc.count
       if (attrs.has(uvAttrName) || attrs.has("TEXCOORD_0")) anyHasUv = true
       if (attrs.has("COLOR_0")) anyHasColor = true
@@ -62,6 +63,7 @@ internal object GlbPrimitiveDecimator {
       val attrs = ref.prim.getJSONObject("attributes")
       val posAcc = GlbBinaryPacker.readAccInfo(accessors, bufferViews, binStart, attrs.getInt("POSITION"))!!
       val normAcc = GlbBinaryPacker.readAccInfo(accessors, bufferViews, binStart, attrs.optInt("NORMAL", -1))
+        ?.takeIf { it.type == "VEC3" && it.compType == 5126 }
       val uvAcc = if (tmpUv != null) {
         GlbBinaryPacker.readAccInfo(accessors, bufferViews, binStart, attrs.optInt(uvAttrName, -1))
           ?: GlbBinaryPacker.readAccInfo(accessors, bufferViews, binStart, attrs.optInt("TEXCOORD_0", -1))
@@ -318,9 +320,14 @@ internal object GlbPrimitiveDecimator {
   ) {
     var t = startIdx
     while (t + 2 < endIdx) {
-      val i0 = tmpIdx[t] * 3
-      val i1 = tmpIdx[t + 1] * 3
-      val i2 = tmpIdx[t + 2] * 3
+      val raw0 = tmpIdx[t] - vertexBase
+      val raw1 = tmpIdx[t + 1] - vertexBase
+      val raw2 = tmpIdx[t + 2] - vertexBase
+      t += 3
+      if (raw0 !in 0 until vertCount || raw1 !in 0 until vertCount || raw2 !in 0 until vertCount) continue
+      val i0 = (vertexBase + raw0) * 3
+      val i1 = (vertexBase + raw1) * 3
+      val i2 = (vertexBase + raw2) * 3
       val ax = tmpPos[i1] - tmpPos[i0]
       val ay = tmpPos[i1 + 1] - tmpPos[i0 + 1]
       val az = tmpPos[i1 + 2] - tmpPos[i0 + 2]
@@ -333,7 +340,6 @@ internal object GlbPrimitiveDecimator {
       tmpNorm[i0] += nx; tmpNorm[i0 + 1] += ny; tmpNorm[i0 + 2] += nz
       tmpNorm[i1] += nx; tmpNorm[i1 + 1] += ny; tmpNorm[i1 + 2] += nz
       tmpNorm[i2] += nx; tmpNorm[i2 + 1] += ny; tmpNorm[i2 + 2] += nz
-      t += 3
     }
     for (v in 0 until vertCount) {
       val off = (vertexBase + v) * 3

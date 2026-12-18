@@ -4,12 +4,15 @@ import android.content.Context
 import android.os.Handler
 import android.os.Looper
 import android.util.Log
+import com.example.viewer_flutter.renderer.materials.ClayMaterialOverride
 import com.example.viewer_flutter.renderer.materials.VisualizationGlbMaterials
 import com.example.viewer_flutter.renderer.optimizer.GlbCompressedTexturePipeline
+import com.example.viewer_flutter.renderer.shadows.ShadowCasterLodPolicy
 import com.example.viewer_flutter.renderer.viewport.VisualizationCameraPose
 import com.google.android.filament.Box
 import com.google.android.filament.Engine
 import com.google.android.filament.EntityManager
+import com.google.android.filament.Material
 import com.google.android.filament.Scene
 import com.google.android.filament.Texture
 import com.google.android.filament.gltfio.AssetLoader
@@ -18,7 +21,6 @@ import com.google.android.filament.gltfio.ResourceLoader
 import com.google.android.filament.gltfio.UbershaderProvider
 import java.io.File
 import java.io.RandomAccessFile
-import java.nio.ByteBuffer
 import java.nio.channels.FileChannel
 import kotlin.math.abs
 import kotlin.math.max
@@ -28,9 +30,9 @@ import kotlin.math.max
  *
  * When viewing the building from outside, interior furniture chunks stay on disk
  * (0 MB GPU VRAM, 0 draw calls). As soon as the user selects/enters a floor,
- * toggles Walk mode inside, explodes floors, or zooms into a floor envelope,
- * only that floor's `.opt.glb` + compressed `.ltex` mipmaps stream into Filament
- * cleanly and evict via LRU (`MAX_LOADED_FLOORS`) when zooming back out.
+ * toggles Walk mode inside that floor's footprint, explodes floors, or enters a
+ * floor envelope, only that floor's `.opt.glb` + compressed `.ltex` mipmaps stream
+ * into Filament cleanly and evict via LRU (`MAX_LOADED_FLOORS`) when exiting.
  */
 internal class InteriorStreamingController(
   private val context: Context,
@@ -38,6 +40,7 @@ internal class InteriorStreamingController(
   private val scene: Scene,
   private val chunks: List<FloorChunkMetadata>,
   private val buildingBounds: Box,
+  private val onApplyChunkMaterials: ((FilamentAsset, VisualizationGlbMaterials?) -> Unit)? = null,
   private val onChunkReady: () -> Unit,
 ) {
   data class FloorChunkMetadata(
@@ -54,24 +57,25 @@ internal class InteriorStreamingController(
     val texBindings: List<GlbCompressedTexturePipeline.BoundSlot>,
   )
 
-  private class LoadedFloorChunk(
+  private inner class LoadedFloorChunk(
     val meta: FloorChunkMetadata,
     val materials: UbershaderProvider,
     val loader: AssetLoader,
     val asset: FilamentAsset,
     var resources: ResourceLoader?,
+    val layout: VisualizationGlbMaterials?,
     val rootTransforms: Map<Int, FloatArray>,
+    val clayOverride: ClayMaterialOverride = ClayMaterialOverride(engine),
     var compressedTextures: List<Texture> = emptyList(),
     var attached: Boolean = false,
     var lastYOffset: Float = 0f,
   ) {
-    fun updateLoad(context: Context, engine: Engine, scene: Scene, yOffset: Float): Boolean {
+    fun updateLoad(yOffset: Float): Boolean {
       val rl = resources ?: return false
       rl.asyncUpdateLoad()
       if (rl.asyncGetLoadProgress() >= 1f) {
         rl.destroy()
         resources = null
-        val layout = runCatching { VisualizationGlbMaterials.readFromAssetOrNull(meta.glbFile) }.getOrNull()
         compressedTextures = GlbCompressedTexturePipeline.bindCompressedTextures(
           context = context,
           engine = engine,
@@ -79,8 +83,10 @@ internal class InteriorStreamingController(
           layout = layout,
           bindings = meta.texBindings,
         )
+        onApplyChunkMaterials?.invoke(asset, layout)
+        applyShadowAndClayState()
         asset.releaseSourceData()
-        applyYOffset(engine, yOffset)
+        applyYOffset(yOffset)
         if (!attached) {
           scene.addEntities(asset.entities)
           attached = true
@@ -91,7 +97,45 @@ internal class InteriorStreamingController(
       return false
     }
 
-    fun applyYOffset(engine: Engine, yOffset: Float) {
+    private fun applyShadowAndClayState() {
+      val rm = engine.renderableManager
+      val scratchBox = Box()
+      val scratchWorld = FloatArray(16)
+      for (entity in asset.renderableEntities) {
+        val inst = rm.getInstance(entity)
+        if (inst == 0) continue
+        var isTransparent = false
+        val primCount = rm.getPrimitiveCount(inst)
+        for (p in 0 until primCount) {
+          val mode = rm.getMaterialInstanceAt(inst, p).material.blendingMode
+          if (mode == Material.BlendingMode.TRANSPARENT || mode == Material.BlendingMode.FADE) {
+            isTransparent = true
+            break
+          }
+        }
+        ShadowCasterLodPolicy.applyToRenderable(
+          engine = engine,
+          entity = entity,
+          instance = inst,
+          isExterior = false,
+          glazingOnly = isTransparent,
+          passWindowLight = false,
+          scratchBox = scratchBox,
+          scratchWorld = scratchWorld,
+        )
+      }
+      if (clayModeEnabled) {
+        clayOverride.setEnabled(true, asset, layout)
+      }
+    }
+
+    fun setClayMode(enabled: Boolean) {
+      if (resources == null && attached) {
+        clayOverride.setEnabled(enabled, asset, layout)
+      }
+    }
+
+    fun applyYOffset(yOffset: Float) {
       if (abs(yOffset - lastYOffset) < 1e-4f && attached) return
       lastYOffset = yOffset
       val tm = engine.transformManager
@@ -105,13 +149,14 @@ internal class InteriorStreamingController(
       }
     }
 
-    fun destroy(engine: Engine, scene: Scene) {
+    fun destroy() {
       resources?.let { it.asyncCancelLoad(); it.destroy() }
       resources = null
       if (attached) {
         scene.removeEntities(asset.entities)
         attached = false
       }
+      clayOverride.destroy()
       compressedTextures.forEach(engine::destroyTexture)
       compressedTextures = emptyList()
       loader.destroyAsset(asset)
@@ -126,10 +171,20 @@ internal class InteriorStreamingController(
   private val loaded = LinkedHashMap<Int, LoadedFloorChunk>(4, 0.75f, true)
   private val inFlight = mutableSetOf<Int>()
   private var lastDesired: Set<Int> = emptySet()
+  private var clayModeEnabled = false
   private var disposed = false
 
   val hasChunks: Boolean get() = chunks.isNotEmpty()
   val activeLoadingCount: Int get() = loaded.values.count { it.resources != null } + inFlight.size
+  var isCameraInsideInterior: Boolean = false
+    private set
+
+  fun setClayMode(enabled: Boolean) {
+    clayModeEnabled = enabled
+    for (chunk in loaded.values) {
+      chunk.setClayMode(enabled)
+    }
+  }
 
   fun update(
     pose: VisualizationCameraPose,
@@ -138,7 +193,10 @@ internal class InteriorStreamingController(
     explodeAmount: Float,
     floorYOffsetProvider: (Int) -> Float,
   ): Boolean {
-    if (disposed || chunks.isEmpty()) return false
+    if (disposed || chunks.isEmpty()) {
+      isCameraInsideInterior = false
+      return false
+    }
 
     val desired = computeDesiredFloors(pose, walkMode, selectedFloorIndex, explodeAmount)
     if (desired != lastDesired) {
@@ -159,12 +217,12 @@ internal class InteriorStreamingController(
       val yOff = floorYOffsetProvider(fIdx)
       if (chunk.resources != null) {
         animating = true
-        if (attachedThisFrame == 0 && chunk.updateLoad(context, engine, scene, yOff)) {
+        if (attachedThisFrame == 0 && chunk.updateLoad(yOff)) {
           attachedThisFrame++
           onChunkReady()
         }
       } else {
-        chunk.applyYOffset(engine, yOff)
+        chunk.applyYOffset(yOff)
       }
     }
 
@@ -174,7 +232,7 @@ internal class InteriorStreamingController(
       val toEvict = loaded.keys.filter { it !in desired }
       for (evictIdx in toEvict) {
         if (loaded.size <= maxKeep) break
-        loaded.remove(evictIdx)?.destroy(engine, scene)
+        loaded.remove(evictIdx)?.destroy()
       }
     }
 
@@ -188,28 +246,41 @@ internal class InteriorStreamingController(
     explodeAmount: Float,
   ): Set<Int> {
     if (selectedFloorIndex != null) {
+      isCameraInsideInterior = false
       return setOf(selectedFloorIndex)
     }
     if (explodeAmount >= 0.08f) {
+      isCameraInsideInterior = false
       // Keep top 2 floors closest to camera height loaded during Exploded View
       return chunks.sortedBy { abs(it.centerY - pose.y) }.take(2).mapTo(mutableSetOf()) { it.floorIndex }
     }
 
     if (walkMode) {
-      val match = chunks.minByOrNull { abs(it.centerY - pose.y) }
-      if (match != null && abs(match.centerY - pose.y) <= max(match.halfY * 2.5f, 4.5f).toDouble()) {
+      val matching = chunks.filter { c ->
+        val hScale = if (c.floorIndex in lastDesired) 1.20 else 1.06
+        abs(pose.x - c.centerX) <= c.halfX * hScale &&
+          abs(pose.z - c.centerZ) <= c.halfZ * hScale &&
+          abs(pose.y - c.centerY) <= max(c.halfY * 2.2f, 4.0f).toDouble()
+      }
+      val match = matching.minByOrNull { abs(it.centerY - pose.y) }
+      if (match != null) {
+        isCameraInsideInterior = true
         return setOf(match.floorIndex)
       }
+      isCameraInsideInterior = false
       return emptySet()
     }
 
     // Exterior camera: strictly keep all interior furniture evicted (0 VRAM / 0 draw calls)
     // unless the camera eye physically enters a specific floor chunk's tight interior envelope.
-    val inside = chunks.firstOrNull { c ->
-      abs(pose.x - c.centerX) <= c.halfX * 0.94 &&
-        abs(pose.z - c.centerZ) <= c.halfZ * 0.94 &&
-        abs(pose.y - c.centerY) <= max(c.halfY * 1.15f, 2.2f).toDouble()
-    }
+    val inside = chunks.filter { c ->
+      val hScale = if (c.floorIndex in lastDesired) 1.06 else 0.92
+      val yTol = if (c.floorIndex in lastDesired) max(c.halfY * 1.30f, 2.6f) else max(c.halfY * 1.10f, 2.0f)
+      abs(pose.x - c.centerX) <= c.halfX * hScale &&
+        abs(pose.z - c.centerZ) <= c.halfZ * hScale &&
+        abs(pose.y - c.centerY) <= yTol.toDouble()
+    }.minByOrNull { abs(it.centerY - pose.y) }
+    isCameraInsideInterior = inside != null
     return inside?.let { setOf(it.floorIndex) } ?: emptySet()
   }
 
@@ -222,6 +293,11 @@ internal class InteriorStreamingController(
           raf.channel.map(FileChannel.MapMode.READ_ONLY, 0, raf.length())
         }
       }.getOrNull()
+      val layout = if (mapped != null) {
+        runCatching { VisualizationGlbMaterials.read(mapped.duplicate()) }.getOrNull()
+      } else {
+        null
+      }
       mainHandler.post {
         inFlight.remove(meta.floorIndex)
         if (disposed || mapped == null || meta.floorIndex !in lastDesired) return@post
@@ -245,6 +321,7 @@ internal class InteriorStreamingController(
             loader = loader,
             asset = asset,
             resources = res,
+            layout = layout,
             rootTransforms = mapOf(asset.root to rootBase),
           )
           onChunkReady()
@@ -258,7 +335,7 @@ internal class InteriorStreamingController(
   fun destroy() {
     disposed = true
     inFlight.clear()
-    loaded.values.forEach { it.destroy(engine, scene) }
+    loaded.values.forEach { it.destroy() }
     loaded.clear()
   }
 
@@ -266,11 +343,3 @@ internal class InteriorStreamingController(
     private const val MAX_LOADED_FLOORS = 2
   }
 }
-
-private fun VisualizationGlbMaterials.Companion.readFromAssetOrNull(file: File): VisualizationGlbMaterials? =
-  runCatching {
-    RandomAccessFile(file, "r").use { raf ->
-      val buf = raf.channel.map(FileChannel.MapMode.READ_ONLY, 0, raf.length())
-      read(buf)
-    }
-  }.getOrNull()

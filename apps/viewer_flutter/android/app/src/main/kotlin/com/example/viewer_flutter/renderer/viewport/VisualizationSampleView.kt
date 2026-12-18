@@ -707,7 +707,9 @@ internal class VisualizationSampleView(
       selectedFloorIndex = asset.buildingExplorer?.selectedFloorIndex,
       explodeAmount = asset.buildingExplorer?.currentExplode ?: 0f,
     ) { floorIdx -> asset.buildingExplorer?.offsetForFloor(floorIdx) ?: 0f } == true
-    val hlodBusy = asset?.hlodController?.update(pose) == true
+    val insideInterior = asset?.streamingController?.isCameraInsideInterior == true
+    val hlodBusy = asset?.hlodController?.update(pose, insideInterior) == true
+    exteriorEnvironment?.setInteriorOccupancy(insideInterior)
     val streamingBusy = interiorBusy || hlodBusy
     if (floorsAnimating) waterReflection?.invalidate()
 

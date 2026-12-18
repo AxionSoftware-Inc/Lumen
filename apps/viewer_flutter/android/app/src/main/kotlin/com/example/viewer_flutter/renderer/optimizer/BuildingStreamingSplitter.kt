@@ -55,14 +55,31 @@ internal object BuildingStreamingSplitter {
 
   private val INTERIOR_CONTENT_KEYWORDS = arrayOf(
     "chair", "sofa", "couch", "table", "desk", "bed", "cabinet", "wardrobe",
-    "shelf", "book", "lamp", "light", "fixture", "toilet", "wc", "sink",
-    "basin", "bath", "shower", "kitchen", "fridge", "oven", "stove",
+    "shelf", "book", "lamp", "chandelier", "sconce", "pendant", "downlight",
+    "spotlight", "ceiling_light", "wall_light", "light_fixture", "lighting",
+    "luminaire", "lampa", "lyustra", "svetilnik", "fixture", "toilet", "wc",
+    "sink", "basin", "bath", "shower", "kitchen", "fridge", "oven", "stove",
     "washer", "tv", "monitor", "rug", "carpet", "pillow", "cushion",
-    "drape", "curtain", "plant", "vase", "decor", "furnit", "ifcfurnishing",
-    "ifcsanitary", "ifcflowterminal", "equipment", "mebel", "stul", "divan",
-    "stol", "shkaf", "krovat", "kreslo", "tumba", "vanna", "unitaz",
-    "batched_small", "prop", "appliance",
+    "drape", "blinds", "parda", "plant", "vase", "decor", "furnit",
+    "ifcfurnishing", "ifcsanitary", "ifcflowterminal", "equipment", "mebel",
+    "stul", "divan", "stol", "shkaf", "krovat", "kreslo", "tumba", "vanna",
+    "unitaz", "batched_small", "prop", "appliance",
   )
+
+  private val SHORT_TOKEN_KEYWORDS = setOf("tv", "wc", "bed", "rug", "prop", "book", "sink", "lamp")
+
+  private fun containsKeywordToken(text: String, keyword: String): Boolean {
+    if (keyword !in SHORT_TOKEN_KEYWORDS) return text.contains(keyword)
+    var idx = text.indexOf(keyword)
+    while (idx >= 0) {
+      val beforeOk = idx == 0 || !text[idx - 1].isLetter()
+      val end = idx + keyword.length
+      val afterOk = end >= text.length || !text[end].isLetter()
+      if (beforeOk && afterOk) return true
+      idx = text.indexOf(keyword, idx + 1)
+    }
+    return false
+  }
 
   fun splitBuildingIfBeneficial(source: ByteBuffer): SplitResult {
     val startNs = System.nanoTime()
@@ -160,9 +177,10 @@ internal object BuildingStreamingSplitter {
 
     val geomNodes = mutableListOf<NodeGeom>()
     val identity = FloatArray(16).apply { this[0] = 1f; this[5] = 1f; this[10] = 1f; this[15] = 1f }
-    fun traverse(nodeIdx: Int, parent: FloatArray) {
+    fun traverse(nodeIdx: Int, parent: FloatArray, inheritedName: String) {
       val node = nodes.optJSONObject(nodeIdx) ?: return
       val world = GlbMatrixMath.mulMat4(parent, GlbMatrixMath.nodeMatrix(node))
+      val resolvedName = node.optString("name").ifBlank { inheritedName }.lowercase()
       val mIdx = node.optInt("mesh", -1)
       if (mIdx in 0 until meshes.length() && meshMin[mIdx][0].isFinite()) {
         val lMin = meshMin[mIdx]
@@ -187,7 +205,7 @@ internal object BuildingStreamingSplitter {
           NodeGeom(
             nodeIdx = nodeIdx,
             meshIdx = mIdx,
-            name = node.optString("name").lowercase(),
+            name = resolvedName,
             matNames = meshMatNames[mIdx],
             world = world,
             minX = wMinX, minY = wMinY, minZ = wMinZ,
@@ -196,9 +214,9 @@ internal object BuildingStreamingSplitter {
         )
       }
       val children = node.optJSONArray("children") ?: return
-      for (i in 0 until children.length()) traverse(children.optInt(i, -1), world)
+      for (i in 0 until children.length()) traverse(children.optInt(i, -1), world, resolvedName)
     }
-    for (i in 0 until rootNodes.length()) traverse(rootNodes.optInt(i, -1), identity)
+    for (i in 0 until rootNodes.length()) traverse(rootNodes.optInt(i, -1), identity, "")
 
     if (geomNodes.size < 16) return SplitResult(source, emptyList(), 0, false)
 
@@ -217,27 +235,20 @@ internal object BuildingStreamingSplitter {
     val interiorNodes = mutableListOf<NodeGeom>()
     val shellNodes = mutableListOf<NodeGeom>()
 
+    val isCityScale = buildingSpan > 220f
+
     for (gn in geomNodes) {
       // Only treat nodes without children (leaf geometry) as streamable interior props
       val nodeChildren = nodes.optJSONObject(gn.nodeIdx)?.optJSONArray("children")
       val hasChildren = (nodeChildren?.length() ?: 0) > 0
       val combined = "${gn.name} ${gn.matNames}"
-      val isExplicitInteriorNode = gn.name.contains("interior_") || gn.name.contains("_interior")
+      val isExplicitInteriorNode = gn.name.contains("interior_") || gn.name.contains("_interior") || gn.name.contains("_int_")
       val isNamedShell = !isExplicitInteriorNode && SHELL_PROTECTED_KEYWORDS.any { combined.contains(it) }
-      val isNamedInterior = isExplicitInteriorNode || INTERIOR_CONTENT_KEYWORDS.any { combined.contains(it) }
+      val isNamedInterior = isExplicitInteriorNode || INTERIOR_CONTENT_KEYWORDS.any { containsKeywordToken(combined, it) }
 
-      val insetX = max(0.75f, (gMaxX - gMinX) * 0.04f)
-      val insetZ = max(0.75f, (gMaxZ - gMinZ) * 0.04f)
-      val strictlyInsideEnvelope =
-        gn.minX > gMinX + insetX && gn.maxX < gMaxX - insetX &&
-          gn.minZ > gMinZ + insetZ && gn.maxZ < gMaxZ - insetZ &&
-          gn.minY > gMinY + 0.12f && gn.maxY < gMaxY - 0.45f
-      val isPropSize = gn.span < buildingSpan * 0.22f && gn.span < 5.5f
-
-      // Require explicit interior classification (or Revit Interior_ scope) so architectural
-      // shell elements (doors, storefront panels, skylights, canopies, unnamed structural meshes)
-      // sitting inside the overall building/site envelope are never mistakenly split away.
-      val isInterior = !hasChildren && !isNamedShell && isNamedInterior
+      val isPropSize = gn.span < buildingSpan * 0.22f && gn.span < 6.0f
+      val isInterior = !hasChildren && !isNamedShell &&
+        (isExplicitInteriorNode || (isNamedInterior && isPropSize && (!isCityScale || gn.span < 4.5f)))
       if (isInterior) interiorNodes.add(gn) else shellNodes.add(gn)
     }
 

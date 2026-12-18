@@ -435,6 +435,7 @@ struct NodeGeom {
     float cy() const { return (minY + maxY) * 0.5f; }
     float cz() const { return (minZ + maxZ) * 0.5f; }
     float spanX() const { return maxX - minX; }
+    float spanY() const { return maxY - minY; }
     float spanZ() const { return maxZ - minZ; }
 };
 
@@ -452,6 +453,20 @@ bool containsAny(const std::string& hay, const char* const* kws, size_t n) {
     return false;
 }
 
+bool containsTokenBoundary(const std::string& hay, const char* kw) {
+    size_t kwLen = std::strlen(kw);
+    size_t pos = hay.find(kw);
+    auto isAlpha = [](unsigned char c) { return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z'); };
+    while (pos != std::string::npos) {
+        bool beforeOk = (pos == 0) || !isAlpha(static_cast<unsigned char>(hay[pos - 1]));
+        size_t end = pos + kwLen;
+        bool afterOk = (end >= hay.size()) || !isAlpha(static_cast<unsigned char>(hay[end]));
+        if (beforeOk && afterOk) return true;
+        pos = hay.find(kw, pos + 1);
+    }
+    return false;
+}
+
 bool isInteriorProp(const NodeGeom& n) {
     static constexpr const char* kProtected[] = {
         "wall", "devor", "facade", "fasad", "roof", "tom", "slab", "plita",
@@ -463,18 +478,32 @@ bool isInteriorProp(const NodeGeom& n) {
     };
     static constexpr const char* kInterior[] = {
         "chair", "sofa", "couch", "table", "desk", "bed", "cabinet", "wardrobe",
-        "shelf", "book", "lamp", "light", "fixture", "toilet", "wc", "sink",
-        "basin", "bath", "shower", "kitchen", "fridge", "oven", "stove",
-        "washer", "tv", "monitor", "rug", "carpet", "pillow", "cushion",
-        "drape", "plant", "vase", "decor", "furnit", "ifcfurnishing",
-        "ifcsanitary", "ifcflowterminal", "equipment", "mebel", "stul",
-        "divan", "stol", "shkaf", "krovat", "kreslo", "tumba", "plumbing",
-        "lighting", "appliances", "casework", "_int_", "interior_"
+        "shelf", "chandelier", "sconce", "pendant", "downlight", "spotlight",
+        "ceiling_light", "wall_light", "light_fixture", "luminaire", "lampa",
+        "lyustra", "svetilnik", "fixture", "toilet", "basin", "bath", "shower",
+        "kitchen", "fridge", "oven", "stove", "washer", "monitor", "carpet",
+        "pillow", "cushion", "drape", "blinds", "parda", "plant", "vase",
+        "decor", "furnit", "ifcfurnishing", "ifcsanitary", "ifcflowterminal",
+        "equipment", "mebel", "stul", "divan", "stol", "shkaf", "krovat",
+        "kreslo", "tumba", "plumbing", "lighting", "appliances", "casework"
+    };
+    static constexpr const char* kShortTokens[] = {
+        "tv", "wc", "bed", "rug", "prop", "book", "sink", "lamp"
     };
     std::string low = toLowerAscii(n.name);
-    if (low.find("_int_") != std::string::npos || low.find("interior_") != std::string::npos) return true;
+    if (low.find("_int_") != std::string::npos ||
+        low.find("interior_") != std::string::npos ||
+        low.find("_interior") != std::string::npos) {
+        return true;
+    }
     if (containsAny(low, kProtected, sizeof(kProtected) / sizeof(kProtected[0]))) return false;
-    return containsAny(low, kInterior, sizeof(kInterior) / sizeof(kInterior[0]));
+    float maxSpan = std::max({n.spanX(), n.spanY(), n.spanZ()});
+    if (maxSpan >= 6.0f) return false;
+    if (containsAny(low, kInterior, sizeof(kInterior) / sizeof(kInterior[0]))) return true;
+    for (const char* tok : kShortTokens) {
+        if (containsTokenBoundary(low, tok)) return true;
+    }
+    return false;
 }
 
 // ------------------------ Disk Streaming GLB Writer ------------------------
@@ -493,6 +522,8 @@ public:
     std::unordered_map<int, int> origMatRemap;
     std::unordered_map<int, int> origTexRemap;
     std::unordered_map<int, int> origImgRemap;
+    std::unordered_map<int, int> origSamplerRemap;
+    std::unordered_map<int, int> tierMatRemap;
 
     int appendBin(const uint8_t* bytes, size_t len, int target = 0) {
         size_t pad = (4 - (binBuf.size() & 3)) & 3;
@@ -554,27 +585,91 @@ public:
         return idx;
     }
 
+    int ensureTierMaterial(int tierKind) {
+        if (auto it = tierMatRemap.find(tierKind); it != tierMatRemap.end()) return it->second;
+        const char* name = "Lumen_Unified_Matte";
+        double rough = 0.85;
+        double metal = 0.0;
+        const char* alphaMode = "OPAQUE";
+        bool ds = false;
+        if (tierKind == -104) {
+            name = "Lumen_Unified_Water"; rough = 0.05; metal = 0.0;
+        } else if (tierKind == -103) {
+            name = "Lumen_Unified_Glass"; rough = 0.08; metal = 0.05; alphaMode = "BLEND"; ds = true;
+        } else if (tierKind == -102) {
+            name = "Lumen_Unified_Metal"; rough = 0.26; metal = 0.88;
+        } else if (tierKind == -101) {
+            name = "Lumen_Unified_Satin"; rough = 0.38; metal = 0.08;
+        }
+
+        JVal m; m.type = JVal::kObj;
+        { JVal v; v.type = JVal::kStr; v.str = name; m.obj["name"] = v; }
+        { JVal v; v.type = JVal::kStr; v.str = alphaMode; m.obj["alphaMode"] = v; }
+        { JVal v; v.type = JVal::kBool; v.b = ds; m.obj["doubleSided"] = v; }
+        JVal pbr; pbr.type = JVal::kObj;
+        {
+            JVal cf; cf.type = JVal::kArr;
+            for (int k = 0; k < 4; ++k) { JVal o; o.type = JVal::kNum; o.num = 1.0; cf.arr.push_back(o); }
+            pbr.obj["baseColorFactor"] = std::move(cf);
+        }
+        { JVal v; v.type = JVal::kNum; v.num = rough; pbr.obj["roughnessFactor"] = v; }
+        { JVal v; v.type = JVal::kNum; v.num = metal; pbr.obj["metallicFactor"] = v; }
+        m.obj["pbrMetallicRoughness"] = std::move(pbr);
+
+        int idx = static_cast<int>(materials.size());
+        materials.push_back(std::move(m));
+        tierMatRemap[tierKind] = idx;
+        return idx;
+    }
+
     int ensureTexture(const JVal& srcRoot, const uint8_t* srcBin, size_t srcBinLen, int origTexIdx) {
         if (origTexIdx < 0) return -1;
         if (auto it = origTexRemap.find(origTexIdx); it != origTexRemap.end()) return it->second;
         const JVal* texs = srcRoot.get("textures");
         if (!texs || static_cast<size_t>(origTexIdx) >= texs->len()) return -1;
         JVal cloned = *texs->at(origTexIdx);
+        bool hasAnyImg = false;
         int origImg = cloned.get("source") ? cloned.get("source")->asInt(-1) : -1;
         if (origImg >= 0) {
             int newImg = ensureImage(srcRoot, srcBin, srcBinLen, origImg);
             if (newImg < 0) return -1;
             JVal si; si.type = JVal::kNum; si.num = newImg;
             cloned.obj["source"] = si;
+            hasAnyImg = true;
         }
+        auto remapExtSource = [&](const char* extKey) -> bool {
+            auto extIt = cloned.obj.find("extensions");
+            if (extIt == cloned.obj.end() || extIt->second.type != JVal::kObj) return false;
+            auto kIt = extIt->second.obj.find(extKey);
+            if (kIt == extIt->second.obj.end() || kIt->second.type != JVal::kObj) return false;
+            const JVal* srcV = kIt->second.get("source");
+            if (!srcV) return false;
+            int newImg = ensureImage(srcRoot, srcBin, srcBinLen, srcV->asInt(-1));
+            if (newImg < 0) return false;
+            JVal si; si.type = JVal::kNum; si.num = newImg;
+            kIt->second.obj["source"] = si;
+            return true;
+        };
+        if (remapExtSource("EXT_texture_webp")) hasAnyImg = true;
+        if (remapExtSource("KHR_texture_basisu")) hasAnyImg = true;
+        if (!hasAnyImg) return -1;
+
         if (const JVal* sVal = cloned.get("sampler")) {
             const JVal* srcSamplers = srcRoot.get("samplers");
             int os = sVal->asInt(-1);
             if (srcSamplers && os >= 0 && static_cast<size_t>(os) < srcSamplers->len()) {
-                int ns = static_cast<int>(samplers.size());
-                samplers.push_back(*srcSamplers->at(os));
+                int ns = -1;
+                if (auto sit = origSamplerRemap.find(os); sit != origSamplerRemap.end()) {
+                    ns = sit->second;
+                } else {
+                    ns = static_cast<int>(samplers.size());
+                    samplers.push_back(*srcSamplers->at(os));
+                    origSamplerRemap[os] = ns;
+                }
                 JVal jns; jns.type = JVal::kNum; jns.num = ns;
                 cloned.obj["sampler"] = jns;
+            } else {
+                cloned.obj.erase("sampler");
             }
         }
         int idx = static_cast<int>(textures.size());
@@ -609,6 +704,7 @@ public:
         const std::vector<float>& pos,
         const std::vector<float>& norm,
         const std::vector<float>& uv,
+        const std::vector<uint8_t>& col,
         const std::vector<int32_t>& idx,
         int matIdx) {
 
@@ -659,6 +755,13 @@ public:
             int uBv = appendBin(reinterpret_cast<const uint8_t*>(uv.data()), uv.size() * sizeof(float), 34962);
             int uAcc = addAcc(uBv, 5126, V, "VEC2", nullptr, nullptr);
             JVal jua; jua.type = JVal::kNum; jua.num = uAcc; attrs.obj["TEXCOORD_0"] = jua;
+        }
+        if (col.size() == static_cast<size_t>(V) * 4) {
+            int cBv = appendBin(col.data(), col.size(), 34962);
+            int cAcc = addAcc(cBv, 5121, V, "VEC4", nullptr, nullptr);
+            JVal jnrm; jnrm.type = JVal::kBool; jnrm.b = true;
+            accessors[cAcc].obj["normalized"] = jnrm;
+            attrs.obj["COLOR_0"] = [&]() { JVal jca; jca.type = JVal::kNum; jca.num = cAcc; return jca; }();
         }
 
         bool use16 = V <= 65535;
@@ -778,15 +881,117 @@ public:
 // ------------------------ Chunk Builder Core ------------------------
 struct OocBucket {
     std::string name;
+    int bKey = -1;
     int origMat = -1;
     int prio = 0;
     bool doubleSided = false;
+    bool bakeColor = false;
     std::vector<float> pos;
     std::vector<float> norm;
     std::vector<float> uv;
+    std::vector<uint8_t> col;
     std::vector<int32_t> idx;
     bool hasUv = false;
+    bool hasCol = false;
 };
+
+int computeMaterialPriority(const JVal* mat) {
+    if (!mat || mat->type != JVal::kObj) return 0;
+    std::string low = mat->get("name") ? toLowerAscii(mat->get("name")->asStr()) : "";
+    std::string alphaMode = mat->get("alphaMode") ? mat->get("alphaMode")->asStr("OPAQUE") : "OPAQUE";
+    const JVal* pbr = mat->get("pbrMetallicRoughness");
+    double alpha = 1.0;
+    if (pbr && pbr->get("baseColorFactor") && pbr->get("baseColorFactor")->len() >= 4) {
+        alpha = pbr->get("baseColorFactor")->at(3)->asDouble(1.0);
+    }
+    const JVal* ext = mat->get("extensions");
+    bool hasTrans = ext && ext->get("KHR_materials_transmission");
+    if (alphaMode == "BLEND" || alpha < 0.95 || hasTrans ||
+        low.find("glass") != std::string::npos || low.find("water") != std::string::npos ||
+        low.find("oyna") != std::string::npos || low.find("suv") != std::string::npos) {
+        return 3;
+    }
+    if (alphaMode == "MASK" ||
+        low.find("grass") != std::string::npos || low.find("tree") != std::string::npos ||
+        low.find("bush") != std::string::npos || low.find("foliage") != std::string::npos ||
+        low.find("leaf") != std::string::npos || low.find("decal") != std::string::npos ||
+        low.find("sticker") != std::string::npos || low.find("poster") != std::string::npos ||
+        low.find("rug") != std::string::npos || low.find("carpet") != std::string::npos) {
+        return 2;
+    }
+    double metallic = (pbr && pbr->get("metallicFactor")) ? pbr->get("metallicFactor")->asDouble(1.0) : 0.0;
+    double roughness = (pbr && pbr->get("roughnessFactor")) ? pbr->get("roughnessFactor")->asDouble(1.0) : 0.8;
+    if (metallic >= 0.45 || roughness <= 0.48 ||
+        low.find("metal") != std::string::npos || low.find("steel") != std::string::npos ||
+        low.find("alum") != std::string::npos || low.find("chrome") != std::string::npos ||
+        low.find("frame") != std::string::npos || low.find("mullion") != std::string::npos) {
+        return 1;
+    }
+    return 0;
+}
+
+int classifyTierKind(const JVal* mat) {
+    if (!mat || mat->type != JVal::kObj) return -100;
+    std::string low = mat->get("name") ? toLowerAscii(mat->get("name")->asStr()) : "";
+    if (low.find("water") != std::string::npos || low.find("seawater") != std::string::npos ||
+        low.find("poolwater") != std::string::npos || low.find("ocean") != std::string::npos) {
+        return -104;
+    }
+    std::string alphaMode = mat->get("alphaMode") ? mat->get("alphaMode")->asStr("OPAQUE") : "OPAQUE";
+    const JVal* pbr = mat->get("pbrMetallicRoughness");
+    double alpha = (pbr && pbr->get("baseColorFactor") && pbr->get("baseColorFactor")->len() >= 4)
+        ? pbr->get("baseColorFactor")->at(3)->asDouble(1.0) : 1.0;
+    const JVal* ext = mat->get("extensions");
+    if (alphaMode == "BLEND" || alpha < 0.97 || (ext && ext->get("KHR_materials_transmission")) ||
+        low.find("glass") != std::string::npos || low.find("oyna") != std::string::npos) {
+        return -103;
+    }
+    double metallic = (pbr && pbr->get("metallicFactor")) ? pbr->get("metallicFactor")->asDouble(1.0) : 0.0;
+    if (metallic >= 0.45) return -102;
+    double roughness = (pbr && pbr->get("roughnessFactor")) ? pbr->get("roughnessFactor")->asDouble(1.0) : 0.8;
+    if (roughness <= 0.50) return -101;
+    return -100;
+}
+
+void extractMatTint(const JVal* mat, float outRgba[4]) {
+    outRgba[0] = 0.78f; outRgba[1] = 0.78f; outRgba[2] = 0.76f; outRgba[3] = 1.0f;
+    if (!mat || mat->type != JVal::kObj) return;
+    outRgba[0] = 1.0f; outRgba[1] = 1.0f; outRgba[2] = 1.0f; outRgba[3] = 1.0f;
+    const JVal* pbr = mat->get("pbrMetallicRoughness");
+    const JVal* cf = pbr ? pbr->get("baseColorFactor") : nullptr;
+    if (cf && cf->len() >= 3) {
+        outRgba[0] = static_cast<float>(std::clamp(cf->at(0)->asDouble(1.0), 0.0, 1.0));
+        outRgba[1] = static_cast<float>(std::clamp(cf->at(1)->asDouble(1.0), 0.0, 1.0));
+        outRgba[2] = static_cast<float>(std::clamp(cf->at(2)->asDouble(1.0), 0.0, 1.0));
+        if (cf->len() >= 4) outRgba[3] = static_cast<float>(std::clamp(cf->at(3)->asDouble(1.0), 0.0, 1.0));
+    }
+}
+
+void normalMatrix3(const Mat4& w, double nm[9]) {
+    double a00 = w.m[0], a01 = w.m[4], a02 = w.m[8];
+    double a10 = w.m[1], a11 = w.m[5], a12 = w.m[9];
+    double a20 = w.m[2], a21 = w.m[6], a22 = w.m[10];
+    double c00 = a11 * a22 - a12 * a21;
+    double c01 = a12 * a20 - a10 * a22;
+    double c02 = a10 * a21 - a11 * a20;
+    double c10 = a02 * a21 - a01 * a22;
+    double c11 = a00 * a22 - a02 * a20;
+    double c12 = a01 * a20 - a00 * a21;
+    double c20 = a01 * a12 - a02 * a11;
+    double c21 = a02 * a10 - a00 * a12;
+    double c22 = a00 * a11 - a01 * a10;
+    double det = a00 * c00 + a01 * c01 + a02 * c02;
+    if (std::abs(det) < 1e-10) {
+        nm[0] = 1; nm[1] = 0; nm[2] = 0;
+        nm[3] = 0; nm[4] = 1; nm[5] = 0;
+        nm[6] = 0; nm[7] = 0; nm[8] = 1;
+        return;
+    }
+    double invDet = 1.0 / det;
+    nm[0] = c00 * invDet; nm[1] = c01 * invDet; nm[2] = c02 * invDet;
+    nm[3] = c10 * invDet; nm[4] = c11 * invDet; nm[5] = c12 * invDet;
+    nm[6] = c20 * invDet; nm[7] = c21 * invDet; nm[8] = c22 * invDet;
+}
 
 void appendPrimToBucket(
     const JVal& root,
@@ -794,6 +999,7 @@ void appendPrimToBucket(
     size_t binLen,
     const JVal& prim,
     const Mat4& world,
+    const float* tintRgba,
     OocBucket& bk) {
 
     const JVal* attrs = prim.get("attributes");
@@ -801,12 +1007,37 @@ void appendPrimToBucket(
     int posIdx = attrs->get("POSITION") ? attrs->get("POSITION")->asInt(-1) : -1;
     AccView pv;
     if (!getAccView(root, binPtr, binLen, posIdx, pv)) return;
+    if (pv.type != "VEC3" || pv.compType != 5126) return;
     AccView nv;
-    bool hasNorm = getAccView(root, binPtr, binLen, attrs->get("NORMAL") ? attrs->get("NORMAL")->asInt(-1) : -1, nv);
+    bool hasNorm = getAccView(root, binPtr, binLen, attrs->get("NORMAL") ? attrs->get("NORMAL")->asInt(-1) : -1, nv)
+        && nv.type == "VEC3" && nv.compType == 5126 && nv.count >= pv.count;
     AccView uv;
-    bool hasUv = getAccView(root, binPtr, binLen, attrs->get("TEXCOORD_0") ? attrs->get("TEXCOORD_0")->asInt(-1) : -1, uv);
+    bool hasUv = getAccView(root, binPtr, binLen, attrs->get("TEXCOORD_0") ? attrs->get("TEXCOORD_0")->asInt(-1) : -1, uv)
+        && uv.type == "VEC2" && (uv.compType == 5126 || uv.compType == 5121 || uv.compType == 5123) && uv.count >= pv.count;
+    AccView cv;
+    bool hasColAttr = getAccView(root, binPtr, binLen, attrs->get("COLOR_0") ? attrs->get("COLOR_0")->asInt(-1) : -1, cv)
+        && (cv.type == "VEC3" || cv.type == "VEC4")
+        && (cv.compType == 5126 || cv.compType == 5121 || cv.compType == 5123)
+        && cv.count >= pv.count;
 
     int32_t baseV = static_cast<int32_t>(bk.pos.size() / 3);
+    if (hasUv && !bk.hasUv && baseV > 0) {
+        bk.uv.resize(static_cast<size_t>(baseV) * 2, 0.0f);
+    }
+    if ((hasColAttr || bk.bakeColor) && !bk.hasCol) {
+        bk.hasCol = true;
+        if (baseV > 0) {
+            bk.col.resize(static_cast<size_t>(baseV) * 4, 255);
+        }
+    }
+
+    double nm[9];
+    normalMatrix3(world, nm);
+    const float tr = tintRgba ? tintRgba[0] : 1.0f;
+    const float tg = tintRgba ? tintRgba[1] : 1.0f;
+    const float tb = tintRgba ? tintRgba[2] : 1.0f;
+    const float ta = tintRgba ? tintRgba[3] : 1.0f;
+
     for (int32_t v = 0; v < pv.count; ++v) {
         const uint8_t* pp = pv.ptr + v * pv.stride;
         double lx = readF32(pp), ly = readF32(pp + 4), lz = readF32(pp + 8);
@@ -817,9 +1048,9 @@ void appendPrimToBucket(
         if (hasNorm) {
             const uint8_t* np = nv.ptr + v * nv.stride;
             double nx = readF32(np), ny = readF32(np + 4), nz = readF32(np + 8);
-            double wx = world.m[0] * nx + world.m[4] * ny + world.m[8] * nz;
-            double wy = world.m[1] * nx + world.m[5] * ny + world.m[9] * nz;
-            double wz = world.m[2] * nx + world.m[6] * ny + world.m[10] * nz;
+            double wx = nm[0] * nx + nm[3] * ny + nm[6] * nz;
+            double wy = nm[1] * nx + nm[4] * ny + nm[7] * nz;
+            double wz = nm[2] * nx + nm[5] * ny + nm[8] * nz;
             double l = std::sqrt(wx * wx + wy * wy + wz * wz);
             if (l > 1e-6) { wx /= l; wy /= l; wz /= l; } else { wx = 0; wy = 1; wz = 0; }
             bk.norm.push_back(static_cast<float>(wx));
@@ -827,18 +1058,48 @@ void appendPrimToBucket(
             bk.norm.push_back(static_cast<float>(wz));
         } else {
             bk.norm.push_back(0.0f);
-            bk.norm.push_back(1.0f);
+            bk.norm.push_back(0.0f);
             bk.norm.push_back(0.0f);
         }
 
         if (hasUv) {
             bk.hasUv = true;
             const uint8_t* up = uv.ptr + v * uv.stride;
-            bk.uv.push_back(readF32(up));
-            bk.uv.push_back(readF32(up + 4));
+            float u = 0.0f, vv = 0.0f;
+            if (uv.compType == 5126) { u = readF32(up); vv = readF32(up + 4); }
+            else if (uv.compType == 5121) { u = up[0] / 255.0f; vv = up[1] / 255.0f; }
+            else if (uv.compType == 5123) { u = readU16(up) / 65535.0f; vv = readU16(up + 2) / 65535.0f; }
+            bk.uv.push_back(u);
+            bk.uv.push_back(vv);
         } else if (bk.hasUv) {
             bk.uv.push_back(0.0f);
             bk.uv.push_back(0.0f);
+        }
+
+        if (bk.hasCol) {
+            float cr = 1.0f, cg = 1.0f, cb = 1.0f, ca = 1.0f;
+            if (hasColAttr) {
+                const uint8_t* cp = cv.ptr + v * cv.stride;
+                bool vec4 = (cv.type == "VEC4");
+                if (cv.compType == 5126) {
+                    cr = readF32(cp); cg = readF32(cp + 4); cb = readF32(cp + 8);
+                    if (vec4) ca = readF32(cp + 12);
+                } else if (cv.compType == 5121) {
+                    cr = cp[0] / 255.0f; cg = cp[1] / 255.0f; cb = cp[2] / 255.0f;
+                    if (vec4) ca = cp[3] / 255.0f;
+                } else if (cv.compType == 5123) {
+                    cr = readU16(cp) / 65535.0f; cg = readU16(cp + 2) / 65535.0f; cb = readU16(cp + 4) / 65535.0f;
+                    if (vec4) ca = readU16(cp + 6) / 65535.0f;
+                }
+            }
+            auto toU8 = [](float x) -> uint8_t {
+                int v = static_cast<int>(std::lround(std::clamp(x, 0.0f, 1.0f) * 255.0f));
+                return static_cast<uint8_t>(std::clamp(v, 0, 255));
+            };
+            bk.col.push_back(toU8(cr * tr));
+            bk.col.push_back(toU8(cg * tg));
+            bk.col.push_back(toU8(cb * tb));
+            bk.col.push_back(toU8(ca * ta));
         }
     }
 
@@ -858,15 +1119,48 @@ void appendPrimToBucket(
         for (int32_t i = 0; i < pv.count; ++i) localIdx[i] = i;
     }
 
+    size_t startIdxCount = bk.idx.size();
     for (size_t i = 0; i + 2 < localIdx.size(); i += 3) {
-        if (flip) {
-            bk.idx.push_back(baseV + localIdx[i]);
-            bk.idx.push_back(baseV + localIdx[i + 2]);
-            bk.idx.push_back(baseV + localIdx[i + 1]);
-        } else {
-            bk.idx.push_back(baseV + localIdx[i]);
-            bk.idx.push_back(baseV + localIdx[i + 1]);
-            bk.idx.push_back(baseV + localIdx[i + 2]);
+        int32_t i0 = localIdx[i];
+        int32_t i1 = localIdx[flip ? (i + 2) : (i + 1)];
+        int32_t i2 = localIdx[flip ? (i + 1) : (i + 2)];
+        if (i0 < 0 || i1 < 0 || i2 < 0 || i0 >= pv.count || i1 >= pv.count || i2 >= pv.count) continue;
+        bk.idx.push_back(baseV + i0);
+        bk.idx.push_back(baseV + i1);
+        bk.idx.push_back(baseV + i2);
+    }
+
+    if (!hasNorm) {
+        for (size_t i = startIdxCount; i + 2 < bk.idx.size(); i += 3) {
+            int32_t v0 = bk.idx[i], v1 = bk.idx[i + 1], v2 = bk.idx[i + 2];
+            double ax = bk.pos[v1 * 3 + 0] - bk.pos[v0 * 3 + 0];
+            double ay = bk.pos[v1 * 3 + 1] - bk.pos[v0 * 3 + 1];
+            double az = bk.pos[v1 * 3 + 2] - bk.pos[v0 * 3 + 2];
+            double bx = bk.pos[v2 * 3 + 0] - bk.pos[v0 * 3 + 0];
+            double by = bk.pos[v2 * 3 + 1] - bk.pos[v0 * 3 + 1];
+            double bz = bk.pos[v2 * 3 + 2] - bk.pos[v0 * 3 + 2];
+            float nx = static_cast<float>(ay * bz - az * by);
+            float ny = static_cast<float>(az * bx - ax * bz);
+            float nz = static_cast<float>(ax * by - ay * bx);
+            for (int32_t vi : {v0, v1, v2}) {
+                bk.norm[vi * 3 + 0] += nx;
+                bk.norm[vi * 3 + 1] += ny;
+                bk.norm[vi * 3 + 2] += nz;
+            }
+        }
+        for (int32_t v = 0; v < pv.count; ++v) {
+            int32_t vi = baseV + v;
+            float nx = bk.norm[vi * 3 + 0], ny = bk.norm[vi * 3 + 1], nz = bk.norm[vi * 3 + 2];
+            float l = std::sqrt(nx * nx + ny * ny + nz * nz);
+            if (l > 1e-6f) {
+                bk.norm[vi * 3 + 0] = nx / l;
+                bk.norm[vi * 3 + 1] = ny / l;
+                bk.norm[vi * 3 + 2] = nz / l;
+            } else {
+                bk.norm[vi * 3 + 0] = 0.0f;
+                bk.norm[vi * 3 + 1] = 1.0f;
+                bk.norm[vi * 3 + 2] = 0.0f;
+            }
         }
     }
 }
@@ -888,7 +1182,7 @@ void optimizeBucketsWithNativeQemAndZFight(
             bk.pos.data(),
             bk.norm.data(),
             bk.hasUv && bk.uv.size() == static_cast<size_t>(V) * 2 ? bk.uv.data() : nullptr,
-            nullptr,
+            bk.hasCol && bk.col.size() == static_cast<size_t>(V) * 4 ? bk.col.data() : nullptr,
             bk.idx.data(),
             V,
             I,
@@ -900,6 +1194,7 @@ void optimizeBucketsWithNativeQemAndZFight(
         int32_t outI = readI32(pkt.data() + 4);
         int32_t flags = readI32(pkt.data() + 8);
         bool hasUv = (flags & 1) != 0;
+        bool hasCol = (flags & 2) != 0;
         size_t off = 12;
         bk.pos.resize(static_cast<size_t>(outV) * 3);
         std::memcpy(bk.pos.data(), pkt.data() + off, bk.pos.size() * 4); off += bk.pos.size() * 4;
@@ -912,6 +1207,14 @@ void optimizeBucketsWithNativeQemAndZFight(
         } else {
             bk.uv.clear();
             bk.hasUv = false;
+        }
+        if (hasCol) {
+            bk.col.resize(static_cast<size_t>(outV) * 4);
+            std::memcpy(bk.col.data(), pkt.data() + off, bk.col.size()); off += bk.col.size();
+            bk.hasCol = true;
+        } else {
+            bk.col.clear();
+            bk.hasCol = false;
         }
         bk.idx.resize(outI);
         std::memcpy(bk.idx.data(), pkt.data() + off, bk.idx.size() * 4);
@@ -989,11 +1292,25 @@ void buildChunkIntoWriter(
                 continue;
             }
             const JVal* mesh = meshes->at(n.meshIdx);
-            const JVal* prim = mesh && mesh->get("primitives") ? mesh->get("primitives")->at(0) : nullptr;
-            int mat = prim && prim->get("material") ? prim->get("material")->asInt(-1) : -1;
-            int posAcc = prim && prim->get("attributes") && prim->get("attributes")->get("POSITION")
-                ? prim->get("attributes")->get("POSITION")->asInt(-1) : -1;
-            std::string sig = std::to_string(n.tris) + "_" + std::to_string(mat) + "_" + std::to_string(posAcc);
+            const JVal* prims = mesh ? mesh->get("primitives") : nullptr;
+            if (!prims || prims->len() == 0) {
+                staticNodes.push_back(n);
+                continue;
+            }
+            std::string sig = std::to_string(n.tris) + "|" + std::to_string(prims->len());
+            for (size_t p = 0; p < prims->len(); ++p) {
+                const JVal* pr = prims->at(p);
+                int mode = (pr && pr->get("mode")) ? pr->get("mode")->asInt(4) : 4;
+                int mat = (pr && pr->get("material")) ? pr->get("material")->asInt(-1) : -1;
+                const JVal* attrs = pr ? pr->get("attributes") : nullptr;
+                int posAcc = (attrs && attrs->get("POSITION")) ? attrs->get("POSITION")->asInt(-1) : -1;
+                int normAcc = (attrs && attrs->get("NORMAL")) ? attrs->get("NORMAL")->asInt(-1) : -1;
+                int uvAcc = (attrs && attrs->get("TEXCOORD_0")) ? attrs->get("TEXCOORD_0")->asInt(-1) : -1;
+                int idxAcc = (pr && pr->get("indices")) ? pr->get("indices")->asInt(-1) : -1;
+                sig += ";" + std::to_string(mode) + "," + std::to_string(mat) + "," +
+                       std::to_string(posAcc) + "," + std::to_string(normAcc) + "," +
+                       std::to_string(uvAcc) + "," + std::to_string(idxAcc);
+            }
             bySig[sig].push_back(n);
         }
 
@@ -1024,8 +1341,8 @@ void buildChunkIntoWriter(
         staticNodes = subsetNodes;
     }
 
-    // 2. Consolidate static nodes into buckets
-    std::map<int, OocBucket> bMap;
+    // 2. Plan PBR-preserving material buckets (no lossy origMat % maxStaticBuckets!)
+    std::unordered_map<int, int64_t> matTris;
     int32_t staticTrisRaw = 0;
     for (const auto& n : staticNodes) {
         staticTrisRaw += n.tris;
@@ -1035,17 +1352,91 @@ void buildChunkIntoWriter(
             const JVal* pr = prims->at(p);
             if (!pr || (pr->get("mode") ? pr->get("mode")->asInt(4) : 4) != 4) continue;
             int origMat = pr->get("material") ? pr->get("material")->asInt(-1) : -1;
-            int bKey = (origMat < 0 || !materials) ? -1 : (static_cast<int>(materials->len()) <= maxStaticBuckets ? origMat : (origMat % maxStaticBuckets));
+            const JVal* attrs = pr->get("attributes");
+            AccView pv;
+            int pTris = 1;
+            if (attrs && attrs->get("POSITION") &&
+                getAccView(srcRoot, srcBin, srcBinLen, attrs->get("POSITION")->asInt(-1), pv)) {
+                int idxAcc = pr->get("indices") ? pr->get("indices")->asInt(-1) : -1;
+                AccView iv;
+                pTris = (idxAcc >= 0 && getAccView(srcRoot, srcBin, srcBinLen, idxAcc, iv))
+                    ? (iv.count / 3) : (pv.count / 3);
+            }
+            matTris[origMat] += std::max(1, pTris);
+        }
+    }
+
+    std::unordered_map<int, int> origMatToBucketKey;
+    if (static_cast<int>(matTris.size()) <= maxStaticBuckets) {
+        for (const auto& kv : matTris) {
+            origMatToBucketKey[kv.first] = kv.first;
+        }
+    } else {
+        struct MatRank { int mat; int hasTex; int64_t tris; };
+        std::vector<MatRank> ranked;
+        ranked.reserve(matTris.size());
+        for (const auto& kv : matTris) {
+            const JVal* mat = (kv.first >= 0 && materials && static_cast<size_t>(kv.first) < materials->len())
+                ? materials->at(kv.first) : nullptr;
+            const JVal* pbr = mat ? mat->get("pbrMetallicRoughness") : nullptr;
+            int hasTex = (mat && (
+                (pbr && (pbr->get("baseColorTexture") || pbr->get("metallicRoughnessTexture"))) ||
+                mat->get("normalTexture") || mat->get("emissiveTexture") || mat->get("occlusionTexture"))) ? 1 : 0;
+            ranked.push_back({kv.first, hasTex, kv.second});
+        }
+        std::sort(ranked.begin(), ranked.end(), [](const MatRank& a, const MatRank& b) {
+            if (a.hasTex != b.hasTex) return a.hasTex > b.hasTex;
+            return a.tris > b.tris;
+        });
+        int heroBudget = std::max(0, maxStaticBuckets - 5);
+        for (int i = 0; i < static_cast<int>(ranked.size()); ++i) {
+            int m = ranked[i].mat;
+            if (i < heroBudget && ranked[i].hasTex) {
+                origMatToBucketKey[m] = m;
+            } else {
+                const JVal* mat = (m >= 0 && materials && static_cast<size_t>(m) < materials->len())
+                    ? materials->at(m) : nullptr;
+                origMatToBucketKey[m] = classifyTierKind(mat);
+            }
+        }
+    }
+
+    std::map<int, OocBucket> bMap;
+    for (const auto& n : staticNodes) {
+        const JVal* prims = meshes->at(n.meshIdx)->get("primitives");
+        if (!prims) continue;
+        for (size_t p = 0; p < prims->len(); ++p) {
+            const JVal* pr = prims->at(p);
+            if (!pr || (pr->get("mode") ? pr->get("mode")->asInt(4) : 4) != 4) continue;
+            int origMat = pr->get("material") ? pr->get("material")->asInt(-1) : -1;
+            int bKey = origMatToBucketKey.count(origMat) ? origMatToBucketKey[origMat] : -100;
+            const JVal* matObj = (origMat >= 0 && materials && static_cast<size_t>(origMat) < materials->len())
+                ? materials->at(origMat) : nullptr;
             auto& bk = bMap[bKey];
             if (bk.pos.empty()) {
+                bk.bKey = bKey;
                 bk.origMat = origMat;
-                bk.name = (origMat >= 0 && materials && static_cast<size_t>(origMat) < materials->len() && materials->at(origMat)->get("name"))
-                    ? materials->at(origMat)->get("name")->asStr("Mat") : "Default";
-                bk.doubleSided = (origMat >= 0 && materials && static_cast<size_t>(origMat) < materials->len() && materials->at(origMat)->get("doubleSided"))
-                    ? materials->at(origMat)->get("doubleSided")->asBool(false) : false;
-                bk.prio = origMat >= 0 ? origMat : 0;
+                if (bKey <= -100) {
+                    bk.bakeColor = true;
+                    bk.name = (bKey == -104) ? "Lumen_Unified_Water"
+                        : (bKey == -103) ? "Lumen_Unified_Glass"
+                        : (bKey == -102) ? "Lumen_Unified_Metal"
+                        : (bKey == -101) ? "Lumen_Unified_Satin"
+                        : "Lumen_Unified_Matte";
+                    bk.doubleSided = (bKey == -103);
+                    bk.prio = (bKey == -103 || bKey == -104) ? 3 : ((bKey == -101 || bKey == -102) ? 1 : 0);
+                } else {
+                    bk.name = (matObj && matObj->get("name")) ? matObj->get("name")->asStr("Mat") : "Default";
+                    bk.doubleSided = (matObj && matObj->get("doubleSided")) ? matObj->get("doubleSided")->asBool(false) : false;
+                    bk.prio = computeMaterialPriority(matObj);
+                }
             }
-            appendPrimToBucket(srcRoot, srcBin, srcBinLen, *pr, n.world, bk);
+            if (matObj && matObj->get("doubleSided") && matObj->get("doubleSided")->asBool(false)) {
+                bk.doubleSided = true;
+            }
+            float tintRgba[4] = {1.0f, 1.0f, 1.0f, 1.0f};
+            if (bk.bakeColor) extractMatTint(matObj, tintRgba);
+            appendPrimToBucket(srcRoot, srcBin, srcBinLen, *pr, n.world, bk.bakeColor ? tintRgba : nullptr, bk);
         }
     }
 
@@ -1070,8 +1461,16 @@ void buildChunkIntoWriter(
         const auto& bk = buckets[i];
         if (bk.idx.size() < 3) continue;
         outTris += static_cast<int32_t>(bk.idx.size() / 3);
-        int matIdx = writer.ensureMaterial(srcRoot, srcBin, srcBinLen, bk.origMat);
-        JVal prim = writer.packPrimitive(bk.pos, bk.norm, bk.hasUv ? bk.uv : std::vector<float>{}, bk.idx, matIdx);
+        int matIdx = (bk.bKey <= -100)
+            ? writer.ensureTierMaterial(bk.bKey)
+            : writer.ensureMaterial(srcRoot, srcBin, srcBinLen, bk.origMat);
+        JVal prim = writer.packPrimitive(
+            bk.pos,
+            bk.norm,
+            bk.hasUv ? bk.uv : std::vector<float>{},
+            bk.hasCol ? bk.col : std::vector<uint8_t>{},
+            bk.idx,
+            matIdx);
         std::string nName = (nodePrefix && *nodePrefix) ? (std::string(nodePrefix) + "_" + std::to_string(i)) : ("LumenOocBatch_" + std::to_string(i));
         std::vector<JVal> pv; pv.push_back(std::move(prim));
         int mIdx = writer.addMesh(nName, std::move(pv));
@@ -1091,7 +1490,7 @@ void buildChunkIntoWriter(
             if (!pr || (pr->get("mode") ? pr->get("mode")->asInt(4) : 4) != 4) continue;
             OocBucket cb;
             cb.origMat = pr->get("material") ? pr->get("material")->asInt(-1) : -1;
-            appendPrimToBucket(srcRoot, srcBin, srcBinLen, *pr, ident, cb);
+            appendPrimToBucket(srcRoot, srcBin, srcBinLen, *pr, ident, nullptr, cb);
             if (cb.idx.size() < 3) continue;
             if (cb.idx.size() / 3 >= 350) {
                 int32_t zd = 0, zs = 0;
@@ -1101,7 +1500,13 @@ void buildChunkIntoWriter(
             }
             outTris += static_cast<int32_t>(cb.idx.size() / 3);
             int mIdx = writer.ensureMaterial(srcRoot, srcBin, srcBinLen, cb.origMat);
-            canonPrims.push_back(writer.packPrimitive(cb.pos, cb.norm, cb.hasUv ? cb.uv : std::vector<float>{}, cb.idx, mIdx));
+            canonPrims.push_back(writer.packPrimitive(
+                cb.pos,
+                cb.norm,
+                cb.hasUv ? cb.uv : std::vector<float>{},
+                cb.hasCol ? cb.col : std::vector<uint8_t>{},
+                cb.idx,
+                mIdx));
         }
         if (canonPrims.empty()) continue;
         int meshIdx = writer.addMesh("LumenOocInst_" + std::to_string(g), std::move(canonPrims));
@@ -1359,7 +1764,12 @@ Java_com_example_viewer_1flutter_renderer_optimizer_LumenOocChunker_nativeProces
             float cw = spanX / cols, ch = spanZ / rows;
             std::vector<std::vector<NodeGeom>> cells(cols * rows);
             for (auto& n : shellNodes) {
-                if (n.spanX() > spanX * 0.85f && n.spanZ() > spanZ * 0.85f) {
+                bool isSiteWide = (n.spanX() > spanX * 0.85f && n.spanZ() > spanZ * 0.85f);
+                bool crossesCell = (n.spanX() > cw * 0.72f || n.spanZ() > ch * 0.72f);
+                float maxHoriz = std::max(n.spanX(), n.spanZ());
+                bool isLargeGroundSlab = (n.tris <= 2000) &&
+                    (crossesCell || (maxHoriz > std::min(cw, ch) * 0.35f && (n.maxY - n.minY) <= maxHoriz * 0.15f));
+                if (isSiteWide || isLargeGroundSlab) {
                     baseGlobalNodes.push_back(std::move(n));
                 } else {
                     int c = std::clamp(static_cast<int>((n.cx() - sMinX) / cw), 0, cols - 1);

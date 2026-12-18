@@ -248,8 +248,14 @@ static void encodeEtc2EacAlphaBlock(const uint8_t* blockColMajorRgba, uint8_t* o
   }
   if (minA == maxA) {
     out8[0] = static_cast<uint8_t>(minA);
-    out8[1] = 0;  // multiplier 0 -> constant base_codeword
-    std::memset(out8 + 2, 0, 6);
+    out8[1] = 0x0D;  // multiplier 0, table 13 (selector 4 -> modifier 0)
+    // All 16 3-bit selectors = 4 (0b100) => 0x92, 0x49, 0x24 repeating.
+    out8[2] = 0x92;
+    out8[3] = 0x49;
+    out8[4] = 0x24;
+    out8[5] = 0x92;
+    out8[6] = 0x49;
+    out8[7] = 0x24;
     return;
   }
 
@@ -341,21 +347,67 @@ static void compressMipLevelEtc2(
   }
 }
 
+static const float* getSrgbToLinLut() {
+  static float lut[256];
+  static bool init = false;
+  if (!init) {
+    for (int i = 0; i < 256; ++i) {
+      float u = static_cast<float>(i) / 255.0f;
+      lut[i] = (u <= 0.04045f) ? (u / 12.92f) : std::pow((u + 0.055f) / 1.055f, 2.4f);
+    }
+    init = true;
+  }
+  return lut;
+}
+
+static inline uint8_t linearToSrgbByte(float lin) {
+  if (!(lin > 0.0f)) return 0;
+  if (lin >= 1.0f) return 255;
+  float s = (lin <= 0.0031308f) ? (lin * 12.92f) : (1.055f * std::pow(lin, 1.0f / 2.4f) - 0.055f);
+  int v = static_cast<int>(std::lround(s * 255.0f));
+  return clamp8(v);
+}
+
 static void downsample2x2Rgba(
-    const uint8_t* src, int sw, int sh, uint8_t* dst, int dw, int dh) {
+    const uint8_t* src, int sw, int sh, uint8_t* dst, int dw, int dh,
+    bool isSrgb, bool hasAlpha) {
+  const float* srgbLut = isSrgb ? getSrgbToLinLut() : nullptr;
   for (int y = 0; y < dh; ++y) {
     const int sy0 = std::min(sh - 1, y * 2);
     const int sy1 = std::min(sh - 1, y * 2 + 1);
     for (int x = 0; x < dw; ++x) {
       const int sx0 = std::min(sw - 1, x * 2);
       const int sx1 = std::min(sw - 1, x * 2 + 1);
-      const uint8_t* p00 = src + (sy0 * sw + sx0) * 4;
-      const uint8_t* p10 = src + (sy0 * sw + sx1) * 4;
-      const uint8_t* p01 = src + (sy1 * sw + sx0) * 4;
-      const uint8_t* p11 = src + (sy1 * sw + sx1) * 4;
+      const uint8_t* p[4] = {
+          src + (sy0 * sw + sx0) * 4,
+          src + (sy0 * sw + sx1) * 4,
+          src + (sy1 * sw + sx0) * 4,
+          src + (sy1 * sw + sx1) * 4,
+      };
       uint8_t* out = dst + (y * dw + x) * 4;
-      for (int c = 0; c < 4; ++c) {
-        out[c] = static_cast<uint8_t>((p00[c] + p10[c] + p01[c] + p11[c] + 2) >> 2);
+      const int aSum = p[0][3] + p[1][3] + p[2][3] + p[3][3];
+      out[3] = static_cast<uint8_t>((aSum + 2) >> 2);
+
+      if (hasAlpha && aSum > 0) {
+        const float invW = 1.0f / static_cast<float>(aSum);
+        for (int c = 0; c < 3; ++c) {
+          float acc = 0.0f;
+          for (int k = 0; k < 4; ++k) {
+            const float v = srgbLut ? srgbLut[p[k][c]] : (static_cast<float>(p[k][c]) / 255.0f);
+            acc += v * static_cast<float>(p[k][3]);
+          }
+          const float avg = acc * invW;
+          out[c] = isSrgb ? linearToSrgbByte(avg) : clamp8(static_cast<int>(std::lround(avg * 255.0f)));
+        }
+      } else if (isSrgb) {
+        for (int c = 0; c < 3; ++c) {
+          const float avg = (srgbLut[p[0][c]] + srgbLut[p[1][c]] + srgbLut[p[2][c]] + srgbLut[p[3][c]]) * 0.25f;
+          out[c] = linearToSrgbByte(avg);
+        }
+      } else {
+        for (int c = 0; c < 3; ++c) {
+          out[c] = static_cast<uint8_t>((p[0][c] + p[1][c] + p[2][c] + p[3][c] + 2) >> 2);
+        }
       }
     }
   }
@@ -433,7 +485,7 @@ Java_com_example_viewer_1flutter_renderer_materials_LumenTexCompressor_nativeEnc
       const int nw = std::max(1, mw >> 1);
       const int nh = std::max(1, mh >> 1);
       next.resize(static_cast<size_t>(nw) * static_cast<size_t>(nh) * 4);
-      downsample2x2Rgba(cur.data(), mw, mh, next.data(), nw, nh);
+      downsample2x2Rgba(cur.data(), mw, mh, next.data(), nw, nh, isSrgb, hasAlpha);
       cur.swap(next);
       mw = nw;
       mh = nh;

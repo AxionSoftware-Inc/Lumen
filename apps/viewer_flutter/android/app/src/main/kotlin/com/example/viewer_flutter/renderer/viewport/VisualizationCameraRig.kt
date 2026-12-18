@@ -360,7 +360,11 @@ internal class VisualizationCameraRig(
     val pose = currentPose()
     if (projectionAspect != aspect || projectionDistance != pose.focusDistance || projectionFov != fovDegrees) {
       val nearPlane = if (isExterior) {
-        if (pose.walk || pose.focusDistance < 4.0) 0.10 else max(0.18, pose.focusDistance / 140.0)
+        when {
+          pose.walk || pose.focusDistance < 4.0 -> 0.10
+          pose.focusDistance < 18.0 -> max(0.18, pose.focusDistance / 110.0)
+          else -> max(0.25, pose.focusDistance / 80.0)
+        }
       } else {
         (pose.focusDistance * 0.04).coerceIn(0.06, 0.18)
       }

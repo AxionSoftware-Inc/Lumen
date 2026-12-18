@@ -1,5 +1,6 @@
 ﻿package com.example.viewer_flutter.renderer.optimizer
 
+import kotlin.math.round
 import kotlin.math.roundToInt
 
 /**
@@ -15,15 +16,26 @@ internal object MeshVertexOptimizer {
     val tableSize: Int,
   )
 
+  private inline fun quantLong(value: Float, scale: Double): Long {
+    val scaled = value.toDouble() * scale
+    return if (scaled.isFinite()) round(scaled).toLong() else 0L
+  }
+
+  private inline fun hashLong3(x: Long, y: Long, z: Long): Int {
+    val h = (x * 73856093L) xor (y * 19349663L) xor (z * 83492791L)
+    return (h xor (h ushr 32)).toInt()
+  }
+
   fun clusterDensePositions(positions: FloatArray, vertexCount: Int, invStep: Float) {
     if (vertexCount <= 0) return
+    val scale = invStep.toDouble()
     var cSize = 16
     while (cSize < vertexCount * 2) cSize = cSize shl 1
     val cMask = cSize - 1
     val cBuckets = IntArray(cSize) { -1 }
-    val cKeyX = IntArray(vertexCount)
-    val cKeyY = IntArray(vertexCount)
-    val cKeyZ = IntArray(vertexCount)
+    val cKeyX = LongArray(vertexCount)
+    val cKeyY = LongArray(vertexCount)
+    val cKeyZ = LongArray(vertexCount)
     val cSumX = FloatArray(vertexCount)
     val cSumY = FloatArray(vertexCount)
     val cSumZ = FloatArray(vertexCount)
@@ -31,11 +43,10 @@ internal object MeshVertexOptimizer {
     val vCellId = IntArray(vertexCount)
     var cellCount = 0
     for (v in 0 until vertexCount) {
-      val kx = (positions[v * 3] * invStep).roundToInt()
-      val ky = (positions[v * 3 + 1] * invStep).roundToInt()
-      val kz = (positions[v * 3 + 2] * invStep).roundToInt()
-      val ch = kx * 73856093 xor ky * 19349663 xor kz * 83492791
-      var cs = ch and cMask
+      val kx = quantLong(positions[v * 3], scale)
+      val ky = quantLong(positions[v * 3 + 1], scale)
+      val kz = quantLong(positions[v * 3 + 2], scale)
+      var cs = hashLong3(kx, ky, kz) and cMask
       var foundC = -1
       while (true) {
         val cand = cBuckets[cs]
@@ -85,12 +96,18 @@ internal object MeshVertexOptimizer {
     val buckets = IntArray(tableSize) { -1 }
     val remap = IntArray(vertexCount)
     val uniqueSrc = IntArray(vertexCount)
+    val qPosX = LongArray(vertexCount)
+    val qPosY = LongArray(vertexCount)
+    val qPosZ = LongArray(vertexCount)
     var uniqueVerts = 0
 
     for (v in 0 until vertexCount) {
-      val px = (positions[v * 3] * 10000f).roundToInt()
-      val py = (positions[v * 3 + 1] * 10000f).roundToInt()
-      val pz = (positions[v * 3 + 2] * 10000f).roundToInt()
+      val px = quantLong(positions[v * 3], 10000.0)
+      val py = quantLong(positions[v * 3 + 1], 10000.0)
+      val pz = quantLong(positions[v * 3 + 2], 10000.0)
+      qPosX[v] = px
+      qPosY[v] = py
+      qPosZ[v] = pz
       val nx = if (normals != null) (normals[v * 3] * normScale).roundToInt() else 0
       val ny = if (normals != null) (normals[v * 3 + 1] * normScale).roundToInt() else 0
       val nz = if (normals != null) (normals[v * 3 + 2] * normScale).roundToInt() else 0
@@ -106,7 +123,7 @@ internal object MeshVertexOptimizer {
         0
       }
 
-      var h = px * 73856093 xor py * 19349663 xor pz * 83492791
+      var h = hashLong3(px, py, pz)
       h = h xor (nx * 2654435761L.toInt() xor ny * 1597334677 xor nz * 3812015801L.toInt())
       h = h xor (ux * 2246822519L.toInt() xor uy * 3266489917L.toInt() xor colPack)
       var slot = h and tableMask
@@ -125,9 +142,9 @@ internal object MeshVertexOptimizer {
           0
         }
         if (svColPack == colPack &&
-          (positions[sv * 3] * 10000f).roundToInt() == px &&
-          (positions[sv * 3 + 1] * 10000f).roundToInt() == py &&
-          (positions[sv * 3 + 2] * 10000f).roundToInt() == pz &&
+          qPosX[sv] == px &&
+          qPosY[sv] == py &&
+          qPosZ[sv] == pz &&
           (normals == null || (
             (normals[sv * 3] * normScale).roundToInt() == nx &&
               (normals[sv * 3 + 1] * normScale).roundToInt() == ny &&
@@ -153,14 +170,21 @@ internal object MeshVertexOptimizer {
       }
     }
 
-    val validIdx = IntArray(indexCount)
+    val safeIndexCount = minOf(indexCount, indices.size)
+    val validIdx = IntArray(safeIndexCount)
     var validIndexCount = 0
     var t = 0
-    while (t + 2 < indexCount) {
-      val i0 = remap[indices[t]]
-      val i1 = remap[indices[t + 1]]
-      val i2 = remap[indices[t + 2]]
+    while (t + 2 < safeIndexCount) {
+      val raw0 = indices[t]
+      val raw1 = indices[t + 1]
+      val raw2 = indices[t + 2]
       t += 3
+      if (raw0 !in 0 until vertexCount || raw1 !in 0 until vertexCount || raw2 !in 0 until vertexCount) {
+        continue
+      }
+      val i0 = remap[raw0]
+      val i1 = remap[raw1]
+      val i2 = remap[raw2]
       if (i0 == i1 || i1 == i2 || i0 == i2) continue
       val s0 = uniqueSrc[i0] * 3
       val s1 = uniqueSrc[i1] * 3
@@ -200,23 +224,22 @@ internal object MeshVertexOptimizer {
     val tableMask = tableSize - 1
     val posBuckets = IntArray(tableSize) { -1 }
     val posIdOfVert = IntArray(uniqueVerts)
+    val qPosX = LongArray(uniqueVerts)
+    val qPosY = LongArray(uniqueVerts)
+    val qPosZ = LongArray(uniqueVerts)
     var uniquePosCount = 0
     for (u in 0 until uniqueVerts) {
       val sv = uniqueSrc[u]
-      val px = (positions[sv * 3] * 10000f).roundToInt()
-      val py = (positions[sv * 3 + 1] * 10000f).roundToInt()
-      val pz = (positions[sv * 3 + 2] * 10000f).roundToInt()
-      val ph = px * 73856093 xor py * 19349663 xor pz * 83492791
-      var pslot = ph and tableMask
+      val px = quantLong(positions[sv * 3], 10000.0)
+      val py = quantLong(positions[sv * 3 + 1], 10000.0)
+      val pz = quantLong(positions[sv * 3 + 2], 10000.0)
+      qPosX[u] = px; qPosY[u] = py; qPosZ[u] = pz
+      var pslot = hashLong3(px, py, pz) and tableMask
       var foundPos = -1
       while (true) {
         val cand = posBuckets[pslot]
         if (cand < 0) break
-        val csv = uniqueSrc[cand]
-        if ((positions[csv * 3] * 10000f).roundToInt() == px &&
-          (positions[csv * 3 + 1] * 10000f).roundToInt() == py &&
-          (positions[csv * 3 + 2] * 10000f).roundToInt() == pz
-        ) {
+        if (qPosX[cand] == px && qPosY[cand] == py && qPosZ[cand] == pz) {
           foundPos = posIdOfVert[cand]
           break
         }

@@ -187,15 +187,29 @@ internal class ShadowProxyController(private val engine: Engine, private val sce
     var vertices: VertexBuffer? = null
     var indices: IndexBuffer? = null
     try {
-      val positions = ByteBuffer.allocateDirect(mesh.positions.size * 4).order(ByteOrder.nativeOrder())
-      positions.asFloatBuffer().put(mesh.positions)
+      val vCount = mesh.positions.size / 3
+      val vbBytes = ByteBuffer.allocateDirect(vCount * 20).order(ByteOrder.nativeOrder())
+      for (v in 0 until vCount) {
+        val base = v * 3
+        vbBytes.putFloat(mesh.positions[base])
+        vbBytes.putFloat(mesh.positions[base + 1])
+        vbBytes.putFloat(mesh.positions[base + 2])
+        // Identity quaternion (0, 0, 0, 1) encoded as normalized SHORT4 for LIT depth/VSM variants.
+        vbBytes.putShort(0)
+        vbBytes.putShort(0)
+        vbBytes.putShort(0)
+        vbBytes.putShort(32767)
+      }
+      vbBytes.flip()
       val indexData = ByteBuffer.allocateDirect(mesh.indices.size * 4).order(ByteOrder.nativeOrder())
       indexData.asIntBuffer().put(mesh.indices)
-      val vb = VertexBuffer.Builder().vertexCount(mesh.positions.size / 3).bufferCount(1)
-        .attribute(VertexBuffer.VertexAttribute.POSITION, 0, VertexBuffer.AttributeType.FLOAT3, 0, 12)
+      val vb = VertexBuffer.Builder().vertexCount(vCount).bufferCount(1)
+        .attribute(VertexBuffer.VertexAttribute.POSITION, 0, VertexBuffer.AttributeType.FLOAT3, 0, 20)
+        .attribute(VertexBuffer.VertexAttribute.TANGENTS, 0, VertexBuffer.AttributeType.SHORT4, 12, 20)
+        .normalized(VertexBuffer.VertexAttribute.TANGENTS)
         .build(engine)
       vertices = vb
-      vb.setBufferAt(engine, 0, positions)
+      vb.setBufferAt(engine, 0, vbBytes)
       val ib = IndexBuffer.Builder().indexCount(mesh.indices.size).bufferType(IndexBuffer.Builder.IndexType.UINT)
         .build(engine)
       indices = ib
@@ -230,9 +244,9 @@ internal class ShadowProxyController(private val engine: Engine, private val sce
       .platform(MaterialBuilder.Platform.MOBILE)
       .targetApi(MaterialBuilder.TargetApi.OPENGL)
       .optimization(MaterialBuilder.Optimization.NONE)
-      .shading(MaterialBuilder.Shading.UNLIT)
+      .shading(MaterialBuilder.Shading.LIT)
       .colorWrite(false)
-      .depthWrite(false)
+      .depthWrite(true)
       .material("void material(inout MaterialInputs material) { prepareMaterial(material); }")
       .build(engine.activeFeatureLevel)
     val buffer = compiled.buffer

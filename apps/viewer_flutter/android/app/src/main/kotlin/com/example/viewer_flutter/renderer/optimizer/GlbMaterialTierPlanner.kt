@@ -1,9 +1,11 @@
 package com.example.viewer_flutter.renderer.optimizer
 
 import android.graphics.BitmapFactory
+import com.example.viewer_flutter.renderer.materials.ViewportMaterial
 import org.json.JSONArray
 import org.json.JSONObject
 import java.nio.ByteBuffer
+import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.roundToInt
@@ -93,14 +95,21 @@ internal object GlbMaterialTierPlanner {
     val matToExactBucket = mutableMapOf<Int, Int>()
     for (matId in usedMatIds) {
       val pm = parsedById[matId]!!
-      val sig = if (!pm.hasAnyTexture) {
-        "U|${pm.alphaMode}|${pm.doubleSided}|" +
-          "${(pm.r * 64).roundToInt()}:${(pm.g * 64).roundToInt()}:${(pm.b * 64).roundToInt()}:${(pm.a * 64).roundToInt()}|" +
-          "${(pm.roughness * 16).roundToInt()}:${(pm.metallic * 16).roundToInt()}"
+      val emissiveTag = if (pm.emissiveStrength > 0.01f) {
+        "${(pm.emissiveR * 16).roundToInt()}:${(pm.emissiveG * 16).roundToInt()}:${(pm.emissiveB * 16).roundToInt()}"
       } else {
-        "T|${pm.baseColorTex}|${pm.normalTex}|${pm.mrTex}|${pm.emissiveTex}|${pm.alphaMode}|${pm.doubleSided}|" +
+        "0"
+      }
+      val sig = if (!pm.hasAnyTexture) {
+        val sem = semanticSurfaceTag(pm)
+        "U|$sem|${pm.alphaMode}|${pm.doubleSided}|" +
+          "${(pm.r * 64).roundToInt()}:${(pm.g * 64).roundToInt()}:${(pm.b * 64).roundToInt()}:${(pm.a * 64).roundToInt()}|" +
+          "${(pm.roughness * 16).roundToInt()}:${(pm.metallic * 16).roundToInt()}|E:$emissiveTag"
+      } else {
+        "T|${pm.baseColorTex}|${pm.baseColorTexCoord}|${pm.normalTex}|${pm.mrTex}|${pm.emissiveTex}|" +
+          "${pm.alphaMode}|${pm.doubleSided}|${pm.isWater}|${pm.isGlassOrTransparent}|" +
           "${(pm.r * 32).roundToInt()}:${(pm.g * 32).roundToInt()}:${(pm.b * 32).roundToInt()}|" +
-          "${(pm.roughness * 12).roundToInt()}:${(pm.metallic * 12).roundToInt()}"
+          "${(pm.roughness * 12).roundToInt()}:${(pm.metallic * 12).roundToInt()}|E:$emissiveTag"
       }
       val bucket = exactSigToBucket.getOrPut(sig) { exactSigToBucket.size }
       matToExactBucket[matId] = bucket
@@ -154,19 +163,77 @@ internal object GlbMaterialTierPlanner {
       } else {
         val rBucket = (pm.roughness * 4f).roundToInt()
         val mBucket = if (pm.metallic > 0.45f) 1 else 0
-        val gKey = "TEX|${pm.baseColorTex}|${pm.normalTex}|${pm.mrTex}|${pm.emissiveTex}|${pm.alphaMode}|$rBucket|$mBucket"
+        val gKey = "TEX|${pm.baseColorTex}|uv${pm.baseColorTexCoord}|${pm.normalTex}|${pm.mrTex}|${pm.emissiveTex}|${pm.alphaMode}|$rBucket|$mBucket"
         texGroups.getOrPut(gKey) { mutableListOf() }.add(pm)
         texGroupTris[gKey] = (texGroupTris[gKey] ?: 0) + (trisByMat[matId] ?: 0)
       }
     }
 
-    // Preserve real PBR textures instead of stripping them to flat solid tiers;
-    // even compact LOD1 proxies keep up to 12 textured slots so twin buildings match LOD0.
+    fun tierFor(pm: ParsedMaterial, forceFoldedTex: Boolean, allowSatin: Boolean = true): Pair<String, FloatArray> {
+      val baseRgba = if (forceFoldedTex && pm.baseColorTex >= 0) {
+        val avg = sampleAvgTex(pm.baseColorTex)
+        floatArrayOf(
+          (avg[0] * pm.r).coerceIn(0f, 1f),
+          (avg[1] * pm.g).coerceIn(0f, 1f),
+          (avg[2] * pm.b).coerceIn(0f, 1f),
+          (avg[3] * pm.a).coerceIn(0f, 1f),
+        )
+      } else {
+        floatArrayOf(pm.r, pm.g, pm.b, pm.a)
+      }
+
+      return when {
+        pm.isWater -> "TIER_WATER" to baseRgba
+        pm.isGlassOrTransparent -> "TIER_GLASS" to baseRgba
+        pm.isEmissiveOnly -> "TIER_EMISSIVE" to floatArrayOf(pm.emissiveR, pm.emissiveG, pm.emissiveB, 1f)
+        pm.metallic >= 0.45f -> "TIER_METAL" to baseRgba
+        allowSatin && pm.roughness <= 0.50f -> "TIER_SATIN" to baseRgba
+        else -> "TIER_MATTE" to baseRgba
+      }
+    }
+
+    // Preserve as many highest-triangle PBR texture slots as possible while strictly
+    // honoring targetCap (reserving slots for all active fallback PBR tiers).
     val sortedTexKeys = texGroups.keys.sortedByDescending { texGroupTris[it] ?: 0 }
-    val maxTexSlots = if (targetCap <= 10) {
-      minOf(sortedTexKeys.size, 12)
+    val untexturedTiers = untexturedIds.mapTo(mutableSetOf()) { tierFor(parsedById[it]!!, false).first }
+    val foldedTierByGroup = HashMap<String, Set<String>>(sortedTexKeys.size)
+    for (gKey in sortedTexKeys) {
+      val gm = texGroups[gKey]!!
+      val tiers = HashSet<String>(2)
+      for (pm in gm) {
+        tiers.add(
+          when {
+            pm.isWater -> "TIER_WATER"
+            pm.isGlassOrTransparent -> "TIER_GLASS"
+            pm.isEmissiveOnly -> "TIER_EMISSIVE"
+            pm.metallic >= 0.45f -> "TIER_METAL"
+            pm.roughness <= 0.50f -> "TIER_SATIN"
+            else -> "TIER_MATTE"
+          },
+        )
+      }
+      foldedTierByGroup[gKey] = tiers
+    }
+    var maxTexSlots = if (sortedTexKeys.size + untexturedTiers.size <= targetCap) {
+      sortedTexKeys.size
     } else {
-      max(targetCap - 5, minOf(sortedTexKeys.size, 48))
+      val reserved = max(untexturedTiers.size, 1).coerceAtMost(minOf(6, targetCap - 1))
+      (targetCap - reserved).coerceIn(0, sortedTexKeys.size)
+    }
+    while (maxTexSlots > 0) {
+      val activeTiers = HashSet<String>(untexturedTiers)
+      for (i in maxTexSlots until sortedTexKeys.size) {
+        activeTiers.addAll(foldedTierByGroup[sortedTexKeys[i]]!!)
+      }
+      if (maxTexSlots + activeTiers.size <= targetCap) break
+      maxTexSlots = (targetCap - activeTiers.size).coerceIn(0, maxTexSlots - 1)
+    }
+    val allowSatinTier = run {
+      val activeTiers = HashSet<String>(untexturedTiers)
+      for (i in maxTexSlots until sortedTexKeys.size) {
+        activeTiers.addAll(foldedTierByGroup[sortedTexKeys[i]]!!)
+      }
+      maxTexSlots + activeTiers.size <= targetCap
     }
     val keptTexKeys = sortedTexKeys.take(maxTexSlots).toSet()
     val matMapping = mutableMapOf<Int, Pair<String, FloatArray?>>()
@@ -195,29 +262,6 @@ internal object GlbMaterialTierPlanner {
       }
     }
 
-    fun tierFor(pm: ParsedMaterial, forceFoldedTex: Boolean): Pair<String, FloatArray> {
-      val baseRgba = if (forceFoldedTex && pm.baseColorTex >= 0) {
-        val avg = sampleAvgTex(pm.baseColorTex)
-        floatArrayOf(
-          (avg[0] * pm.r).coerceIn(0f, 1f),
-          (avg[1] * pm.g).coerceIn(0f, 1f),
-          (avg[2] * pm.b).coerceIn(0f, 1f),
-          (avg[3] * pm.a).coerceIn(0f, 1f),
-        )
-      } else {
-        floatArrayOf(pm.r, pm.g, pm.b, pm.a)
-      }
-
-      return when {
-        pm.isWater -> "TIER_WATER" to baseRgba
-        pm.isGlassOrTransparent -> "TIER_GLASS" to baseRgba
-        pm.isEmissiveOnly -> "TIER_EMISSIVE" to floatArrayOf(pm.emissiveR, pm.emissiveG, pm.emissiveB, 1f)
-        pm.metallic >= 0.45f -> "TIER_METAL" to baseRgba
-        pm.roughness <= 0.50f -> "TIER_SATIN" to baseRgba
-        else -> "TIER_MATTE" to baseRgba
-      }
-    }
-
     fun getOrCreateTierBucket(tierKey: String): OutputBucket {
       return outBuckets.getOrPut(tierKey) {
         val (name, json, ds) = when (tierKey) {
@@ -242,7 +286,7 @@ internal object GlbMaterialTierPlanner {
     for (gKey in sortedTexKeys) {
       if (gKey in keptTexKeys) continue
       for (pm in texGroups[gKey]!!) {
-        val (tierKey, rgba) = tierFor(pm, forceFoldedTex = true)
+        val (tierKey, rgba) = tierFor(pm, forceFoldedTex = true, allowSatin = allowSatinTier)
         getOrCreateTierBucket(tierKey)
         matMapping[pm.index] = tierKey to rgba
       }
@@ -250,7 +294,7 @@ internal object GlbMaterialTierPlanner {
 
     for (matId in untexturedIds) {
       val pm = parsedById[matId]!!
-      val (tierKey, rgba) = tierFor(pm, forceFoldedTex = false)
+      val (tierKey, rgba) = tierFor(pm, forceFoldedTex = false, allowSatin = allowSatinTier)
       getOrCreateTierBucket(tierKey)
       matMapping[matId] = tierKey to rgba
     }
@@ -265,6 +309,27 @@ internal object GlbMaterialTierPlanner {
     }
 
     return outBuckets
+  }
+
+  private val wordRegex = Regex("[\\p{L}]+")
+  private val grassWords = setOf("grass", "grasss", "lawn", "turf", "foliage", "leaf", "leaves", "tree", "hedge", "shrub")
+  private val sandWords = setOf("sand", "soil", "dirt", "earth", "gravel")
+  private val metalSemanticWords = setOf("steel", "stainless", "chrome", "aluminum", "aluminium", "brass", "copper", "bronze", "iron")
+  private val bldgWords = setOf("bldg", "bldgs", "building", "facade")
+
+  private fun semanticSurfaceTag(pm: ParsedMaterial): String {
+    if (pm.isWater) return "WATER"
+    if (pm.isGlassOrTransparent) return "GLASS"
+    if (pm.isEmissiveOnly) return "EMISSIVE"
+    ViewportMaterial.forUntexturedSurface(pm.name)?.let { return "SURF_${it.id}" }
+    val words = wordRegex.findAll(pm.name.lowercase(Locale.ROOT)).map { it.value }.toSet()
+    return when {
+      words.any { it in grassWords } -> "GRASS"
+      words.any { it in sandWords } -> "SAND"
+      words.any { it in metalSemanticWords } -> "METAL_SEM"
+      words.any { it in bldgWords } || ("light" in words && ("grey" in words || "gray" in words)) -> "BLDG"
+      else -> ""
+    }
   }
 
   private fun parseMaterial(origMaterials: JSONArray, idx: Int): ParsedMaterial {

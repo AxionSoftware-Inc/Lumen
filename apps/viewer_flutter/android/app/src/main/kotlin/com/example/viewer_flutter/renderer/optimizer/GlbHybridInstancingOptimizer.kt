@@ -108,8 +108,16 @@ internal object GlbHybridInstancingOptimizer {
       var mnX = Float.POSITIVE_INFINITY; var mnY = Float.POSITIVE_INFINITY; var mnZ = Float.POSITIVE_INFINITY
       var mxX = Float.NEGATIVE_INFINITY; var mxY = Float.NEGATIVE_INFINITY; var mxZ = Float.NEGATIVE_INFINITY
       val matParts = StringBuilder()
-      var hash = 14695981039346656037UL
 
+      data class PrimAcc(
+        val prim: JSONObject,
+        val posAcc: GlbBinaryPacker.AccInfo,
+        val idxAcc: GlbBinaryPacker.AccInfo?,
+      )
+      val validPrims = ArrayList<PrimAcc>(prims.length())
+
+      // Pass 1: compute unified multi-primitive local AABB bounds FIRST so canonical
+      // hashing and meshCenterCache use the exact same local midpoint.
       for (p in 0 until prims.length()) {
         val prim = prims.optJSONObject(p) ?: continue
         if (prim.optInt("mode", 4) != 4) {
@@ -118,20 +126,15 @@ internal object GlbHybridInstancingOptimizer {
         }
         val attrs = prim.optJSONObject("attributes") ?: continue
         val posAcc = GlbBinaryPacker.readAccInfo(accessors, bufferViews, binStart, attrs.optInt("POSITION", -1)) ?: continue
-        if (posAcc.count <= 0) continue
+        if (posAcc.type != "VEC3" || posAcc.compType != 5126 || posAcc.count <= 0) continue
         val idxIdx = prim.optInt("indices", -1)
-        val idxCnt = if (idxIdx >= 0) {
-          GlbBinaryPacker.readAccInfo(accessors, bufferViews, binStart, idxIdx)?.count ?: posAcc.count
-        } else {
-          posAcc.count
-        }
+        val idxAcc = if (idxIdx >= 0) GlbBinaryPacker.readAccInfo(accessors, bufferViews, binStart, idxIdx) else null
+        val idxCnt = idxAcc?.count ?: posAcc.count
         if (idxCnt < 3) continue
         totalV += posAcc.count
         totalT += idxCnt / 3
         matParts.append(prim.optInt("material", -1)).append(',')
-
-        val step = max(1, posAcc.count / 24)
-        var cx = 0.0; var cy = 0.0; var cz = 0.0
+        validPrims.add(PrimAcc(prim, posAcc, idxAcc))
         for (v in 0 until posAcc.count) {
           val off = posAcc.offset + v * posAcc.stride
           val x = data.getFloat(off)
@@ -140,32 +143,119 @@ internal object GlbHybridInstancingOptimizer {
           if (x < mnX) mnX = x; if (x > mxX) mxX = x
           if (y < mnY) mnY = y; if (y > mxY) mxY = y
           if (z < mnZ) mnZ = z; if (z > mxZ) mxZ = z
-          cx += x; cy += y; cz += z
-        }
-        val inv = 1.0 / posAcc.count
-        val midX = (cx * inv).toFloat(); val midY = (cy * inv).toFloat(); val midZ = (cz * inv).toFloat()
-        if (p == 0) {
-          meshCenterCache[mIdx] = floatArrayOf(midX, midY, midZ)
-        }
-        var v = 0
-        while (v < posAcc.count) {
-          val off = posAcc.offset + v * posAcc.stride
-          val qx = ((data.getFloat(off) - midX) * 500f).roundToInt()
-          val qy = ((data.getFloat(off + 4) - midY) * 500f).roundToInt()
-          val qz = ((data.getFloat(off + 8) - midZ) * 500f).roundToInt()
-          hash = (hash xor qx.toULong()) * 1099511628211UL
-          hash = (hash xor qy.toULong()) * 1099511628211UL
-          hash = (hash xor qz.toULong()) * 1099511628211UL
-          v += step
         }
       }
 
-      if (totalT < 12 || totalT > 25000 || !mnX.isFinite()) {
+      if (totalT < 12 || totalT > 25000 || !mnX.isFinite() || validPrims.isEmpty()) {
         meshSigCache[mIdx] = null
         return null
       }
-      // Re-anchor canonical center across all primitives cleanly via AABB midpoint.
-      meshCenterCache[mIdx] = floatArrayOf((mnX + mxX) * 0.5f, (mnY + mxY) * 0.5f, (mnZ + mxZ) * 0.5f)
+
+      val midX = (mnX + mxX) * 0.5f
+      val midY = (mnY + mxY) * 0.5f
+      val midZ = (mnZ + mxZ) * 0.5f
+      meshCenterCache[mIdx] = floatArrayOf(midX, midY, midZ)
+
+      // Pass 2: hash strided centered positions, index topology, normals, UVs, and vertex colors.
+      var hash = 14695981039346656037UL
+      fun mixLong(v: Long) {
+        hash = (hash xor v.toULong()) * 1099511628211UL
+      }
+      mixLong(validPrims.size.toLong())
+
+      for (vp in validPrims) {
+        val posAcc = vp.posAcc
+        val attrs = vp.prim.getJSONObject("attributes")
+        mixLong(posAcc.count.toLong())
+
+        val posStep = max(1, posAcc.count / 48)
+        var v = 0
+        while (v < posAcc.count) {
+          val off = posAcc.offset + v * posAcc.stride
+          mixLong(((data.getFloat(off) - midX) * 500f).roundToInt().toLong())
+          mixLong(((data.getFloat(off + 4) - midY) * 500f).roundToInt().toLong())
+          mixLong(((data.getFloat(off + 8) - midZ) * 500f).roundToInt().toLong())
+          v += posStep
+        }
+
+        val normAcc = GlbBinaryPacker.readAccInfo(accessors, bufferViews, binStart, attrs.optInt("NORMAL", -1))
+        if (normAcc != null && normAcc.type == "VEC3" && normAcc.compType == 5126) {
+          mixLong(1L)
+          val nStep = max(1, normAcc.count / 32)
+          var n = 0
+          while (n < normAcc.count) {
+            val off = normAcc.offset + n * normAcc.stride
+            mixLong((data.getFloat(off) * 250f).roundToInt().toLong())
+            mixLong((data.getFloat(off + 4) * 250f).roundToInt().toLong())
+            mixLong((data.getFloat(off + 8) * 250f).roundToInt().toLong())
+            n += nStep
+          }
+        } else {
+          mixLong(0L)
+        }
+
+        val uvAcc = GlbBinaryPacker.readAccInfo(accessors, bufferViews, binStart, attrs.optInt("TEXCOORD_0", -1))
+        if (uvAcc != null && uvAcc.type == "VEC2" && uvAcc.compType == 5126) {
+          mixLong(1L)
+          val uStep = max(1, uvAcc.count / 32)
+          var u = 0
+          while (u < uvAcc.count) {
+            val off = uvAcc.offset + u * uvAcc.stride
+            mixLong((data.getFloat(off) * 500f).roundToInt().toLong())
+            mixLong((data.getFloat(off + 4) * 500f).roundToInt().toLong())
+            u += uStep
+          }
+        } else {
+          mixLong(0L)
+        }
+
+        val colAcc = GlbBinaryPacker.readAccInfo(accessors, bufferViews, binStart, attrs.optInt("COLOR_0", -1))
+        if (colAcc != null && (colAcc.type == "VEC3" || colAcc.type == "VEC4")) {
+          val comps = if (colAcc.type == "VEC4") 4 else 3
+          mixLong(comps.toLong())
+          val cStep = max(1, colAcc.count / 24)
+          var c = 0
+          while (c < colAcc.count) {
+            val off = colAcc.offset + c * colAcc.stride
+            for (k in 0 until comps) {
+              val q = when (colAcc.compType) {
+                5126 -> (data.getFloat(off + k * 4) * 255f).roundToInt()
+                5121 -> data.get(off + k).toInt() and 0xFF
+                5123 -> (((data.getShort(off + k * 2).toInt() and 0xFFFF) / 65535f) * 255f).roundToInt()
+                else -> 0
+              }
+              mixLong(q.toLong())
+            }
+            c += cStep
+          }
+        } else {
+          mixLong(0L)
+        }
+
+        val idxAcc = vp.idxAcc
+        if (idxAcc != null && idxAcc.type == "SCALAR") {
+          mixLong(idxAcc.count.toLong())
+          val triTotal = idxAcc.count / 3
+          val tStep = max(1, triTotal / 32)
+          var t = 0
+          while (t < triTotal) {
+            for (corner in 0 until 3) {
+              val iOff = idxAcc.offset + (t * 3 + corner) * idxAcc.stride
+              val idxVal = when (idxAcc.compType) {
+                5121 -> data.get(iOff).toInt() and 0xFF
+                5123 -> data.getShort(iOff).toInt() and 0xFFFF
+                5125 -> data.getInt(iOff)
+                else -> 0
+              }
+              mixLong(idxVal.toLong())
+            }
+            t += tStep
+          }
+        } else {
+          mixLong(-1L)
+        }
+      }
+
       val key = CanonicalKey(
         vertCount = totalV,
         triCount = totalT,
@@ -301,12 +391,17 @@ internal object GlbHybridInstancingOptimizer {
       maxDrawCalls = 6,
     )
 
-    val packedPrims = JSONArray()
+    val preparedBuckets = ArrayList<GlbZFightingResolver.ResolvableBucket>(buckets.size)
     for (bucket in buckets.values) {
       if (bucket.refs.isEmpty()) continue
       if (bucket.anyDoubleSided) bucket.matJson.put("doubleSided", true)
       if (bucket.texCoordIndex != 0) {
-        bucket.matJson.optJSONObject("pbrMetallicRoughness")?.optJSONObject("baseColorTexture")?.put("texCoord", 0)
+        val pbr = bucket.matJson.optJSONObject("pbrMetallicRoughness")
+        pbr?.optJSONObject("baseColorTexture")?.put("texCoord", 0)
+        pbr?.optJSONObject("metallicRoughnessTexture")?.put("texCoord", 0)
+        bucket.matJson.optJSONObject("normalTexture")?.put("texCoord", 0)
+        bucket.matJson.optJSONObject("occlusionTexture")?.put("texCoord", 0)
+        bucket.matJson.optJSONObject("emissiveTexture")?.put("texCoord", 0)
       }
       val matLookupKey = "${bucket.key}|${bucket.matJson}"
       val outMatIdx = sharedMaterialIndexByKey.getOrPut(matLookupKey) {
@@ -328,7 +423,15 @@ internal object GlbHybridInstancingOptimizer {
         priority = prio,
       ) ?: continue
       if (prepared.indexCount < 3) continue
+      preparedBuckets.add(prepared)
+    }
 
+    if (preparedBuckets.isEmpty()) return null
+    GlbZFightingResolver.resolveIfNeeded(preparedBuckets)
+
+    val packedPrims = JSONArray()
+    for (prepared in preparedBuckets) {
+      if (prepared.indexCount < 3) continue
       val identitySrc = IntArray(prepared.vertexCount) { it }
       packedPrims.put(
         packer.packMeshPrimitive(

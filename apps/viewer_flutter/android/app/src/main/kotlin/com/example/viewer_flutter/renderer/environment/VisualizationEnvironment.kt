@@ -30,7 +30,7 @@ internal class VisualizationEnvironment(
   private val half = bounds.halfExtent
   private val siteSize = maxOf(half[0], half[2], 1f)
   private val lightScale = (siteSize / 16f).coerceIn(1f, 18f)
-  val groundY = center[1] - half[1] - 0.003f
+  val groundY = center[1] - half[1] - (siteSize * 0.0006f).coerceIn(0.008f, 0.08f)
   private val extent = maxOf(siteSize * 140f, 3000f)
   private val roadEdge = half[2] + 3.6f
   private val foliageModule = VisualizationFoliage(engine, scene, center, half, groundY, roadEdge, castEntourageShadows)
@@ -44,8 +44,10 @@ internal class VisualizationEnvironment(
   private val lampLights = mutableListOf<Int>()
   private var lampsMaterial: MaterialInstance? = null
   private var streetVisible = true
+  private var interiorOccupancy = false
   private var lampsInScene = false
   private var lightStrength = 0f
+  private var lastAtmosphereStrength = 0f
   private var ground: MaterialInstance? = null
   private var scattering: MaterialInstance? = null
   private val scatteringEntities = mutableListOf<Int>()
@@ -97,16 +99,32 @@ internal class VisualizationEnvironment(
     val manager = engine.renderableManager
     foliageModule.setVisible(surface != "sand")
     streetVisible = surface == "site"
+    val entityMask = if (streetVisible && !interiorOccupancy) 1 else 0
     for (entity in cars + lampMeshes) {
-      manager.setLayerMask(manager.getInstance(entity), 0xff, if (streetVisible) 1 else 0)
+      manager.setLayerMask(manager.getInstance(entity), 0xff, entityMask)
     }
     updateStreetLights(lightStrength)
+  }
+
+  fun setInteriorOccupancy(inside: Boolean) {
+    if (interiorOccupancy == inside || !includeEntourage) return
+    interiorOccupancy = inside
+    val manager = engine.renderableManager
+    val entityMask = if (streetVisible && !interiorOccupancy) 1 else 0
+    for (entity in cars + lampMeshes) {
+      manager.setLayerMask(manager.getInstance(entity), 0xff, entityMask)
+    }
+    updateStreetLights(lightStrength)
+    val scatterMask = if (!interiorOccupancy && lastAtmosphereStrength > 0.001f) 1 else 0
+    for (entity in scatteringEntities) {
+      manager.setLayerMask(manager.getInstance(entity), 0xff, scatterMask)
+    }
   }
 
   fun updateStreetLights(strength: Float) {
     lightStrength = strength
     lampsMaterial?.setParameter("emission", strength * 14.0f)
-    val visible = streetVisible && strength > .01f
+    val visible = streetVisible && !interiorOccupancy && strength > .01f
     val scaledIntensity = strength * 1550f * lightScale * lightScale
     for (light in lampLights) {
       if (visible != lampsInScene) {
@@ -123,10 +141,11 @@ internal class VisualizationEnvironment(
     val strength = if (golden && !interacting) {
       (elevation * (1.0 - clouds * 0.85) * (0.14 + 0.86 * haze)).toFloat()
     } else 0f
+    lastAtmosphereStrength = strength
     scattering?.setParameter("strength", strength)
     for (entity in scatteringEntities) {
       engine.renderableManager.setLayerMask(engine.renderableManager.getInstance(entity), 0xff,
-        if (strength > 0.001f) 1 else 0)
+        if (!interiorOccupancy && strength > 0.001f) 1 else 0)
     }
   }
 
