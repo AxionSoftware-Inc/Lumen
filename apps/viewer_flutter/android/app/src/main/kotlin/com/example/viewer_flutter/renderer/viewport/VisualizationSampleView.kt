@@ -523,7 +523,11 @@ internal class VisualizationSampleView(
   private fun setInteractionResolution(active: Boolean) {
     if (interactionResolution == active) return
     interactionResolution = active
-    if (active) settleFrames = 0
+    if (active) {
+      settleFrames = 0
+    } else {
+      waterReflection?.invalidate()
+    }
     applyMotionQuality()
   }
 
@@ -563,7 +567,7 @@ internal class VisualizationSampleView(
       } else {
         View.TemporalAntiAliasingOptions.BoxClipping.ACCURATE
       }
-      preventFlickering = !drag
+      preventFlickering = true
       useYCoCg = !drag
     }
     val settleTarget = if (isExterior) 6 else 10

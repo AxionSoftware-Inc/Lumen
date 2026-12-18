@@ -360,12 +360,12 @@ internal class VisualizationCameraRig(
     val pose = currentPose()
     if (projectionAspect != aspect || projectionDistance != pose.focusDistance || projectionFov != fovDegrees) {
       val nearPlane = if (isExterior) {
-        max(0.05, pose.focusDistance / 500.0)
+        if (pose.walk || pose.focusDistance < 4.0) 0.10 else max(0.18, pose.focusDistance / 140.0)
       } else {
         (pose.focusDistance * 0.04).coerceIn(0.06, 0.18)
       }
       val farPlane = if (isExterior) {
-        max(max(500.0, pose.focusDistance * 12.0), baseSceneDistance * 4.0)
+        max(max(450.0, pose.focusDistance * 6.0), kotlin.math.min(baseSceneDistance * 2.6, 5500.0))
       } else {
         max(max(420.0, pose.focusDistance * 24.0), baseSceneDistance * 6.0)
       }

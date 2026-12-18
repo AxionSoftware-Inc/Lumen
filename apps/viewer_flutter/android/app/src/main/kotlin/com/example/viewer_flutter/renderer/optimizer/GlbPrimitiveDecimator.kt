@@ -259,10 +259,10 @@ internal object GlbPrimitiveDecimator {
         Triple(overrideRatio, overrideMaxErr ?: 0.045f, overrideMinIsland ?: 0.12f)
       } else {
         when {
-          totalModelTris >= 2_500_000 -> Triple(0.28f, 0.010f, 0.045f)
-          totalModelTris >= 700_000 -> Triple(0.35f, 0.006f, 0.030f)
-          totalModelTris >= 180_000 -> Triple(0.58f, 0.004f, 0.0f)
-          else -> Triple(0.78f, 0.0015f, 0.0f)
+          totalModelTris >= 2_500_000 -> Triple(0.32f, 0.004f, 0.035f)
+          totalModelTris >= 700_000 -> Triple(0.42f, 0.002f, 0.015f)
+          totalModelTris >= 180_000 -> Triple(0.65f, 0.0012f, 0.0f)
+          else -> Triple(0.82f, 0.0008f, 0.0f)
         }
       }
       val dec = LumenMeshOptimizer.decimateIfBeneficial(

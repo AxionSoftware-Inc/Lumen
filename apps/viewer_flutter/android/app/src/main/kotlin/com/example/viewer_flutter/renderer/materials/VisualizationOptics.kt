@@ -309,27 +309,31 @@ private const val WATER_SHADER = """
       ? materialParams.exportTime : getUserTimeMod(64.0)) / 64.0;
     highp float t = cycle * 6.2831853;
 
-    // Domain warp + rotated dual-scale ripples so high-altitude views never show a grid.
+    // Domain warp + triple-scale ripples (including macro wave layer visible at 2000m altitude).
     highp float2 rotP = float2(p.x * 0.80 - p.y * 0.60, p.x * 0.60 + p.y * 0.80);
     highp float2 warp = 0.45 * sin(p.yx * float2(0.083, 0.071) + float2(t * 2.0, -t * 3.0));
     highp float2 uvA = (p + warp) * 0.36 + cycle * float2(14.0, -9.0);
     highp float2 uvB = (rotP - warp) * 0.143 + cycle * float2(-8.0, 11.0);
+    highp float2 uvC = (rotP + warp * 2.4) * 0.036 + cycle * float2(4.0, -3.0);
 
     float fadeA = 1.0 - smoothstep(0.18, 0.72, max(fwidth(uvA.x), fwidth(uvA.y)));
     float fadeB = 1.0 - smoothstep(0.18, 0.72, max(fwidth(uvB.x), fwidth(uvB.y)));
+    float fadeC = 1.0 - smoothstep(0.32, 0.95, max(fwidth(uvC.x), fwidth(uvC.y)));
     float4 rippleA = texture(materialParams_rippleMap, uvA);
     float4 rippleB = texture(materialParams_rippleMap, uvB);
+    float4 rippleC = texture(materialParams_rippleMap, uvC);
     float2 rA = (rippleA.xy - 0.5) * fadeA;
     float2 rB = (rippleB.yx - 0.5) * fadeB;
+    float2 rC = (rippleC.xy - 0.5) * fadeC;
 
     // Macro wind-gust waves + dual-layer ripple normal maps (two speeds & directions).
     float windPatch = 0.5 + 0.5 * sin(p.x * 0.021 + p.y * 0.013 + t * 2.0)
                                 * cos(p.y * 0.019 - p.x * 0.011 - t * 2.0);
     float swellA = cos(dot(p, float2(0.86, 0.51)) * 0.18 + sin(p.y * 0.05) - 12.0 * t);
     float swellB = cos(dot(p, float2(-0.42, 0.91)) * 0.095 + cos(p.x * 0.04) - 8.0 * t);
-    float2 macroSlope = (float2(0.86, 0.51) * swellA * 0.032 + float2(-0.42, 0.91) * swellB * 0.024)
+    float2 macroSlope = (float2(0.86, 0.51) * swellA * 0.072 + float2(-0.42, 0.91) * swellB * 0.052)
                       * (0.45 + 0.55 * windPatch);
-    float2 slope = (rA * 0.24 + rB * 0.19) * (0.65 + 0.35 * windPatch) + macroSlope;
+    float2 slope = (rA * 0.28 + rB * 0.22 + rC * 0.20) * (0.65 + 0.35 * windPatch) + macroSlope;
 
     float3 slopeWorld = float3(slope.x, 0.0, slope.y);
     float3x3 basis = getWorldTangentFrame();
@@ -357,27 +361,35 @@ private const val WATER_SHADER = """
     float ndv = clamp(getNdotV(), 0.0, 1.0);
     float fresnel = 0.0204 + 0.9796 * pow(1.0 - ndv, 5.0);
     float depthFactor = smoothstep(0.0, 0.78, shore);
-    float3 shallowTint = float3(0.068, 0.245, 0.235);
-    float3 deepTint = float3(0.008, 0.032, 0.058);
+    float3 shallowTint = float3(0.022, 0.125, 0.148);
+    float3 deepTint = float3(0.004, 0.018, 0.046);
+    float waveCrest = clamp(macroSlope.x * 8.0 + macroSlope.y * 5.5, -0.35, 0.55);
     // Subtle sunlit seabed shimmer visible in shallow water when looking downward.
     float caustic = (1.0 - depthFactor) * ndv * (0.5 + 0.5 * sin(p.x * 0.55 + t * 6.0) * cos(p.y * 0.52 - t * 5.0));
-    float3 water = mix(shallowTint, deepTint, depthFactor) + float3(0.04, 0.08, 0.07) * caustic;
-    water *= (1.0 - fresnel * 0.82);
+    float3 water = mix(shallowTint, deepTint, depthFactor) * (0.82 + 0.52 * max(waveCrest, 0.0))
+                 + float3(0.018, 0.055, 0.075) * max(waveCrest, 0.0)
+                 + float3(0.04, 0.08, 0.07) * caustic;
+    water *= (1.0 - fresnel * 0.85);
 
     float3 foamColor = float3(0.86, 0.90, 0.92);
     material.baseColor = float4(mix(water, foamColor, foam), 1.0);
-    float rippleRoughness = 0.020 + 0.055 * windPatch +
-      0.11 * mix(rippleA.a, rippleB.a, 0.45) * (0.38 + 0.62 * windPatch);
+    float rippleRoughness = clamp(0.024 + 0.050 * windPatch - waveCrest * 0.022 +
+      0.10 * mix(rippleA.a, rippleB.a, 0.45) * (0.38 + 0.62 * windPatch), 0.015, 0.25);
     material.roughness = mix(rippleRoughness, 0.68, foam);
-    material.reflectance = materialParams.planarEnabled > 0.5 ? 0.22 : 0.58;
+    // Avoid doubling sky radiance when planar reflection already captures the sky and buildings.
+    material.reflectance = materialParams.planarEnabled > 0.5 ? 0.03 : 0.36;
     material.metallic = 0.0;
 
     if (materialParams.planarEnabled > 0.5 && abs(world.y - materialParams.reflectionHeight) < 0.65) {
       highp float2 uv = getNormalizedViewportCoord().xy;
-      highp float2 distorted = clamp(uv + slope * (0.075 + 0.18 * rippleRoughness), float2(0.0), float2(1.0));
+      highp float2 distorted = clamp(uv + slope * (0.11 + 0.25 * rippleRoughness), float2(0.0), float2(1.0));
       float3 reflected = texture(materialParams_planarMap, uvToRenderTargetUV(distorted)).rgb;
-      float weight = (0.04 + 0.84 * fresnel) * (1.0 - foam * 0.85) * mix(0.68, 1.0, depthFactor);
-      material.emissive = float4(reflected * weight, 0.0);
+      float refLuma = dot(reflected, float3(0.2126, 0.7152, 0.0722));
+      float skyMask = smoothstep(0.32, 1.15, refLuma);
+      float3 richReflected = mix(reflected, float3(0.015, 0.062, 0.135), skyMask * 0.76);
+      richReflected = (richReflected / (1.0 + richReflected * 1.1)) * 0.62;
+      float weight = (0.12 + 0.78 * fresnel) * (1.0 - foam * 0.85) * mix(0.68, 1.0, depthFactor);
+      material.emissive = float4(richReflected * weight, 0.0);
     }
   }
 """

@@ -29,6 +29,7 @@ import com.google.android.filament.Box
 import com.google.android.filament.Engine
 import com.google.android.filament.EntityManager
 import com.google.android.filament.Material
+import com.google.android.filament.MaterialInstance
 import com.google.android.filament.Scene
 import com.google.android.filament.Texture
 import com.google.android.filament.VertexBuffer
@@ -133,7 +134,8 @@ internal class TexturedGltfAsset private constructor(
       var minorCasters = 0
       val casterWorld = FloatArray(16)
       val casterBox = Box()
-      val officeExterior = isExterior && asset.boundingBox.halfExtent[1] >= 12f && streamingChunks.isEmpty()
+      val officeExterior = isExterior && asset.boundingBox.halfExtent[1] >= 12f &&
+        (streamingChunks.isEmpty() || asset.boundingBox.halfExtent[1] >= 40f)
       val shadowCasters = mutableSetOf<Int>()
       val importedNames = mutableMapOf<Int, List<String>>()
       val enhanced = mutableSetOf<Long>()
@@ -164,39 +166,12 @@ internal class TexturedGltfAsset private constructor(
             val source = sourceSlots?.getOrNull(index)?.let { layout?.description(it.material) }
               ?: layout?.description(name)
             val surface = OpticalSurface.fromMaterialName(name)
-            val hasTangents = VertexBuffer.VertexAttribute.TANGENTS in manager.getEnabledAttributesAt(instance, index)
-            var scanned = false
-            if (surface == null && hasTangents && source?.canReplaceSurface == true && !source.explicitMetallic) {
-              ViewportMaterial.forUntexturedSurface(name)?.let { preset ->
-                materialLibrary.instance(preset, MaterialFinish())?.let { replacement ->
-                  manager.setMaterialInstanceAt(instance, index, replacement)
-                  material = replacement.material
-                  scanned = true
-                  scannedPrimitives++
-                }
-              }
-            }
-            if (!scanned && surface == null && source?.mirrorLike == true && source.canTuneFinish &&
-              material.hasParameter("roughnessFactor")
-            ) {
-              val label = name.trim().lowercase(Locale.ROOT)
-              finishRoughness[label]?.let {
-                imported.setParameter("roughnessFactor", it)
-                enhanced.add(imported.nativeObject)
-              }
-            }
-            // Keep authored glTF transmission, including its texture maps and volume, for glazing.
-            if (surface != null && source?.masked != true && source?.unlit != true &&
-              material.blendingMode != Material.BlendingMode.MASKED &&
-              (surface == OpticalSurface.WATER || !((source?.transmission) ?: (material.refractionMode != Material.RefractionMode.NONE))) &&
-              hasTangents
-            ) {
-              optics.instance(surface, officeInterior = officeExterior)?.let { replacement ->
-                manager.setMaterialInstanceAt(instance, index, replacement)
-                material = replacement.material
-                if (surface == OpticalSurface.WATER) waterPrimitives++ else glazingPrimitives++
-              }
-            }
+            val res = upgradePrimitiveSurface(instance, index, imported, name, source, surface, officeExterior)
+            material = res.first
+            if (res.second == 1) scannedPrimitives++
+            else if (res.second == 2) waterPrimitives++
+            else if (res.second == 3) glazingPrimitives++
+            if (res.third) enhanced.add(imported.nativeObject)
             if (material.reflectionMode == Material.ReflectionMode.SCREEN_SPACE) screenSpaceMaterials++
             val isSheerCurtain = !isExterior &&
               (source?.transparent == true || material.blendingMode != Material.BlendingMode.OPAQUE) &&
@@ -289,10 +264,82 @@ internal class TexturedGltfAsset private constructor(
           shellAsset = asset,
           sectors = hlodSectors,
           buildingBounds = asset.boundingBox,
+          onApplySectorMaterials = { sectorAsset, sectorLayout ->
+            upgradeSurfaceAndOptics(sectorAsset, sectorLayout, officeExterior)
+          },
           onSectorReady = { onStreamingChunkReady?.invoke() },
         )
       }
     }
+  }
+
+  private fun upgradeSurfaceAndOptics(
+    targetAsset: FilamentAsset,
+    targetLayout: VisualizationGlbMaterials?,
+    officeExterior: Boolean,
+  ) {
+    val manager = engine.renderableManager
+    for (entity in targetAsset.renderableEntities) {
+      val instance = manager.getInstance(entity)
+      if (instance == 0 || manager.getPrimitiveCount(instance) <= 0) continue
+      val names = List(manager.getPrimitiveCount(instance)) {
+        manager.getMaterialInstanceAt(instance, it).name.orEmpty()
+      }
+      val sourceSlots = targetLayout?.primitives(targetAsset.getName(entity).orEmpty(), names)
+      for (index in 0 until manager.getPrimitiveCount(instance)) {
+        val imported = manager.getMaterialInstanceAt(instance, index)
+        val name = names[index]
+        val source = sourceSlots?.getOrNull(index)?.let { targetLayout?.description(it.material) }
+          ?: targetLayout?.description(name)
+        val surface = OpticalSurface.fromMaterialName(name)
+        upgradePrimitiveSurface(instance, index, imported, name, source, surface, officeExterior)
+      }
+    }
+  }
+
+  /** Returns `(finalMaterial, upgradeKind[0=none,1=scanned,2=water,3=glass], tunedRoughness)`. */
+  private fun upgradePrimitiveSurface(
+    instance: Int,
+    index: Int,
+    imported: MaterialInstance,
+    name: String,
+    source: VisualizationGlbMaterials.Description?,
+    surface: OpticalSurface?,
+    officeExterior: Boolean,
+  ): Triple<Material, Int, Boolean> {
+    val manager = engine.renderableManager
+    var material = imported.material
+    val hasTangents = VertexBuffer.VertexAttribute.TANGENTS in manager.getEnabledAttributesAt(instance, index)
+    if (surface == null && hasTangents && source?.canReplaceSurface == true && !source.explicitMetallic) {
+      ViewportMaterial.forUntexturedSurface(name)?.let { preset ->
+        materialLibrary.instance(preset, MaterialFinish())?.let { replacement ->
+          manager.setMaterialInstanceAt(instance, index, replacement)
+          return Triple(replacement.material, 1, false)
+        }
+      }
+    }
+    var tuned = false
+    if (surface == null && source?.mirrorLike == true && source.canTuneFinish &&
+      material.hasParameter("roughnessFactor")
+    ) {
+      val label = name.trim().lowercase(Locale.ROOT)
+      finishRoughness[label]?.let {
+        imported.setParameter("roughnessFactor", it)
+        tuned = true
+      }
+    }
+    if (surface != null && source?.masked != true && source?.unlit != true &&
+      material.blendingMode != Material.BlendingMode.MASKED &&
+      (surface == OpticalSurface.WATER || !((source?.transmission) ?: (material.refractionMode != Material.RefractionMode.NONE))) &&
+      hasTangents
+    ) {
+      optics.instance(surface, officeInterior = officeExterior)?.let { replacement ->
+        manager.setMaterialInstanceAt(instance, index, replacement)
+        val kind = if (surface == OpticalSurface.WATER) 2 else 3
+        return Triple(replacement.material, kind, tuned)
+      }
+    }
+    return Triple(material, 0, tuned)
   }
 
   fun createInteriorNavigator(anchorX: Double, eyeY: Double, anchorZ: Double): VisualizationInteriorNavigator {

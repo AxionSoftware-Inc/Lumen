@@ -197,14 +197,14 @@ internal object ExteriorHlodBuilder {
     for ((sectorId, sNodes) in activeCells.withIndex()) {
       val sectorSub = extractFlattenedSubGlb(parsed, sNodes, namePrefix = null) ?: continue
 
-      // Aggressive LOD1 proxy (~20% QEM, <= 6 draw calls, bounded planar error so walls don't poke through)
+      // LOD1 proxy (~22% QEM, <= 16 draw calls so architectural materials & glass keep identical appearance)
       val proxyRes = GlbDrawCallConsolidator.mergeByMaterialIfBeneficial(
         source = sectorSub,
-        maxDrawCalls = 6,
+        maxDrawCalls = 16,
         enableHybridInstancing = false,
-        overrideRatio = 0.20f,
-        overrideMaxErr = 0.018f,
-        overrideMinIsland = 0.18f,
+        overrideRatio = 0.22f,
+        overrideMaxErr = 0.010f,
+        overrideMinIsland = 0.14f,
         nodeNamePrefix = "HLOD_Proxy_${sectorId}_",
       )
       val proxyBuf = if (proxyRes !== sectorSub) {

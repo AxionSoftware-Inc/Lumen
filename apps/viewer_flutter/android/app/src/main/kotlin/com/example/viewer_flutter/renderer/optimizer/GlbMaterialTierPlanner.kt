@@ -49,9 +49,13 @@ internal object GlbMaterialTierPlanner {
     val hasAnyTexture: Boolean
       get() = baseColorTex >= 0 || normalTex >= 0 || mrTex >= 0 || emissiveTex >= 0
     val isGlassOrTransparent: Boolean
-      get() = alphaMode == "BLEND" || hasTransmission || a < 0.97f
+      get() = alphaMode == "BLEND" || hasTransmission || a < 0.97f ||
+        name.contains("glass", ignoreCase = true) || name.contains("oyna", ignoreCase = true)
+    val isWater: Boolean
+      get() = name.contains("water", ignoreCase = true) || name.contains("seawater", ignoreCase = true) ||
+        name.contains("poolwater", ignoreCase = true) || name.contains("ocean", ignoreCase = true)
     val isEmissiveOnly: Boolean
-      get() = emissiveStrength > 0.05f && baseColorTex < 0 && !isGlassOrTransparent
+      get() = emissiveStrength > 0.05f && baseColorTex < 0 && !isGlassOrTransparent && !isWater
   }
 
   data class OutputBucket(
@@ -103,7 +107,7 @@ internal object GlbMaterialTierPlanner {
     }
 
     val targetCap = maxDrawCalls.coerceIn(5, 64)
-    val useAggressiveTierBake = exactSigToBucket.size > 12
+    val useAggressiveTierBake = exactSigToBucket.size > targetCap
     val outBuckets = linkedMapOf<String, OutputBucket>()
 
     if (!useAggressiveTierBake) {
@@ -156,8 +160,14 @@ internal object GlbMaterialTierPlanner {
       }
     }
 
-    val maxTexSlots = max(2, targetCap - 5)
+    // Preserve real PBR textures instead of stripping them to flat solid tiers;
+    // even compact LOD1 proxies keep up to 12 textured slots so twin buildings match LOD0.
     val sortedTexKeys = texGroups.keys.sortedByDescending { texGroupTris[it] ?: 0 }
+    val maxTexSlots = if (targetCap <= 10) {
+      minOf(sortedTexKeys.size, 12)
+    } else {
+      max(targetCap - 5, minOf(sortedTexKeys.size, 48))
+    }
     val keptTexKeys = sortedTexKeys.take(maxTexSlots).toSet()
     val matMapping = mutableMapOf<Int, Pair<String, FloatArray?>>()
 
@@ -199,6 +209,7 @@ internal object GlbMaterialTierPlanner {
       }
 
       return when {
+        pm.isWater -> "TIER_WATER" to baseRgba
         pm.isGlassOrTransparent -> "TIER_GLASS" to baseRgba
         pm.isEmissiveOnly -> "TIER_EMISSIVE" to floatArrayOf(pm.emissiveR, pm.emissiveG, pm.emissiveB, 1f)
         pm.metallic >= 0.45f -> "TIER_METAL" to baseRgba
@@ -210,6 +221,7 @@ internal object GlbMaterialTierPlanner {
     fun getOrCreateTierBucket(tierKey: String): OutputBucket {
       return outBuckets.getOrPut(tierKey) {
         val (name, json, ds) = when (tierKey) {
+          "TIER_WATER" -> Triple("Lumen_Unified_Water", makeTierMaterialJson("Lumen_Unified_Water", 0.05f, 0.0f, "OPAQUE", false), false)
           "TIER_GLASS" -> Triple("Lumen_Unified_Glass", makeTierMaterialJson("Lumen_Unified_Glass", 0.08f, 0.05f, "BLEND", true), true)
           "TIER_EMISSIVE" -> Triple("Lumen_Unified_Emissive", makeTierMaterialJson("Lumen_Unified_Emissive", 0.35f, 0.0f, "OPAQUE", false, emissive = true), false)
           "TIER_METAL" -> Triple("Lumen_Unified_Metal", makeTierMaterialJson("Lumen_Unified_Metal", 0.26f, 0.88f, "OPAQUE", false), false)

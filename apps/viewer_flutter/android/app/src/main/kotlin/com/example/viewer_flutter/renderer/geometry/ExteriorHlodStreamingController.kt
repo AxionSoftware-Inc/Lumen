@@ -44,6 +44,7 @@ internal class ExteriorHlodStreamingController(
   private val shellAsset: FilamentAsset,
   private val sectors: List<HlodSectorMetadata>,
   private val buildingBounds: Box,
+  private val onApplySectorMaterials: ((FilamentAsset, VisualizationGlbMaterials?) -> Unit)? = null,
   private val onSectorReady: () -> Unit,
 ) {
   data class HlodSectorMetadata(
@@ -88,6 +89,7 @@ internal class ExteriorHlodStreamingController(
           layout = layout,
           bindings = meta.texBindings,
         )
+        onApplySectorMaterials?.invoke(asset, layout)
         applyShadowAndClayState()
         asset.releaseSourceData()
         if (!attached) {

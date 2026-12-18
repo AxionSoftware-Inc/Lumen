@@ -45,6 +45,8 @@ internal class VisualizationAutoFacade(private val engine: Engine) {
     val skippedNames = mutableMapOf<String, Int>()
 
     for ((idx, entity) in asset.renderableEntities.withIndex()) {
+      val entityName = asset.getName(entity).orEmpty()
+      if (entityName.startsWith("HLOD_Proxy_")) continue
       val rInst = manager.getInstance(entity)
       if (rInst == 0 || manager.getPrimitiveCount(rInst) <= 0) continue
 

@@ -247,10 +247,14 @@ internal object GlbZFightingResolver {
         } else {
           a.area < b.area
         }
-        val w = if (pushA) a else b
-        val off = if (buckets[w.bi].priority >= 3) 0.0030f else 0.0022f
+        val front = if (pushA) a else b
+        val back = if (pushA) b else a
+        val tuckBack = front.area > back.area * 1.5f && a.bi != b.bi
+        val w = if (tuckBack) back else front
+        val dirSign = if (tuckBack) -1f else 1f
+        val off = if (buckets[w.bi].priority >= 3) 0.0055f else 0.0038f
         for (qp in arrayOf(w.p0, w.p1, w.p2)) {
-          shiftByKey[w.bi][qp] = floatArrayOf(w.nx * off, w.ny * off, w.nz * off)
+          shiftByKey[w.bi][qp] = floatArrayOf(w.nx * off * dirSign, w.ny * off * dirSign, w.nz * off * dirSign)
         }
       }
     }

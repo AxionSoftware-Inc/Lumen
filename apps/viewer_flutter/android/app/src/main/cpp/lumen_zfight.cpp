@@ -533,14 +533,22 @@ std::vector<uint8_t> lumenNativeResolveZFightingPacket(
             else pushA = (gi > gj);
         }
 
-        const TriRec& winner = pushA ? A : B;
-        float offsetM = (buckets[winner.bucket].prio >= 3) ? 0.0030f : 0.0022f;
+        const TriRec& front = pushA ? A : B;
+        const TriRec& back = pushA ? B : A;
+        // Never warp/tilt a large structural wall (>1.5x area) toward a smaller backing face;
+        // instead tuck the smaller coplanar backing face slightly behind the structural wall.
+        const bool tuckBack = (front.area > back.area * 1.5 && A.bucket != B.bucket);
+        const TriRec& target = tuckBack ? back : front;
+        const float dirSign = tuckBack ? -1.0f : 1.0f;
+        float offsetM = (buckets[target.bucket].prio >= 3) ? 0.0055f : 0.0038f;
         for (int k = 0; k < 3; ++k) {
-            int32_t pid = winner.posId[k];
-            Vec3& acc = bucketShiftSum[winner.bucket][pid];
-            acc.x += winner.n.x; acc.y += winner.n.y; acc.z += winner.n.z;
-            if (offsetM > bucketMaxOffset[winner.bucket][pid]) {
-                bucketMaxOffset[winner.bucket][pid] = offsetM;
+            int32_t pid = target.posId[k];
+            Vec3& acc = bucketShiftSum[target.bucket][pid];
+            acc.x += target.n.x * dirSign;
+            acc.y += target.n.y * dirSign;
+            acc.z += target.n.z * dirSign;
+            if (offsetM > bucketMaxOffset[target.bucket][pid]) {
+                bucketMaxOffset[target.bucket][pid] = offsetM;
             }
         }
     };
