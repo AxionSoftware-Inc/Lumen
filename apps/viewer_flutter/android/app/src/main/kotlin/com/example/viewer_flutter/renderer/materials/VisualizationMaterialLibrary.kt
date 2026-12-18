@@ -10,9 +10,13 @@ import com.google.android.filament.Texture
 import com.google.android.filament.TextureSampler
 import com.google.android.filament.android.TextureHelper
 import com.google.android.filament.filamat.MaterialBuilder
+import com.google.android.filament.filamat.MaterialPackage
+import java.io.File
 import java.io.InputStream
 import java.util.Locale
+import kotlin.math.max
 import kotlin.math.pow
+import kotlin.math.roundToInt
 
 internal enum class ViewportMaterial(
   val id: String,
@@ -73,6 +77,111 @@ internal enum class ViewportMaterial(
         words.any { it in pavingNames } -> LIMESTONE
         else -> null
       }
+    }
+
+    internal const val MAX_BUNDLED_TEX_DIM = 1024
+
+    fun prewarmShaders(featureLevel: Engine.FeatureLevel) {
+      LumenMaterialCache.prewarmBytes(
+        name = "LumenScannedPbr",
+        featureLevel = featureLevel,
+        signature = "scanned|ds=1|aa=1|opt=PERF|$SCANNED_SHADER",
+      ) { buildLibraryPackage(scanned = true, featureLevel = it) }
+      LumenMaterialCache.prewarmBytes(
+        name = "LumenArchitecturalPbr",
+        featureLevel = featureLevel,
+        signature = "proc|ds=1|aa=1|opt=PERF|$PBR_SHADER",
+      ) { buildLibraryPackage(scanned = false, featureLevel = it) }
+    }
+
+    fun prewarmBundledEtc2(openAsset: (String) -> InputStream, presets: List<ViewportMaterial>) {
+      if (!LumenTexCompressor.isAvailable) return
+      val dir = LumenMaterialCache.bundledTexCacheDir() ?: return
+      for (preset in presets) {
+        if (preset.textureMeters == null) continue
+        for (map in listOf("color", "arm")) {
+          val srgb = map == "color"
+          val path = preset.texturePath(map)
+          val target = bundledLtexFile(dir, path, srgb)
+          if (target.isFile && target.length() >= 28L) continue
+          runCatching {
+            val bmp = decodeScaledBitmap(openAsset, path, MAX_BUNDLED_TEX_DIM)
+            try {
+              val encoded = LumenTexCompressor.encodeBitmapToLtex(
+                bitmap = bmp,
+                isSrgb = srgb,
+                preserveAlpha = false,
+                maxDimension = MAX_BUNDLED_TEX_DIM,
+              ) ?: return@runCatching
+              val tmp = File(dir, "${target.name}.tmp")
+              tmp.writeBytes(encoded)
+              if (target.exists()) target.delete()
+              if (!tmp.renameTo(target)) tmp.delete()
+            } finally {
+              bmp.recycle()
+            }
+          }
+        }
+      }
+    }
+
+    internal fun bundledLtexFile(dir: File, path: String, srgb: Boolean): File {
+      val safePath = path.replace(Regex("[^A-Za-z0-9_]+"), "_").trim('_')
+      return File(dir, "bundled_${safePath}_${if (srgb) "srgb" else "lin"}_${MAX_BUNDLED_TEX_DIM}.ltex")
+    }
+
+    internal fun decodeScaledBitmap(openAsset: (String) -> InputStream, path: String, maxDim: Int): Bitmap {
+      val raw = openAsset(path).use { it.readBytes() }
+      val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+      BitmapFactory.decodeByteArray(raw, 0, raw.size, bounds)
+      val srcMax = max(bounds.outWidth, bounds.outHeight)
+      var sample = 1
+      if (srcMax > maxDim) {
+        while ((srcMax / (sample * 2)) >= maxDim) sample *= 2
+      }
+      val opts = BitmapFactory.Options().apply {
+        inScaled = false
+        inPreferredConfig = Bitmap.Config.ARGB_8888
+        inSampleSize = sample
+      }
+      val decoded = requireNotNull(BitmapFactory.decodeByteArray(raw, 0, raw.size, opts)) {
+        "Invalid material texture: $path"
+      }
+      val curMax = max(decoded.width, decoded.height)
+      if (curMax <= maxDim) return decoded
+      val ratio = maxDim.toFloat() / curMax.toFloat()
+      val nw = max(1, (decoded.width * ratio).roundToInt())
+      val nh = max(1, (decoded.height * ratio).roundToInt())
+      return Bitmap.createScaledBitmap(decoded, nw, nh, true).also {
+        if (it !== decoded) decoded.recycle()
+      }
+    }
+
+    internal fun buildLibraryPackage(scanned: Boolean, featureLevel: Engine.FeatureLevel): MaterialPackage {
+      val builder = MaterialBuilder().name(if (scanned) "LumenScannedPbr" else "LumenArchitecturalPbr")
+        .shading(MaterialBuilder.Shading.LIT)
+        .doubleSided(true)
+        .specularAntiAliasing(true)
+        .platform(MaterialBuilder.Platform.MOBILE)
+        .targetApi(MaterialBuilder.TargetApi.OPENGL)
+        .optimization(MaterialBuilder.Optimization.PERFORMANCE)
+        .uniformParameter(MaterialBuilder.UniformType.FLOAT3, "finish")
+      if (scanned) {
+        for (map in listOf("colorMap", "normalMap", "armMap")) {
+          builder.samplerParameter(
+            MaterialBuilder.SamplerType.SAMPLER_2D, MaterialBuilder.SamplerFormat.FLOAT,
+            MaterialBuilder.ParameterPrecision.DEFAULT, map,
+          )
+        }
+        builder.uniformParameter(MaterialBuilder.UniformType.FLOAT, "meters")
+      } else {
+        builder
+          .uniformParameter(MaterialBuilder.UniformType.FLOAT3, "albedo")
+          .uniformParameter(MaterialBuilder.UniformType.FLOAT, "roughness")
+          .uniformParameter(MaterialBuilder.UniformType.FLOAT, "metallic")
+          .uniformParameter(MaterialBuilder.UniformType.FLOAT, "pattern")
+      }
+      return builder.material(if (scanned) SCANNED_SHADER else PBR_SHADER).build(featureLevel)
     }
   }
 }
@@ -167,7 +276,7 @@ internal class VisualizationMaterialLibrary(
     val loaded = mutableListOf<Texture>()
     try {
       for (map in listOf("color", "normal", "arm")) {
-        loaded.add(loadTexture(preset.texturePath(map), srgb = map == "color"))
+        loaded.add(loadTexture(preset.texturePath(map), srgb = map == "color", isNormal = map == "normal"))
       }
     } catch (error: Exception) {
       loaded.forEach(engine::destroyTexture)
@@ -178,14 +287,34 @@ internal class VisualizationMaterialLibrary(
     return TextureSet(loaded[0], loaded[1], loaded[2])
   }
 
-  private fun loadTexture(path: String, srgb: Boolean): Texture {
-    val options = BitmapFactory.Options().apply {
-      inScaled = false
-      inPreferredConfig = Bitmap.Config.ARGB_8888
+  private fun loadTexture(path: String, srgb: Boolean, isNormal: Boolean): Texture {
+    val dir = LumenMaterialCache.bundledTexCacheDir()
+    if (!isNormal && dir != null && LumenTexCompressor.isAvailable && LumenTexCompressor.supportsEtc2(engine)) {
+      val ltexFile = ViewportMaterial.bundledLtexFile(dir, path, srgb)
+      if (!ltexFile.isFile || ltexFile.length() < 28L) {
+        val bmp = ViewportMaterial.decodeScaledBitmap(checkNotNull(openAsset), path, ViewportMaterial.MAX_BUNDLED_TEX_DIM)
+        try {
+          LumenTexCompressor.encodeBitmapToLtex(
+            bitmap = bmp,
+            isSrgb = srgb,
+            preserveAlpha = false,
+            maxDimension = ViewportMaterial.MAX_BUNDLED_TEX_DIM,
+          )?.let { encoded ->
+            val tmp = File(dir, "${ltexFile.name}.tmp")
+            tmp.writeBytes(encoded)
+            if (ltexFile.exists()) ltexFile.delete()
+            if (!tmp.renameTo(ltexFile)) tmp.delete()
+          }
+        } finally {
+          bmp.recycle()
+        }
+      }
+      if (ltexFile.isFile && ltexFile.length() >= 28L) {
+        LumenTexCompressor.loadTextureFromLtex(engine, ltexFile)?.let { (tex, _) -> return tex }
+      }
     }
-    val bitmap = checkNotNull(openAsset).invoke(path).use {
-      requireNotNull(BitmapFactory.decodeStream(it, null, options)) { "Invalid material texture: $path" }
-    }
+
+    val bitmap = ViewportMaterial.decodeScaledBitmap(checkNotNull(openAsset), path, ViewportMaterial.MAX_BUNDLED_TEX_DIM)
     val texture = Texture.Builder()
       .width(bitmap.width).height(bitmap.height)
       .levels(32 - Integer.numberOfLeadingZeros(maxOf(bitmap.width, bitmap.height)))
@@ -200,41 +329,17 @@ internal class VisualizationMaterialLibrary(
     } catch (error: Exception) {
       engine.destroyTexture(texture)
       throw error
+    } finally {
+      bitmap.recycle()
     }
   }
 
   private fun compile(scanned: Boolean): Material? {
-    MaterialBuilder.init()
-    val builder = MaterialBuilder().name(if (scanned) "LumenScannedPbr" else "LumenArchitecturalPbr")
-      .shading(MaterialBuilder.Shading.LIT)
-      .doubleSided(true)
-      .specularAntiAliasing(true)
-      .platform(MaterialBuilder.Platform.MOBILE)
-      .targetApi(MaterialBuilder.TargetApi.OPENGL)
-      .optimization(MaterialBuilder.Optimization.PERFORMANCE)
-      .uniformParameter(MaterialBuilder.UniformType.FLOAT3, "finish")
-    if (scanned) {
-      for (map in listOf("colorMap", "normalMap", "armMap")) {
-        builder.samplerParameter(
-          MaterialBuilder.SamplerType.SAMPLER_2D, MaterialBuilder.SamplerFormat.FLOAT,
-          MaterialBuilder.ParameterPrecision.DEFAULT, map,
-        )
-      }
-      builder.uniformParameter(MaterialBuilder.UniformType.FLOAT, "meters")
-    } else {
-      builder
-        .uniformParameter(MaterialBuilder.UniformType.FLOAT3, "albedo")
-        .uniformParameter(MaterialBuilder.UniformType.FLOAT, "roughness")
-        .uniformParameter(MaterialBuilder.UniformType.FLOAT, "metallic")
-        .uniformParameter(MaterialBuilder.UniformType.FLOAT, "pattern")
+    val name = if (scanned) "LumenScannedPbr" else "LumenArchitecturalPbr"
+    val sig = if (scanned) "scanned|ds=1|aa=1|opt=PERF|$SCANNED_SHADER" else "proc|ds=1|aa=1|opt=PERF|$PBR_SHADER"
+    return LumenMaterialCache.getOrCompile(engine, name, sig) { fl ->
+      ViewportMaterial.buildLibraryPackage(scanned, fl)
     }
-    val pkg = builder.material(if (scanned) SCANNED_SHADER else PBR_SHADER).build(engine)
-    if (!pkg.isValid) {
-      Log.w("LumenSample", "Could not compile ${if (scanned) "bundled texture" else "procedural"} materials")
-      return null
-    }
-    val buffer = pkg.buffer
-    return Material.Builder().payload(buffer, buffer.remaining()).build(engine)
   }
 }
 

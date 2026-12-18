@@ -1,6 +1,7 @@
 package com.example.viewer_flutter
 
 import com.example.viewer_flutter.renderer.geometry.GlbBinaryPacker
+import com.example.viewer_flutter.renderer.materials.LumenMaterialCache
 import com.example.viewer_flutter.renderer.optimizer.BuildingStreamingSplitter
 import com.example.viewer_flutter.renderer.optimizer.ExteriorHlodBuilder
 import com.example.viewer_flutter.renderer.optimizer.GlbDrawCallConsolidator
@@ -658,5 +659,18 @@ class GlbMinimalDrawCallConsolidatorTest {
     )
     assertTrue("Expected 5 unique verts after welding duplicate at UTM coords, got ${res.uniqueVerts}", res.uniqueVerts == 5)
     assertTrue("Expected 6 valid indices (2 valid tris, malformed tri skipped), got ${res.validIndexCount}", res.validIndexCount == 6)
+  }
+
+  @Test
+  fun materialCacheKeyIsDeterministicAndIsolated() {
+    val k1 = LumenMaterialCache.makeCacheKey("LumenAutoFacade", 1, "shader_v1")
+    val k2 = LumenMaterialCache.makeCacheKey("LumenAutoFacade", 1, "shader_v1")
+    val kDiffFl = LumenMaterialCache.makeCacheKey("LumenAutoFacade", 2, "shader_v1")
+    val kDiffSig = LumenMaterialCache.makeCacheKey("LumenAutoFacade", 1, "shader_v2")
+    val kDiffName = LumenMaterialCache.makeCacheKey("LumenAutoPlaza", 1, "shader_v1")
+    assertTrue("Expected deterministic cache key", k1 == k2 && k1.startsWith("LumenAutoFacade_fl1_"))
+    assertTrue("Expected feature level isolation", k1 != kDiffFl)
+    assertTrue("Expected signature invalidation", k1 != kDiffSig)
+    assertTrue("Expected shader name isolation", k1 != kDiffName)
   }
 }

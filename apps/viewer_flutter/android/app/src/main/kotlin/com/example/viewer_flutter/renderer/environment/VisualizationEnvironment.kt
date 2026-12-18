@@ -13,6 +13,7 @@ import com.google.android.filament.VertexBuffer
 import com.google.android.filament.filamat.MaterialBuilder
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
+import com.example.viewer_flutter.renderer.materials.LumenMaterialCache
 import com.example.viewer_flutter.renderer.materials.SURFACE_RELIEF_SHADER
 import com.example.viewer_flutter.renderer.viewport.VisualizationCameraPose
 import com.example.viewer_flutter.renderer.sky.VisualizationSky
@@ -58,7 +59,7 @@ internal class VisualizationEnvironment(
     skyModule.load()
 
     if (includeEntourage) {
-      ground = material("LumenSiteGround", MaterialBuilder.Shading.LIT) {
+      ground = material("LumenSiteGround", MaterialBuilder.Shading.LIT, "ground|uv0|${GROUND_SHADER.length}|v1") {
         require(MaterialBuilder.VertexAttribute.UV0)
         uniformParameter(MaterialBuilder.UniformType.FLOAT2, "footprint")
         uniformParameter(MaterialBuilder.UniformType.FLOAT, "roadEdge")
@@ -152,7 +153,7 @@ internal class VisualizationEnvironment(
   private fun addAtmosphere() {
     // Shadow-receiving slices approximate sun scattering through a shallow dust volume.
     // They share one material and allocate no extra render targets or animated textures.
-    val volume = material("LumenAtmosphericScattering", MaterialBuilder.Shading.LIT) {
+    val volume = material("LumenAtmosphericScattering", MaterialBuilder.Shading.LIT, "atmo|uv0|fade|ds1|dw0|${ATMOSPHERE_SHADER.length}|v1") {
       require(MaterialBuilder.VertexAttribute.UV0)
       blending(MaterialBuilder.BlendingMode.FADE)
       doubleSided(true)
@@ -233,21 +234,23 @@ internal class VisualizationEnvironment(
   private fun material(
     name: String,
     shading: MaterialBuilder.Shading,
+    signature: String,
     configure: MaterialBuilder.() -> Unit,
   ): MaterialInstance {
-    val pkg = MaterialBuilder().name(name)
-      .shading(shading)
-      .targetApi(MaterialBuilder.TargetApi.OPENGL)
-      .platform(MaterialBuilder.Platform.MOBILE)
-      .optimization(MaterialBuilder.Optimization.NONE)
-      .flipUV(false)
-      .apply(configure)
-      .build(engine)
-    check(pkg.isValid) { "Could not compile $name" }
-    val payload = pkg.buffer
-    val material = Material.Builder().payload(payload, payload.remaining()).build(engine)
-    materials.add(material)
-    return material.createInstance().also(instances::add)
+    val mat = checkNotNull(
+      LumenMaterialCache.getOrCompile(engine, name, "${shading.name}|flip0|$signature") { fl ->
+        MaterialBuilder().name(name)
+          .shading(shading)
+          .targetApi(MaterialBuilder.TargetApi.OPENGL)
+          .platform(MaterialBuilder.Platform.MOBILE)
+          .optimization(MaterialBuilder.Optimization.NONE)
+          .flipUV(false)
+          .apply(configure)
+          .build(fl)
+      },
+    ) { "Could not compile $name" }
+    materials.add(mat)
+    return mat.createInstance().also(instances::add)
   }
 
   private fun quad(data: FloatArray, box: Box, material: MaterialInstance, groundPlane: Boolean) {
@@ -310,7 +313,7 @@ internal class VisualizationEnvironment(
     val batches = visualizationEntourage(half[0], half[2], roadEdge)
     for (batch in batches) {
       val lamps = batch.name == "StreetLamp"
-      val material = material("Lumen${batch.name}", MaterialBuilder.Shading.LIT) {
+      val material = material("Lumen${batch.name}", MaterialBuilder.Shading.LIT, "entourage|col|rough|emis|v1") {
         require(MaterialBuilder.VertexAttribute.COLOR)
         uniformParameter(MaterialBuilder.UniformType.FLOAT, "roughness")
         uniformParameter(MaterialBuilder.UniformType.FLOAT, "emission")

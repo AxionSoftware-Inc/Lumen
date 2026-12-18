@@ -1,6 +1,7 @@
 package com.example.viewer_flutter.renderer.city
 
 import android.util.Log
+import com.example.viewer_flutter.renderer.materials.LumenMaterialCache
 import com.google.android.filament.Box
 import com.google.android.filament.Engine
 import com.google.android.filament.EntityManager
@@ -110,40 +111,42 @@ internal class VisualizationBackgroundCity(
     if (cityMaterial != null && roadMaterial != null) return
     MaterialBuilder.init()
     if (cityMaterial == null) {
-      val pkg = MaterialBuilder().name("LumenBackgroundCity")
-        .shading(MaterialBuilder.Shading.LIT)
-        .platform(MaterialBuilder.Platform.MOBILE)
-        .targetApi(MaterialBuilder.TargetApi.OPENGL)
-        .optimization(MaterialBuilder.Optimization.NONE)
-        .require(MaterialBuilder.VertexAttribute.TANGENTS)
-        .require(MaterialBuilder.VertexAttribute.COLOR)
-        .uniformParameter(MaterialBuilder.UniformType.FLOAT, "floorScale")
-        .uniformParameter(MaterialBuilder.UniformType.FLOAT4, "buildingLight")
-        .material(CityShaders.BG_CITY_SHADER)
-        .build(engine)
-      check(pkg.isValid) { "Could not compile LumenBackgroundCity" }
-      val payload = pkg.buffer
-      val mat = Material.Builder().payload(payload, payload.remaining()).build(engine)
+      val mat = checkNotNull(
+        LumenMaterialCache.getOrCompile(engine, "LumenBackgroundCity", "bgcity|tan|col|${CityShaders.BG_CITY_SHADER}") { fl ->
+          MaterialBuilder().name("LumenBackgroundCity")
+            .shading(MaterialBuilder.Shading.LIT)
+            .platform(MaterialBuilder.Platform.MOBILE)
+            .targetApi(MaterialBuilder.TargetApi.OPENGL)
+            .optimization(MaterialBuilder.Optimization.NONE)
+            .require(MaterialBuilder.VertexAttribute.TANGENTS)
+            .require(MaterialBuilder.VertexAttribute.COLOR)
+            .uniformParameter(MaterialBuilder.UniformType.FLOAT, "floorScale")
+            .uniformParameter(MaterialBuilder.UniformType.FLOAT4, "buildingLight")
+            .material(CityShaders.BG_CITY_SHADER)
+            .build(fl)
+        },
+      ) { "Could not compile LumenBackgroundCity" }
       cityMaterial = mat
       cityInstance = mat.createInstance().apply {
         setParameter("buildingLight", buildingLight[0], buildingLight[1], buildingLight[2], buildingLight[3])
       }
     }
     if (roadMaterial == null) {
-      val pkg = MaterialBuilder().name("LumenCityRoads")
-        .shading(MaterialBuilder.Shading.LIT)
-        .platform(MaterialBuilder.Platform.MOBILE)
-        .targetApi(MaterialBuilder.TargetApi.OPENGL)
-        .optimization(MaterialBuilder.Optimization.NONE)
-        .require(MaterialBuilder.VertexAttribute.TANGENTS)
-        .require(MaterialBuilder.VertexAttribute.UV0)
-        .uniformParameter(MaterialBuilder.UniformType.FLOAT, "streetGlow")
-        .uniformParameter(MaterialBuilder.UniformType.FLOAT, "lampSpacing")
-        .material(CityShaders.CITY_ROAD_SHADER)
-        .build(engine)
-      check(pkg.isValid) { "Could not compile LumenCityRoads" }
-      val payload = pkg.buffer
-      val mat = Material.Builder().payload(payload, payload.remaining()).build(engine)
+      val mat = checkNotNull(
+        LumenMaterialCache.getOrCompile(engine, "LumenCityRoads", "bgroads|tan|uv0|${CityShaders.CITY_ROAD_SHADER}") { fl ->
+          MaterialBuilder().name("LumenCityRoads")
+            .shading(MaterialBuilder.Shading.LIT)
+            .platform(MaterialBuilder.Platform.MOBILE)
+            .targetApi(MaterialBuilder.TargetApi.OPENGL)
+            .optimization(MaterialBuilder.Optimization.NONE)
+            .require(MaterialBuilder.VertexAttribute.TANGENTS)
+            .require(MaterialBuilder.VertexAttribute.UV0)
+            .uniformParameter(MaterialBuilder.UniformType.FLOAT, "streetGlow")
+            .uniformParameter(MaterialBuilder.UniformType.FLOAT, "lampSpacing")
+            .material(CityShaders.CITY_ROAD_SHADER)
+            .build(fl)
+        },
+      ) { "Could not compile LumenCityRoads" }
       roadMaterial = mat
       roadInstance = mat.createInstance().apply {
         setParameter("streetGlow", streetGlow * config.streetLightIntensity)

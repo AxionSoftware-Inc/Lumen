@@ -21,6 +21,7 @@ import kotlin.math.cos
 import kotlin.math.max
 import kotlin.math.sin
 import kotlin.random.Random
+import com.example.viewer_flutter.renderer.materials.LumenMaterialCache
 import com.example.viewer_flutter.renderer.viewport.VisualizationCameraPose
 
 /** Site vegetation shares species geometry and a cutout atlas across detail levels. */
@@ -350,22 +351,24 @@ internal class VisualizationFoliage(
     shader: String,
     configure: MaterialBuilder.() -> Unit = {},
   ): Material {
-    val builder = MaterialBuilder().name(name)
-      .shading(MaterialBuilder.Shading.LIT)
-      .doubleSided(doubleSided)
-      .targetApi(MaterialBuilder.TargetApi.OPENGL)
-      .platform(MaterialBuilder.Platform.MOBILE)
-      .optimization(MaterialBuilder.Optimization.NONE)
-      .flipUV(false)
-      .require(MaterialBuilder.VertexAttribute.UV0)
-      .require(MaterialBuilder.VertexAttribute.COLOR)
-    if (masked) {
-      builder.blending(MaterialBuilder.BlendingMode.MASKED).maskThreshold(0.32f)
-    }
-    val pkg = builder.apply(configure).material(shader).build(engine)
-    check(pkg.isValid) { "Could not compile $name" }
-    val payload = pkg.buffer
-    return Material.Builder().payload(payload, payload.remaining()).build(engine).also(materials::add)
+    val mat = checkNotNull(
+      LumenMaterialCache.getOrCompile(engine, name, "foliage|m=$masked|ds=$doubleSided|$shader") { fl ->
+        val builder = MaterialBuilder().name(name)
+          .shading(MaterialBuilder.Shading.LIT)
+          .doubleSided(doubleSided)
+          .targetApi(MaterialBuilder.TargetApi.OPENGL)
+          .platform(MaterialBuilder.Platform.MOBILE)
+          .optimization(MaterialBuilder.Optimization.NONE)
+          .flipUV(false)
+          .require(MaterialBuilder.VertexAttribute.UV0)
+          .require(MaterialBuilder.VertexAttribute.COLOR)
+        if (masked) {
+          builder.blending(MaterialBuilder.BlendingMode.MASKED).maskThreshold(0.32f)
+        }
+        builder.apply(configure).material(shader).build(fl)
+      },
+    ) { "Could not compile $name" }
+    return mat.also(materials::add)
   }
 
   private fun uploadBatch(

@@ -36,30 +36,29 @@ internal class ClayMaterialOverride(
     val manager = engine.renderableManager
     if (enabled) {
       if (clayInstance == null) {
-        MaterialBuilder.init()
-        val pkg = MaterialBuilder()
-          .name("LumenClayOverride")
-          // Interior shell meshes often have outward winding and two-sided glTF materials.
-          .culling(MaterialBuilder.CullingMode.NONE)
-          .doubleSided(true)
-          .shading(MaterialBuilder.Shading.LIT)
-          .targetApi(MaterialBuilder.TargetApi.OPENGL)
-          .platform(MaterialBuilder.Platform.MOBILE)
-          .optimization(MaterialBuilder.Optimization.NONE)
-          .material(
-            """
-            void material(inout MaterialInputs material) {
-                prepareMaterial(material);
-                material.baseColor = float4(0.64, 0.635, 0.625, 1.0);
-                material.roughness = 0.86;
-                material.metallic = 0.0;
-                material.reflectance = 0.28;
-            }
-            """.trimIndent(),
-          )
-          .build(engine.activeFeatureLevel)
-        pkg.buffer.rewind()
-        val mat = Material.Builder().payload(pkg.buffer, pkg.buffer.remaining()).build(engine)
+        val mat = LumenMaterialCache.getOrCompile(engine, "LumenClayOverride", CLAY_SIG) { fl ->
+          MaterialBuilder()
+            .name("LumenClayOverride")
+            // Interior shell meshes often have outward winding and two-sided glTF materials.
+            .culling(MaterialBuilder.CullingMode.NONE)
+            .doubleSided(true)
+            .shading(MaterialBuilder.Shading.LIT)
+            .targetApi(MaterialBuilder.TargetApi.OPENGL)
+            .platform(MaterialBuilder.Platform.MOBILE)
+            .optimization(MaterialBuilder.Optimization.NONE)
+            .material(
+              """
+              void material(inout MaterialInputs material) {
+                  prepareMaterial(material);
+                  material.baseColor = float4(0.64, 0.635, 0.625, 1.0);
+                  material.roughness = 0.86;
+                  material.metallic = 0.0;
+                  material.reflectance = 0.28;
+              }
+              """.trimIndent(),
+            )
+            .build(fl)
+        } ?: return
         clayMaterial = mat
         clayInstance = mat.createInstance()
       }
@@ -159,5 +158,9 @@ internal class ClayMaterialOverride(
     clayInstance = null
     clayMaterial?.let { engine.destroyMaterial(it) }
     clayMaterial = null
+  }
+
+  private companion object {
+    const val CLAY_SIG = "clay|cull=NONE|ds=1|lit|opt=NONE|v1"
   }
 }

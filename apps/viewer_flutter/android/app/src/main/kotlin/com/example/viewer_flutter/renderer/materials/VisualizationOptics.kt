@@ -9,6 +9,7 @@ import com.google.android.filament.Texture
 import com.google.android.filament.TextureSampler
 import com.google.android.filament.android.TextureHelper
 import com.google.android.filament.filamat.MaterialBuilder
+import com.google.android.filament.filamat.MaterialPackage
 import java.nio.ByteBuffer
 import java.util.Locale
 import kotlin.math.PI
@@ -161,49 +162,66 @@ internal class VisualizationOptics(private val engine: Engine) {
   }
 
   private fun buildMaterial(water: Boolean): Material? {
-    MaterialBuilder.init()
-    val builder = MaterialBuilder()
-      .name(if (water) "LumenWater" else "LumenGlazing")
-      .shading(MaterialBuilder.Shading.LIT)
-      .refractionMode(MaterialBuilder.RefractionMode.NONE)
-      .reflectionMode(MaterialBuilder.ReflectionMode.DEFAULT)
-      .blending(if (water) MaterialBuilder.BlendingMode.OPAQUE else MaterialBuilder.BlendingMode.TRANSPARENT)
-      .doubleSided(true)
-      .depthWrite(water)
-      .specularAntiAliasing(water)
-      .platform(MaterialBuilder.Platform.MOBILE)
-      .targetApi(MaterialBuilder.TargetApi.OPENGL)
-      .optimization(MaterialBuilder.Optimization.PERFORMANCE)
-    if (water) {
-      for (name in listOf("rippleMap", "planarMap", "shoreMap")) {
-        builder.samplerParameter(
-          MaterialBuilder.SamplerType.SAMPLER_2D, MaterialBuilder.SamplerFormat.FLOAT,
-          MaterialBuilder.ParameterPrecision.DEFAULT, name,
-        )
+    val name = if (water) "LumenWater" else "LumenGlazing"
+    val sig = shaderSignature(water)
+    return LumenMaterialCache.getOrCompile(engine, name, sig) { fl ->
+      buildPackage(water, fl)
+    }
+  }
+
+  companion object {
+    private fun shaderSignature(water: Boolean): String =
+      if (water) "water|ds=1|dw=1|aa=1|opt=PERF|$WATER_SHADER" else "glass|ds=1|dw=0|blend=T|opt=PERF|$GLASS_SHADER"
+
+    private fun buildPackage(water: Boolean, featureLevel: Engine.FeatureLevel): MaterialPackage {
+      val builder = MaterialBuilder()
+        .name(if (water) "LumenWater" else "LumenGlazing")
+        .shading(MaterialBuilder.Shading.LIT)
+        .refractionMode(MaterialBuilder.RefractionMode.NONE)
+        .reflectionMode(MaterialBuilder.ReflectionMode.DEFAULT)
+        .blending(if (water) MaterialBuilder.BlendingMode.OPAQUE else MaterialBuilder.BlendingMode.TRANSPARENT)
+        .doubleSided(true)
+        .depthWrite(water)
+        .specularAntiAliasing(water)
+        .platform(MaterialBuilder.Platform.MOBILE)
+        .targetApi(MaterialBuilder.TargetApi.OPENGL)
+        .optimization(MaterialBuilder.Optimization.PERFORMANCE)
+      if (water) {
+        for (name in listOf("rippleMap", "planarMap", "shoreMap")) {
+          builder.samplerParameter(
+            MaterialBuilder.SamplerType.SAMPLER_2D, MaterialBuilder.SamplerFormat.FLOAT,
+            MaterialBuilder.ParameterPrecision.DEFAULT, name,
+          )
+        }
+        builder
+          .uniformParameter(MaterialBuilder.UniformType.FLOAT, "planarEnabled")
+          .uniformParameter(MaterialBuilder.UniformType.FLOAT, "exportTime")
+          .uniformParameter(MaterialBuilder.UniformType.FLOAT, "reflectionHeight")
+          .uniformParameter(MaterialBuilder.UniformType.FLOAT, "shoreEnabled")
+          .uniformParameter(MaterialBuilder.UniformType.FLOAT, "shoreHeight")
+          .uniformParameter(MaterialBuilder.UniformType.FLOAT4, "shoreOriginScale")
+      } else {
+        builder
+          .uniformParameter(MaterialBuilder.UniformType.FLOAT, "roughness")
+          .uniformParameter(MaterialBuilder.UniformType.FLOAT, "transmission")
+          .uniformParameter(MaterialBuilder.UniformType.FLOAT3, "absorption")
+          .uniformParameter(MaterialBuilder.UniformType.FLOAT4, "buildingLight")
+          .uniformParameter(MaterialBuilder.UniformType.FLOAT, "officeInterior")
+          .uniformParameter(MaterialBuilder.UniformType.FLOAT, "fastMotion")
       }
-      builder
-        .uniformParameter(MaterialBuilder.UniformType.FLOAT, "planarEnabled")
-        .uniformParameter(MaterialBuilder.UniformType.FLOAT, "exportTime")
-        .uniformParameter(MaterialBuilder.UniformType.FLOAT, "reflectionHeight")
-        .uniformParameter(MaterialBuilder.UniformType.FLOAT, "shoreEnabled")
-        .uniformParameter(MaterialBuilder.UniformType.FLOAT, "shoreHeight")
-        .uniformParameter(MaterialBuilder.UniformType.FLOAT4, "shoreOriginScale")
-    } else {
-      builder
-        .uniformParameter(MaterialBuilder.UniformType.FLOAT, "roughness")
-        .uniformParameter(MaterialBuilder.UniformType.FLOAT, "transmission")
-        .uniformParameter(MaterialBuilder.UniformType.FLOAT3, "absorption")
-        .uniformParameter(MaterialBuilder.UniformType.FLOAT4, "buildingLight")
-        .uniformParameter(MaterialBuilder.UniformType.FLOAT, "officeInterior")
-        .uniformParameter(MaterialBuilder.UniformType.FLOAT, "fastMotion")
+      return builder.material(if (water) WATER_SHADER else GLASS_SHADER).build(featureLevel)
     }
-    val pkg = builder.material(if (water) WATER_SHADER else GLASS_SHADER).build(engine)
-    if (!pkg.isValid) {
-      Log.w("LumenSample", "Could not build ${if (water) "water" else "glazing"} material")
-      return null
+
+    fun prewarmShaders(featureLevel: Engine.FeatureLevel, includeWater: Boolean) {
+      LumenMaterialCache.prewarmBytes("LumenGlazing", featureLevel, shaderSignature(false)) {
+        buildPackage(water = false, featureLevel = it)
+      }
+      if (includeWater) {
+        LumenMaterialCache.prewarmBytes("LumenWater", featureLevel, shaderSignature(true)) {
+          buildPackage(water = true, featureLevel = it)
+        }
+      }
     }
-    val data = pkg.buffer
-    return Material.Builder().payload(data, data.remaining()).build(engine)
   }
 
   private fun buildRippleTexture(): Texture {

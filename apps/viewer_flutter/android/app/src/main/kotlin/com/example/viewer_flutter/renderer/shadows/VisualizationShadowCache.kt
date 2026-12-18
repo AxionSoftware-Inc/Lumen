@@ -19,6 +19,7 @@ import kotlin.math.max
 import kotlin.math.min
 import com.example.viewer_flutter.renderer.geometry.TexturedGltfAsset
 import com.example.viewer_flutter.renderer.environment.VisualizationEnvironment
+import com.example.viewer_flutter.renderer.materials.LumenMaterialCache
 
 /**
  * Light-state-cached silky Indirect Canopy AO & floor contact shadow pool.
@@ -343,35 +344,33 @@ internal class VisualizationShadowCache(
     shadowTexture = tex
 
     if (material == null) {
-      MaterialBuilder.init()
-      val pkg = MaterialBuilder()
-        .name("LumenCachedShadowQuad")
-        .shading(MaterialBuilder.Shading.UNLIT)
-        .blending(MaterialBuilder.BlendingMode.TRANSPARENT)
-        .culling(MaterialBuilder.CullingMode.NONE)
-        .doubleSided(true)
-        .depthWrite(false)
-        .targetApi(MaterialBuilder.TargetApi.OPENGL)
-        .platform(MaterialBuilder.Platform.MOBILE)
-        .optimization(MaterialBuilder.Optimization.NONE)
-        .require(MaterialBuilder.VertexAttribute.UV0)
-        .samplerParameter(
-          MaterialBuilder.SamplerType.SAMPLER_2D,
-          MaterialBuilder.SamplerFormat.FLOAT,
-          MaterialBuilder.ParameterPrecision.DEFAULT,
-          "shadowMap",
-        )
-        .material(
-          """
-          void material(inout MaterialInputs material) {
-              prepareMaterial(material);
-              material.baseColor = texture(materialParams_shadowMap, getUV0());
-          }
-          """.trimIndent(),
-        )
-        .build(engine.activeFeatureLevel)
-      pkg.buffer.rewind()
-      val mat = Material.Builder().payload(pkg.buffer, pkg.buffer.remaining()).build(engine)
+      val shaderSrc = """
+        void material(inout MaterialInputs material) {
+            prepareMaterial(material);
+            material.baseColor = texture(materialParams_shadowMap, getUV0());
+        }
+      """.trimIndent()
+      val mat = LumenMaterialCache.getOrCompile(engine, "LumenCachedShadowQuad", "shadowQuad|unlit|trans|ds=1|dw=0|$shaderSrc") { fl ->
+        MaterialBuilder()
+          .name("LumenCachedShadowQuad")
+          .shading(MaterialBuilder.Shading.UNLIT)
+          .blending(MaterialBuilder.BlendingMode.TRANSPARENT)
+          .culling(MaterialBuilder.CullingMode.NONE)
+          .doubleSided(true)
+          .depthWrite(false)
+          .targetApi(MaterialBuilder.TargetApi.OPENGL)
+          .platform(MaterialBuilder.Platform.MOBILE)
+          .optimization(MaterialBuilder.Optimization.NONE)
+          .require(MaterialBuilder.VertexAttribute.UV0)
+          .samplerParameter(
+            MaterialBuilder.SamplerType.SAMPLER_2D,
+            MaterialBuilder.SamplerFormat.FLOAT,
+            MaterialBuilder.ParameterPrecision.DEFAULT,
+            "shadowMap",
+          )
+          .material(shaderSrc)
+          .build(fl)
+      } ?: return
       material = mat
       materialInstance = mat.createInstance()
     }

@@ -19,6 +19,7 @@ import kotlin.math.floor
 import kotlin.math.sin
 import kotlin.math.tan
 import com.example.viewer_flutter.renderer.environment.PROCEDURAL_SKY_LAYER
+import com.example.viewer_flutter.renderer.materials.LumenMaterialCache
 
 /**
  * Dedicated procedural sky and atmosphere module.
@@ -48,37 +49,11 @@ internal class VisualizationSky(
   private var cloudTexture: Texture? = null
 
   fun load() {
-    MaterialBuilder.init()
-    val pkg = MaterialBuilder().name("LumenProceduralSky")
-      .shading(MaterialBuilder.Shading.UNLIT)
-      .vertexDomain(MaterialBuilder.VertexDomain.DEVICE)
-      .culling(MaterialBuilder.CullingMode.NONE)
-      .depthWrite(false)
-      .targetApi(MaterialBuilder.TargetApi.OPENGL)
-      .platform(MaterialBuilder.Platform.MOBILE)
-      .optimization(MaterialBuilder.Optimization.NONE)
-      .flipUV(false)
-      .require(MaterialBuilder.VertexAttribute.UV0)
-      .uniformParameter(MaterialBuilder.UniformType.FLOAT3, "forward")
-      .uniformParameter(MaterialBuilder.UniformType.FLOAT3, "right")
-      .uniformParameter(MaterialBuilder.UniformType.FLOAT3, "up")
-      .uniformParameter(MaterialBuilder.UniformType.FLOAT3, "sun")
-      .uniformParameter(MaterialBuilder.UniformType.FLOAT3, "horizon")
-      .uniformParameter(MaterialBuilder.UniformType.FLOAT3, "zenith")
-      .uniformParameter(MaterialBuilder.UniformType.FLOAT3, "sunset")
-      .uniformParameter(MaterialBuilder.UniformType.FLOAT4, "skyParams")
-      .uniformParameter(MaterialBuilder.UniformType.FLOAT4, "skyTint")
-      .uniformParameter(MaterialBuilder.UniformType.FLOAT2, "lightPhase")
-      .uniformParameter(MaterialBuilder.UniformType.FLOAT, "backdropMode")
-      .samplerParameter(
-        MaterialBuilder.SamplerType.SAMPLER_2D, MaterialBuilder.SamplerFormat.FLOAT,
-        MaterialBuilder.ParameterPrecision.DEFAULT, "cloudNoise",
-      )
-      .material(PROCEDURAL_SKY_SHADER)
-      .build(engine)
-    check(pkg.isValid) { "Could not compile LumenProceduralSky" }
-    val payload = pkg.buffer
-    val mat = Material.Builder().payload(payload, payload.remaining()).build(engine)
+    val mat = checkNotNull(
+      LumenMaterialCache.getOrCompile(engine, "LumenProceduralSky", SKY_SIG) { fl ->
+        buildSkyPackage(fl)
+      },
+    ) { "Could not compile LumenProceduralSky" }
     material = mat
     val clouds = buildCloudNoise(engine).also { cloudTexture = it }
     val inst = mat.createInstance().apply {
@@ -254,6 +229,43 @@ internal class VisualizationSky(
     instance?.let(engine::destroyMaterialInstance); instance = null
     material?.let(engine::destroyMaterial); material = null
     cloudTexture?.let(engine::destroyTexture); cloudTexture = null
+  }
+
+  companion object {
+    private const val SKY_SIG = "sky|unlit|device|cull=NONE|dw=0|$PROCEDURAL_SKY_SHADER"
+
+    private fun buildSkyPackage(featureLevel: Engine.FeatureLevel) =
+      MaterialBuilder().name("LumenProceduralSky")
+        .shading(MaterialBuilder.Shading.UNLIT)
+        .vertexDomain(MaterialBuilder.VertexDomain.DEVICE)
+        .culling(MaterialBuilder.CullingMode.NONE)
+        .depthWrite(false)
+        .targetApi(MaterialBuilder.TargetApi.OPENGL)
+        .platform(MaterialBuilder.Platform.MOBILE)
+        .optimization(MaterialBuilder.Optimization.NONE)
+        .flipUV(false)
+        .require(MaterialBuilder.VertexAttribute.UV0)
+        .uniformParameter(MaterialBuilder.UniformType.FLOAT3, "forward")
+        .uniformParameter(MaterialBuilder.UniformType.FLOAT3, "right")
+        .uniformParameter(MaterialBuilder.UniformType.FLOAT3, "up")
+        .uniformParameter(MaterialBuilder.UniformType.FLOAT3, "sun")
+        .uniformParameter(MaterialBuilder.UniformType.FLOAT3, "horizon")
+        .uniformParameter(MaterialBuilder.UniformType.FLOAT3, "zenith")
+        .uniformParameter(MaterialBuilder.UniformType.FLOAT3, "sunset")
+        .uniformParameter(MaterialBuilder.UniformType.FLOAT4, "skyParams")
+        .uniformParameter(MaterialBuilder.UniformType.FLOAT4, "skyTint")
+        .uniformParameter(MaterialBuilder.UniformType.FLOAT2, "lightPhase")
+        .uniformParameter(MaterialBuilder.UniformType.FLOAT, "backdropMode")
+        .samplerParameter(
+          MaterialBuilder.SamplerType.SAMPLER_2D, MaterialBuilder.SamplerFormat.FLOAT,
+          MaterialBuilder.ParameterPrecision.DEFAULT, "cloudNoise",
+        )
+        .material(PROCEDURAL_SKY_SHADER)
+        .build(featureLevel)
+
+    fun prewarmShaders(featureLevel: Engine.FeatureLevel) {
+      LumenMaterialCache.prewarmBytes("LumenProceduralSky", featureLevel, SKY_SIG) { buildSkyPackage(it) }
+    }
   }
 }
 

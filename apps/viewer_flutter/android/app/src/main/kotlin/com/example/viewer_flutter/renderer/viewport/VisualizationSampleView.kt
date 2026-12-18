@@ -18,7 +18,12 @@ import com.example.viewer_flutter.renderer.export.VisualizationMediaExporter
 import com.example.viewer_flutter.renderer.geometry.TexturedGltfAsset
 import com.example.viewer_flutter.renderer.optimizer.VisualizationAutoOptimizer
 import com.example.viewer_flutter.renderer.lighting.SceneLightingDirector
+import com.example.viewer_flutter.renderer.materials.LumenMaterialCache
 import com.example.viewer_flutter.renderer.materials.MaterialFinish
+import com.example.viewer_flutter.renderer.materials.ViewportMaterial
+import com.example.viewer_flutter.renderer.materials.VisualizationAutoFacade
+import com.example.viewer_flutter.renderer.materials.VisualizationOptics
+import com.example.viewer_flutter.renderer.sky.VisualizationSky
 import com.google.android.filament.Camera
 import com.google.android.filament.Engine
 import com.google.android.filament.EntityManager
@@ -288,6 +293,7 @@ internal class VisualizationSampleView(
       invertHorizontal = invertHorizontalOrbit,
       fov = cameraFov,
     )
+    LumenMaterialCache.init(context)
     loadInitialScene()
     touchController.attachTo(surface)
     channelBridge = VisualizationChannelBridge(messenger, platformViewId, this)
@@ -299,8 +305,24 @@ internal class VisualizationSampleView(
   private fun loadInitialScene() {
     val cacheIdentity = buildCacheIdentity()
     val sourceFile = filePath?.takeIf { it.isNotBlank() }?.let(::File)
+    val featureLevel = engine.activeFeatureLevel
     Thread({
       try {
+        val prewarmThread = Thread({
+          VisualizationSky.prewarmShaders(featureLevel)
+          VisualizationOptics.prewarmShaders(featureLevel, includeWater = isExterior)
+          if (isExterior) {
+            ViewportMaterial.prewarmShaders(featureLevel)
+            VisualizationAutoFacade.prewarmShaders(featureLevel)
+            ViewportMaterial.prewarmBundledEtc2(
+              openAsset = { path -> context.assets.open("flutter_assets/$path") },
+              presets = listOf(ViewportMaterial.ASPHALT, ViewportMaterial.CONCRETE, ViewportMaterial.LIMESTONE),
+            )
+          }
+        }, "lumen-mat-prewarm").apply {
+          isDaemon = true
+          start()
+        }
         val opt = VisualizationAutoOptimizer.optimizeFromFile(
           context = context,
           cacheIdentity = cacheIdentity,
@@ -314,6 +336,7 @@ internal class VisualizationSampleView(
             if (!isDisposed) loadingLabel.text = "$stage ($pct%)"
           }
         }
+        runCatching { prewarmThread.join(12_000L) }
         container.post {
           if (!isDisposed) finishSceneInitialization(opt)
         }

@@ -4,6 +4,7 @@ import android.os.Handler
 import android.os.Looper
 import android.os.Process
 import android.util.Log
+import com.example.viewer_flutter.renderer.materials.LumenMaterialCache
 import com.example.viewer_flutter.renderer.materials.VisualizationGlbMaterials
 import com.google.android.filament.Box
 import com.google.android.filament.Engine
@@ -239,19 +240,19 @@ internal class ShadowProxyController(private val engine: Engine, private val sce
   }
 
   private fun buildMaterial(): Material {
-    MaterialBuilder.init()
-    val compiled = MaterialBuilder().name("LumenOpaqueShadowProxy")
-      .platform(MaterialBuilder.Platform.MOBILE)
-      .targetApi(MaterialBuilder.TargetApi.OPENGL)
-      .optimization(MaterialBuilder.Optimization.NONE)
-      .shading(MaterialBuilder.Shading.LIT)
-      .colorWrite(false)
-      .depthWrite(true)
-      .material("void material(inout MaterialInputs material) { prepareMaterial(material); }")
-      .build(engine.activeFeatureLevel)
-    val buffer = compiled.buffer
-    buffer.rewind()
-    return Material.Builder().payload(buffer, buffer.remaining()).build(engine)
+    return checkNotNull(
+      LumenMaterialCache.getOrCompile(engine, "LumenOpaqueShadowProxy", "lit|cw0|dw1|opt=NONE|v1") { fl ->
+        MaterialBuilder().name("LumenOpaqueShadowProxy")
+          .platform(MaterialBuilder.Platform.MOBILE)
+          .targetApi(MaterialBuilder.TargetApi.OPENGL)
+          .optimization(MaterialBuilder.Optimization.NONE)
+          .shading(MaterialBuilder.Shading.LIT)
+          .colorWrite(false)
+          .depthWrite(true)
+          .material("void material(inout MaterialInputs material) { prepareMaterial(material); }")
+          .build(fl)
+      },
+    ) { "Could not compile LumenOpaqueShadowProxy" }
   }
 
   fun setVisible(source: Int, visible: Boolean) {

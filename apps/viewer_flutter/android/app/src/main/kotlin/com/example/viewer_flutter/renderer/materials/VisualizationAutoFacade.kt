@@ -6,6 +6,7 @@ import com.google.android.filament.Engine
 import com.google.android.filament.Material
 import com.google.android.filament.MaterialInstance
 import com.google.android.filament.filamat.MaterialBuilder
+import com.google.android.filament.filamat.MaterialPackage
 import com.google.android.filament.gltfio.FilamentAsset
 import kotlin.math.abs
 import kotlin.math.max
@@ -192,42 +193,15 @@ internal class VisualizationAutoFacade(private val engine: Engine) {
     }
   }
 
-  private fun buildFacadeMaterial(): Material? {
-    MaterialBuilder.init()
-    val pkg = MaterialBuilder()
-      .name("LumenAutoFacade")
-      .shading(MaterialBuilder.Shading.LIT)
-      .doubleSided(true)
-      .specularAntiAliasing(true)
-      .platform(MaterialBuilder.Platform.MOBILE)
-      .targetApi(MaterialBuilder.TargetApi.OPENGL)
-      .optimization(MaterialBuilder.Optimization.PERFORMANCE)
-      .uniformParameter(MaterialBuilder.UniformType.FLOAT4, "facadeParams")
-      .uniformParameter(MaterialBuilder.UniformType.FLOAT4, "buildingLight")
-      .material(AUTO_FACADE_SHADER)
-      .build(engine.activeFeatureLevel)
-    if (!pkg.isValid) return null
-    pkg.buffer.rewind()
-    return Material.Builder().payload(pkg.buffer, pkg.buffer.remaining()).build(engine)
-  }
+  private fun buildFacadeMaterial(): Material? =
+    LumenMaterialCache.getOrCompile(engine, "LumenAutoFacade", FACADE_SIG) { fl ->
+      buildFacadePackage(fl)
+    }
 
-  private fun buildPlazaMaterial(): Material? {
-    MaterialBuilder.init()
-    val pkg = MaterialBuilder()
-      .name("LumenAutoPlaza")
-      .shading(MaterialBuilder.Shading.LIT)
-      .doubleSided(true)
-      .specularAntiAliasing(true)
-      .platform(MaterialBuilder.Platform.MOBILE)
-      .targetApi(MaterialBuilder.TargetApi.OPENGL)
-      .optimization(MaterialBuilder.Optimization.PERFORMANCE)
-      .uniformParameter(MaterialBuilder.UniformType.FLOAT, "tileSize")
-      .material(AUTO_PLAZA_SHADER)
-      .build(engine.activeFeatureLevel)
-    if (!pkg.isValid) return null
-    pkg.buffer.rewind()
-    return Material.Builder().payload(pkg.buffer, pkg.buffer.remaining()).build(engine)
-  }
+  private fun buildPlazaMaterial(): Material? =
+    LumenMaterialCache.getOrCompile(engine, "LumenAutoPlaza", PLAZA_SIG) { fl ->
+      buildPlazaPackage(fl)
+    }
 
   fun destroy() {
     instances.forEach(engine::destroyMaterialInstance)
@@ -236,6 +210,43 @@ internal class VisualizationAutoFacade(private val engine: Engine) {
     facadeMaterial = null
     plazaMaterial?.let(engine::destroyMaterial)
     plazaMaterial = null
+  }
+
+  companion object {
+    private const val FACADE_SIG = "facade|ds=1|aa=1|opt=PERF|$AUTO_FACADE_SHADER"
+    private const val PLAZA_SIG = "plaza|ds=1|aa=1|opt=PERF|$AUTO_PLAZA_SHADER"
+
+    private fun buildFacadePackage(featureLevel: Engine.FeatureLevel): MaterialPackage =
+      MaterialBuilder()
+        .name("LumenAutoFacade")
+        .shading(MaterialBuilder.Shading.LIT)
+        .doubleSided(true)
+        .specularAntiAliasing(true)
+        .platform(MaterialBuilder.Platform.MOBILE)
+        .targetApi(MaterialBuilder.TargetApi.OPENGL)
+        .optimization(MaterialBuilder.Optimization.PERFORMANCE)
+        .uniformParameter(MaterialBuilder.UniformType.FLOAT4, "facadeParams")
+        .uniformParameter(MaterialBuilder.UniformType.FLOAT4, "buildingLight")
+        .material(AUTO_FACADE_SHADER)
+        .build(featureLevel)
+
+    private fun buildPlazaPackage(featureLevel: Engine.FeatureLevel): MaterialPackage =
+      MaterialBuilder()
+        .name("LumenAutoPlaza")
+        .shading(MaterialBuilder.Shading.LIT)
+        .doubleSided(true)
+        .specularAntiAliasing(true)
+        .platform(MaterialBuilder.Platform.MOBILE)
+        .targetApi(MaterialBuilder.TargetApi.OPENGL)
+        .optimization(MaterialBuilder.Optimization.PERFORMANCE)
+        .uniformParameter(MaterialBuilder.UniformType.FLOAT, "tileSize")
+        .material(AUTO_PLAZA_SHADER)
+        .build(featureLevel)
+
+    fun prewarmShaders(featureLevel: Engine.FeatureLevel) {
+      LumenMaterialCache.prewarmBytes("LumenAutoFacade", featureLevel, FACADE_SIG) { buildFacadePackage(it) }
+      LumenMaterialCache.prewarmBytes("LumenAutoPlaza", featureLevel, PLAZA_SIG) { buildPlazaPackage(it) }
+    }
   }
 }
 
