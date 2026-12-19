@@ -11,8 +11,9 @@ import java.nio.ByteBuffer
 /** Packs compatible opaque glTF materials into aligned 2048 px PBR texture pages. */
 internal object GlbTextureAtlas {
   const val PAGE_SIZE = 2048
-  const val MIP_LEVELS = 4
+  const val MIP_LEVELS = 5
   private const val GUTTER = 16
+  private const val MAX_TILE_INPUT_SIZE = 1024
   private const val MAX_TILE_SIZE = 512
   private const val MAX_PAGES = 8
   private const val EXTRA = "lumenAtlas"
@@ -85,9 +86,15 @@ internal object GlbTextureAtlas {
           val bytes = ByteArray(size)
           data.duplicate().apply { position(binStart + offset) }.get(bytes)
           val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+          options.outWidth = 0
+          options.outHeight = 0
           BitmapFactory.decodeByteArray(bytes, 0, size, options)
-          if (options.outWidth !in 1..MAX_TILE_SIZE || options.outHeight !in 1..MAX_TILE_SIZE) return@let null
-          Image(binStart + offset, size, options.outWidth, options.outHeight)
+          if (options.outWidth !in 1..MAX_TILE_INPUT_SIZE || options.outHeight !in 1..MAX_TILE_INPUT_SIZE) return@let null
+          val maxIn = maxOf(options.outWidth, options.outHeight)
+          val tileScale = if (maxIn > MAX_TILE_SIZE) MAX_TILE_SIZE.toFloat() / maxIn.toFloat() else 1f
+          val tw = maxOf(1, (options.outWidth * tileScale).toInt())
+          val th = maxOf(1, (options.outHeight * tileScale).toInt())
+          Image(binStart + offset, size, tw, th)
         }
       imageCache[index] = info
       return info
@@ -249,8 +256,17 @@ internal object GlbTextureAtlas {
         val map = entry.maps.getValue(slot)
         val bytes = ByteArray(map.image.size)
         data.duplicate().apply { position(map.image.start) }.get(bytes)
-        val decoded = BitmapFactory.decodeByteArray(bytes, 0, bytes.size) ?: return null
-        val scaled = Bitmap.createScaledBitmap(decoded, region.width, region.height, true)
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+        var sample = 1
+        val maxSrc = maxOf(bounds.outWidth, bounds.outHeight)
+        val maxDst = maxOf(region.width, region.height)
+        if (maxSrc > 0 && maxDst > 0) {
+          while ((maxSrc / (sample * 2)) >= maxDst) sample *= 2
+        }
+        val decoded = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, BitmapFactory.Options().apply { inSampleSize = sample }) ?: return null
+        val scaled = if (decoded.width == region.width && decoded.height == region.height) decoded
+        else Bitmap.createScaledBitmap(decoded, region.width, region.height, true)
         try {
           val w = region.width
           val h = region.height

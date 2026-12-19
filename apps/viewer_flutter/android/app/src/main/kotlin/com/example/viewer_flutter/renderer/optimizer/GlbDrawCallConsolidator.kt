@@ -369,13 +369,51 @@ internal object GlbDrawCallConsolidator {
       }
     }
 
+    var prunedMaterials = 0
     if (newMaterials.length() > 0) {
-      root.put("materials", newMaterials)
+      // Compact out any materials orphaned when weld/QEM/Z-fight resolver emptied a bucket,
+      // preventing Filament from skipping them and wasting ETC2 .ltex encoding/binding slots.
+      val usedMatIdx = HashSet<Int>()
+      for (m in 0 until newMeshes.length()) {
+        val prims = newMeshes.optJSONObject(m)?.optJSONArray("primitives") ?: continue
+        for (p in 0 until prims.length()) {
+          val matIdx = prims.optJSONObject(p)?.optInt("material", -1) ?: -1
+          if (matIdx in 0 until newMaterials.length()) usedMatIdx.add(matIdx)
+        }
+      }
+      if (usedMatIdx.size < newMaterials.length()) {
+        val compacted = JSONArray()
+        val remap = IntArray(newMaterials.length()) { -1 }
+        for (i in 0 until newMaterials.length()) {
+          if (i in usedMatIdx) {
+            remap[i] = compacted.length()
+            compacted.put(newMaterials.getJSONObject(i))
+          }
+        }
+        for (m in 0 until newMeshes.length()) {
+          val prims = newMeshes.optJSONObject(m)?.optJSONArray("primitives") ?: continue
+          for (p in 0 until prims.length()) {
+            val prim = prims.optJSONObject(p) ?: continue
+            val oldIdx = prim.optInt("material", -1)
+            if (oldIdx in remap.indices && remap[oldIdx] >= 0) {
+              prim.put("material", remap[oldIdx])
+            }
+          }
+        }
+        prunedMaterials = newMaterials.length() - compacted.length()
+        root.put("materials", compacted)
+        Log.i("LumenSample", "MinimalBatcher: pruned $prunedMaterials orphaned empty material(s)")
+      } else {
+        root.put("materials", newMaterials)
+      }
     }
 
-    if (hasAtlasBuckets) {
-      GlbTextureAtlas.compactImages(root, newMaterials)
-      Log.i("LumenSample", "Texture atlas: ${atlas!!.materialIds.size} materials -> ${atlas.buckets.size} batches, ${atlas.packedImages.size} pages")
+    val finalMaterials = root.optJSONArray("materials") ?: newMaterials
+    if (hasAtlasBuckets || prunedMaterials > 0) {
+      GlbTextureAtlas.compactImages(root, finalMaterials)
+      if (hasAtlasBuckets) {
+        Log.i("LumenSample", "Texture atlas: ${atlas!!.materialIds.size} materials -> ${atlas.buckets.size} batches, ${atlas.packedImages.size} pages")
+      }
     }
     GlbTextureOptimizer.copyAndDownscaleImages(
       root, data, bufferViews, binStart,

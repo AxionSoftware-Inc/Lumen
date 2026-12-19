@@ -840,4 +840,81 @@ class GlbMinimalDrawCallConsolidatorTest {
   fun materialCachePrewarmWaiterFlagDefaultsFalse() {
     assertTrue("Expected no urgent shader waiters when idle", !LumenMaterialCache.hasUrgentWaiter())
   }
+
+  @Test
+  fun materialTierPlannerProtectsAlphaMaskTexturedBlendEmissiveAndHeroWalls() {
+    val materials = JSONArray()
+    val refs = mutableListOf<GlbMaterialTierPlanner.PrimRef>()
+    val identity = floatArrayOf(1f, 0f, 0f, 0f, 0f, 1f, 0f, 0f, 0f, 0f, 1f, 0f, 0f, 0f, 0f, 1f)
+    val dummyPrim = JSONObject().put("attributes", JSONObject().put("POSITION", 0))
+
+    // 14 high-poly minor textured bolts/knobs (should lose slots first when over cap)
+    for (i in 0 until 14) {
+      val idx = materials.length()
+      materials.put(
+        JSONObject()
+          .put("name", "MinorBolt_$i")
+          .put("pbrMetallicRoughness", JSONObject().put("baseColorTexture", JSONObject().put("index", i))),
+      )
+      refs.add(GlbMaterialTierPlanner.PrimRef(dummyPrim, identity, "MinorBolt_$i", idx, 1200))
+    }
+
+    // 4 low-triangle hero materials that MUST keep their textures
+    val maskIdx = materials.length()
+    materials.put(
+      JSONObject()
+        .put("name", "TreeLeafCutout")
+        .put("alphaMode", "MASK")
+        .put("alphaCutoff", 0.45)
+        .put("doubleSided", true)
+        .put("pbrMetallicRoughness", JSONObject().put("baseColorTexture", JSONObject().put("index", 100))),
+    )
+    refs.add(GlbMaterialTierPlanner.PrimRef(dummyPrim, identity, "TreeLeaf", maskIdx, 2))
+
+    val blendIdx = materials.length()
+    materials.put(
+      JSONObject()
+        .put("name", "WallDecalLogo")
+        .put("alphaMode", "BLEND")
+        .put("pbrMetallicRoughness", JSONObject().put("baseColorTexture", JSONObject().put("index", 101))),
+    )
+    refs.add(GlbMaterialTierPlanner.PrimRef(dummyPrim, identity, "Decal", blendIdx, 2))
+
+    val emissiveIdx = materials.length()
+    materials.put(
+      JSONObject()
+        .put("name", "LobbyScreen")
+        .put("emissiveTexture", JSONObject().put("index", 102))
+        .put("emissiveFactor", JSONArray().put(1.0).put(1.0).put(1.0))
+        .put("pbrMetallicRoughness", JSONObject().put("baseColorTexture", JSONObject().put("index", 103))),
+    )
+    refs.add(GlbMaterialTierPlanner.PrimRef(dummyPrim, identity, "Screen", emissiveIdx, 2))
+
+    val wallIdx = materials.length()
+    materials.put(
+      JSONObject()
+        .put("name", "Hero_Brick_Wall")
+        .put("normalTexture", JSONObject().put("index", 104))
+        .put("pbrMetallicRoughness", JSONObject().put("baseColorTexture", JSONObject().put("index", 105))),
+    )
+    refs.add(GlbMaterialTierPlanner.PrimRef(dummyPrim, identity, "HeroWall", wallIdx, 2))
+
+    val emptyBuf = ByteBuffer.allocate(0)
+    val buckets = GlbMaterialTierPlanner.planBuckets(
+      allRefs = refs,
+      origMaterials = materials,
+      imagesArr = null,
+      texturesArr = null,
+      bufferViews = JSONArray(),
+      data = emptyBuf,
+      binStart = 0,
+      maxDrawCalls = 10,
+    )
+    assertTrue("Expected total buckets <= 10, got ${buckets.size}", buckets.size <= 10)
+    val keptNames = buckets.values.filter { !it.bakeVertexColor }.map { it.name }.toSet()
+    assertTrue("MASK foliage cutout must keep its texture, kept=$keptNames", "TreeLeafCutout" in keptNames)
+    assertTrue("Textured BLEND decal must keep its texture, kept=$keptNames", "WallDecalLogo" in keptNames)
+    assertTrue("Emissive screen must keep its texture, kept=$keptNames", "LobbyScreen" in keptNames)
+    assertTrue("Hero brick wall must keep its texture, kept=$keptNames", "Hero_Brick_Wall" in keptNames)
+  }
 }

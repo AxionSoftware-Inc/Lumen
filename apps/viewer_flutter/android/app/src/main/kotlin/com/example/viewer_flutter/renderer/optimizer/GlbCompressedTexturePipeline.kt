@@ -199,16 +199,33 @@ internal object GlbCompressedTexturePipeline {
       return Triple(imgIdx, wrapS, wrapT)
     }
 
+    val referencedMatIndices = HashSet<Int>()
+    root.optJSONArray("meshes")?.let { meshesArr ->
+      for (m in 0 until meshesArr.length()) {
+        val prims = meshesArr.optJSONObject(m)?.optJSONArray("primitives") ?: continue
+        for (p in 0 until prims.length()) {
+          val matIdx = prims.optJSONObject(p)?.optInt("material", -1) ?: -1
+          if (matIdx >= 0) referencedMatIndices.add(matIdx)
+        }
+      }
+    }
+
     for (mIdx in 0 until materials.length()) {
+      if (referencedMatIndices.isNotEmpty() && mIdx !in referencedMatIndices) continue
       val mat = materials.optJSONObject(mIdx) ?: continue
       val matName = mat.optString("name")
       val alphaMode = mat.optString("alphaMode")
       val preserveAlpha = alphaMode == "BLEND" || alphaMode == "MASK"
       val pbr = mat.optJSONObject("pbrMetallicRoughness")
+      val matExt = mat.optJSONObject("extensions")
 
       mat.optJSONObject("normalTexture")?.optInt("index", -1)?.takeIf { it >= 0 }?.let { tIdx ->
         resolveImgAndSampler(tIdx)?.first?.let { normalImages.add(it) }
       }
+      matExt?.optJSONObject("KHR_materials_clearcoat")?.optJSONObject("clearcoatNormalTexture")
+        ?.optInt("index", -1)?.takeIf { it >= 0 }?.let { tIdx ->
+          resolveImgAndSampler(tIdx)?.first?.let { normalImages.add(it) }
+        }
       pbr?.optJSONObject("baseColorTexture")?.optInt("index", -1)?.takeIf { it >= 0 }?.let { tIdx ->
         resolveImgAndSampler(tIdx)?.let { (imgIdx, ws, wt) ->
           if (preserveAlpha) alphaImages.add(imgIdx)
@@ -246,23 +263,36 @@ internal object GlbCompressedTexturePipeline {
     val boundsOpts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
     val variantToLtex = mutableMapOf<CompressVariant, String>()
     val compressedImageIndices = mutableSetOf<Int>()
+    val constantImageIndices = mutableSetOf<Int>()
     val microThumbs = mutableMapOf<Int, ByteArray>()
     var savedVramBytes = 0L
+    var skippedConstant = 0
+    var skippedCorrupt = 0
 
     for (variant in compressibleVariants) {
       val imgIdx = variant.imgIdx
+      if (imgIdx in constantImageIndices) continue
       val img = images.optJSONObject(imgIdx) ?: continue
       val bvIdx = img.optInt("bufferView", -1)
       if (bvIdx !in 0 until bufferViews.length()) continue
       val bv = bufferViews.getJSONObject(bvIdx)
       val off = binStart + bv.optInt("byteOffset", 0)
       val len = bv.optInt("byteLength", 0)
-      if (len <= 0 || off + len > limit) continue
+      if (len <= 0 || off < binStart || off + len > limit) {
+        skippedCorrupt++
+        continue
+      }
 
       val rawBytes = ByteArray(len)
       buf.position(off)
       buf.get(rawBytes)
+      boundsOpts.outWidth = 0
+      boundsOpts.outHeight = 0
       BitmapFactory.decodeByteArray(rawBytes, 0, rawBytes.size, boundsOpts)
+      if (boundsOpts.outWidth <= 0 || boundsOpts.outHeight <= 0) {
+        skippedCorrupt++
+        continue
+      }
       val maxDim = max(boundsOpts.outWidth, boundsOpts.outHeight)
       if (maxDim < MIN_PIXELS_TO_COMPRESS) continue
 
@@ -283,6 +313,13 @@ internal object GlbCompressedTexturePipeline {
             val decoded = BitmapFactory.decodeByteArray(rawBytes, 0, rawBytes.size, decOpts)
             if (decoded != null) {
               try {
+                // Do not waste a large ETC2 .ltex file on a degenerate solid-color texture;
+                // GlbTextureOptimizer will collapse it to a tiny 4x4 PNG (~100 bytes).
+                if (!atlasImage && GlbTextureOptimizer.detectConstantColor(decoded) != null) {
+                  constantImageIndices.add(imgIdx)
+                  skippedConstant++
+                  return@synchronized
+                }
                 val encoded = LumenTexCompressor.encodeBitmapToLtex(
                   bitmap = decoded,
                   isSrgb = isSrgb,
@@ -299,15 +336,18 @@ internal object GlbCompressedTexturePipeline {
                   }
                 }
               } finally {
-                if (imgIdx !in microThumbs) {
+                if (imgIdx !in constantImageIndices && imgIdx !in microThumbs) {
                   microThumbs[imgIdx] = buildMicroThumbPng(decoded)
                 }
                 decoded.recycle()
               }
+            } else {
+              skippedCorrupt++
             }
           }
         }
       }
+      if (imgIdx in constantImageIndices) continue
       if (imgIdx !in microThumbs && cacheFile.isFile && cacheFile.length() >= 28L) {
         val decOpts = BitmapFactory.Options().apply {
           inSampleSize = max(1, maxDim / 32)
@@ -390,7 +430,7 @@ internal object GlbCompressedTexturePipeline {
 
     Log.i(
       "LumenSample",
-      "GPU TexComp: ${variantToLtex.size} texture variant(s) -> ETC2 hardware mipmaps (saved ~${savedVramBytes / (1024 * 1024)} MB VRAM)",
+      "GPU TexComp: ${variantToLtex.size} texture variant(s) -> ETC2 hardware mipmaps (saved ~${savedVramBytes / (1024 * 1024)} MB VRAM, skippedConst=$skippedConstant, skippedCorrupt=$skippedCorrupt)",
     )
     return TexturePrepareResult(
       buffer = packed,
@@ -444,6 +484,7 @@ internal object GlbCompressedTexturePipeline {
     val boundMatHandles = mutableSetOf<Long>()
     val instanceByMatIndex = mutableMapOf<Int, MutableSet<MaterialInstance>>()
 
+    // Pass 1: exact per-renderable slot lookup via layout.
     if (layout != null) {
       for (entity in asset.renderableEntities) {
         val rInst = rm.getInstance(entity)
@@ -459,27 +500,73 @@ internal object GlbCompressedTexturePipeline {
       }
     }
 
-    // Fallback: only map directInstances by index when layout missed matIdx AND name/count matches.
+    // Pass 2: match missed material indices by exact and quote-normalized material name
+    // across ALL renderable entities (handles duplicate node names, split sub-meshes, and
+    // Filament/cgltf returning un-unescaped JSON quotes like `2\" x 8\"` for Revit inch names).
+    fun normalizeMatName(s: String): String =
+      s.replace("\\\"", "\"").replace("\\", "").replace("\"", "").trim().lowercase(java.util.Locale.ROOT)
+
     val directInstances = runCatching { asset.instance.materialInstances }.getOrNull()
+    val instancesByName = HashMap<String, MutableSet<MaterialInstance>>()
+    val instancesByNormName = HashMap<String, MutableSet<MaterialInstance>>()
+    fun indexInstance(mi: MaterialInstance) {
+      val n = mi.name.orEmpty()
+      if (n.isEmpty()) return
+      instancesByName.getOrPut(n) { mutableSetOf() }.add(mi)
+      val norm = normalizeMatName(n)
+      if (norm.isNotEmpty()) instancesByNormName.getOrPut(norm) { mutableSetOf() }.add(mi)
+    }
+    for (entity in asset.renderableEntities) {
+      val rInst = rm.getInstance(entity)
+      if (rInst == 0) continue
+      val count = rm.getPrimitiveCount(rInst)
+      for (p in 0 until count) {
+        indexInstance(rm.getMaterialInstanceAt(rInst, p))
+      }
+    }
     if (directInstances != null) {
-      for ((matIdx, slotList) in byMatIndex) {
-        if (matIdx in instanceByMatIndex || matIdx !in directInstances.indices) continue
+      for (mi in directInstances) indexInstance(mi)
+    }
+    for ((matIdx, slotList) in byMatIndex) {
+      if (matIdx in instanceByMatIndex) continue
+      val expectedNames = slotList.map { it.materialName }.filter { it.isNotEmpty() }.toSet()
+      for (name in expectedNames) {
+        instancesByName[name]?.let { matched ->
+          instanceByMatIndex.getOrPut(matIdx) { mutableSetOf() }.addAll(matched)
+        }
+      }
+      if (matIdx in instanceByMatIndex) continue
+      for (name in expectedNames) {
+        val norm = normalizeMatName(name)
+        instancesByNormName[norm]?.let { matched ->
+          instanceByMatIndex.getOrPut(matIdx) { mutableSetOf() }.addAll(matched)
+        }
+      }
+      if (matIdx in instanceByMatIndex) continue
+      if (directInstances != null && matIdx in directInstances.indices) {
         val candidate = directInstances[matIdx]
-        val expectedNames = slotList.map { it.materialName }.toSet()
         val instName = candidate.name.orEmpty()
-        if (expectedNames.any { it.isEmpty() || it == instName }) {
+        val instNorm = normalizeMatName(instName)
+        if (expectedNames.isEmpty() || instName in expectedNames || expectedNames.any { normalizeMatName(it) == instNorm }) {
           instanceByMatIndex.getOrPut(matIdx) { mutableSetOf() }.add(candidate)
         }
       }
     }
 
     var boundSlotCount = 0
+    val unboundDetails = mutableListOf<String>()
     for ((matIdx, slotList) in byMatIndex) {
-      val targets = instanceByMatIndex[matIdx] ?: continue
+      val targets = instanceByMatIndex[matIdx]
+      if (targets.isNullOrEmpty()) {
+        for (slot in slotList) unboundDetails.add("${slot.materialName}#${slot.slotParam}(noMI)")
+        continue
+      }
+      val slotBoundAny = BooleanArray(slotList.size)
       for (mi in targets) {
         if (!boundMatHandles.add(mi.nativeObject * 31L + matIdx)) continue
         val mat = mi.material
-        for (slot in slotList) {
+        for (si in slotList.indices) {
+          val slot = slotList[si]
           if (!mat.hasParameter(slot.slotParam)) continue
           val tex = getOrLoadTex(slot) ?: continue
           val sampler = TextureSampler(
@@ -488,20 +575,34 @@ internal object GlbCompressedTexturePipeline {
             slot.wrapS,
           ).apply {
             wrapModeT = slot.wrapT
-            anisotropy = if (slot.maxMipLevels == Int.MAX_VALUE) 4.0f else 1.0f
+            anisotropy = if (slot.maxMipLevels == Int.MAX_VALUE) 2.0f else 1.0f
           }
           mi.setParameter(slot.slotParam, tex, sampler)
+          slotBoundAny[si] = true
           boundSlotCount++
+        }
+      }
+      for (si in slotList.indices) {
+        if (!slotBoundAny[si]) {
+          val slot = slotList[si]
+          unboundDetails.add("${slot.materialName}#${slot.slotParam}(missingParamOrFile)")
         }
       }
     }
 
+    if (unboundDetails.isNotEmpty()) {
+      val miSample = directInstances?.size ?: -1
+      Log.w(
+        "LumenSample",
+        "GPU TexComp: ${unboundDetails.size}/${bindings.size} slot(s) unbound (directMIs=$miSample) -> ${unboundDetails.take(10).joinToString(", ")}",
+      )
+    }
     if (boundSlotCount > 0) {
       val vramKb = (sharedPool?.totalVramBytes ?: totalUploadedVram) / 1024
       val uniqueCount = sharedPool?.totalTextures ?: ownedList.size
       Log.i(
         "LumenSample",
-        "Bound $boundSlotCount ETC2 hardware texture slot(s) across $uniqueCount unique GPU textures ($vramKb KB VRAM)",
+        "Bound $boundSlotCount/${bindings.size} ETC2 hardware texture slot(s) across $uniqueCount unique GPU textures ($vramKb KB VRAM)",
       )
     }
     return BoundTextures(ownedTextures = ownedList, poolKeys = acquiredPoolKeys, pool = sharedPool)

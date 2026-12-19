@@ -53,11 +53,13 @@ internal object GlbMaterialTierPlanner {
     val isGlassOrTransparent: Boolean
       get() = alphaMode == "BLEND" || hasTransmission || a < 0.97f ||
         name.contains("glass", ignoreCase = true) || name.contains("oyna", ignoreCase = true)
+    val isAlphaMask: Boolean
+      get() = alphaMode == "MASK"
     val isWater: Boolean
       get() = name.contains("water", ignoreCase = true) || name.contains("seawater", ignoreCase = true) ||
         name.contains("poolwater", ignoreCase = true) || name.contains("ocean", ignoreCase = true)
     val isEmissiveOnly: Boolean
-      get() = emissiveStrength > 0.05f && baseColorTex < 0 && !isGlassOrTransparent && !isWater
+      get() = emissiveStrength > 0.05f && baseColorTex < 0 && emissiveTex < 0 && !isGlassOrTransparent && !isWater
   }
 
   data class OutputBucket(
@@ -164,7 +166,11 @@ internal object GlbMaterialTierPlanner {
         val rBucket = (pm.roughness * 4f).roundToInt()
         val mBucket = if (pm.metallic > 0.45f) 1 else 0
         val dsTag = if (pm.doubleSided) 1 else 0
-        val gKey = "TEX|${pm.baseColorTex}|uv${pm.baseColorTexCoord}|${pm.normalTex}|${pm.mrTex}|${pm.emissiveTex}|${pm.alphaMode}|$rBucket|$mBucket|ds$dsTag"
+        val cutoffTag = if (pm.isAlphaMask) {
+          val c = pm.jsonObj?.optDouble("alphaCutoff", 0.5) ?: 0.5
+          "|ac${(c * 10f).roundToInt()}"
+        } else ""
+        val gKey = "TEX|${pm.baseColorTex}|uv${pm.baseColorTexCoord}|${pm.normalTex}|${pm.mrTex}|${pm.emissiveTex}|${pm.alphaMode}$cutoffTag|$rBucket|$mBucket|ds$dsTag"
         texGroups.getOrPut(gKey) { mutableListOf() }.add(pm)
         texGroupTris[gKey] = (texGroupTris[gKey] ?: 0) + (trisByMat[matId] ?: 0)
       }
@@ -185,8 +191,9 @@ internal object GlbMaterialTierPlanner {
 
       return when {
         pm.isWater -> "TIER_WATER" to baseRgba
+        pm.isAlphaMask -> "TIER_MASK" to baseRgba
         pm.isGlassOrTransparent -> "TIER_GLASS" to baseRgba
-        pm.isEmissiveOnly -> "TIER_EMISSIVE" to floatArrayOf(pm.emissiveR, pm.emissiveG, pm.emissiveB, 1f)
+        pm.isEmissiveOnly || pm.emissiveTex >= 0 -> "TIER_EMISSIVE" to floatArrayOf(pm.emissiveR.coerceAtLeast(if (pm.emissiveTex >= 0) baseRgba[0] else 0f), pm.emissiveG.coerceAtLeast(if (pm.emissiveTex >= 0) baseRgba[1] else 0f), pm.emissiveB.coerceAtLeast(if (pm.emissiveTex >= 0) baseRgba[2] else 0f), 1f)
         pm.metallic >= 0.45f -> "TIER_METAL" to baseRgba
         allowSatin && pm.roughness <= 0.50f -> "TIER_SATIN" to baseRgba
         else -> "TIER_MATTE" to baseRgba
@@ -199,6 +206,7 @@ internal object GlbMaterialTierPlanner {
         val baseKey = if (isDs) tierKey.removeSuffix("_DS") else tierKey
         val (name, json, ds) = when (baseKey) {
           "TIER_WATER" -> Triple("Lumen_Unified_Water", makeTierMaterialJson("Lumen_Unified_Water", 0.05f, 0.0f, "OPAQUE", false), false)
+          "TIER_MASK" -> Triple("Lumen_Unified_Mask", makeTierMaterialJson("Lumen_Unified_Mask", 0.85f, 0.0f, "MASK", true), true)
           "TIER_GLASS" -> Triple("Lumen_Unified_Glass", makeTierMaterialJson("Lumen_Unified_Glass", 0.08f, 0.05f, "BLEND", true), true)
           "TIER_EMISSIVE" -> Triple("Lumen_Unified_Emissive", makeTierMaterialJson("Lumen_Unified_Emissive", 0.35f, 0.0f, "OPAQUE", isDs, emissive = true), isDs)
           "TIER_METAL" -> Triple(if (isDs) "Lumen_Unified_Metal_DS" else "Lumen_Unified_Metal", makeTierMaterialJson(if (isDs) "Lumen_Unified_Metal_DS" else "Lumen_Unified_Metal", 0.26f, 0.88f, "OPAQUE", isDs), isDs)
@@ -218,7 +226,21 @@ internal object GlbMaterialTierPlanner {
 
     // Preserve as many highest-triangle PBR texture slots as possible while strictly
     // honoring targetCap (reserving slots for all active fallback PBR tiers).
-    val sortedTexKeys = texGroups.keys.sortedByDescending { texGroupTris[it] ?: 0 }
+    // Prioritize texture slots by visual importance (alpha cutouts, textured decals/glass,
+    // emissive screens/signs, full PBR maps, and architectural hero surfaces) rather than raw triangle count alone.
+    val heroFloor = max(1_000L, allRefs.sumOf { it.triCount.toLong() } / 20L)
+    fun textureGroupPriority(gKey: String): Long {
+      val gm = texGroups[gKey] ?: return 0L
+      var score = (texGroupTris[gKey] ?: 0).toLong()
+      if (gm.any { it.isAlphaMask }) score += heroFloor * 8L
+      if (gm.any { it.alphaMode == "BLEND" && it.baseColorTex >= 0 && !it.isWater }) score += heroFloor * 6L
+      if (gm.any { it.emissiveTex >= 0 }) score += heroFloor * 5L
+      if (gm.any { it.normalTex >= 0 && it.mrTex >= 0 }) score += heroFloor * 2L
+      else if (gm.any { it.normalTex >= 0 || it.mrTex >= 0 }) score += heroFloor
+      if (gm.any { isHeroTexturedName(it.name) }) score += heroFloor * 3L
+      return score
+    }
+    val sortedTexKeys = texGroups.keys.sortedByDescending { textureGroupPriority(it) }
     val untexturedTiers = untexturedIds.mapTo(mutableSetOf()) { tierFor(parsedById[it]!!, false).first }
     val foldedTierByGroup = HashMap<String, Set<String>>(sortedTexKeys.size)
     for (gKey in sortedTexKeys) {
@@ -228,8 +250,9 @@ internal object GlbMaterialTierPlanner {
         tiers.add(
           when {
             pm.isWater -> "TIER_WATER"
+            pm.isAlphaMask -> "TIER_MASK"
             pm.isGlassOrTransparent -> "TIER_GLASS"
-            pm.isEmissiveOnly -> "TIER_EMISSIVE"
+            pm.isEmissiveOnly || pm.emissiveTex >= 0 -> "TIER_EMISSIVE"
             pm.metallic >= 0.45f -> "TIER_METAL"
             pm.roughness <= 0.50f -> "TIER_SATIN"
             else -> "TIER_MATTE"
@@ -418,6 +441,23 @@ internal object GlbMaterialTierPlanner {
     )
   }
 
+  private val heroTexWords = setOf(
+    "wall", "floor", "facade", "roof", "ground", "plaza", "road", "paving", "pave",
+    "brick", "wood", "timber", "stone", "marble", "granite", "concrete", "plaster",
+    "tile", "carpet", "sign", "screen", "logo", "banner", "poster", "art", "painting",
+    "foliage", "leaf", "leaves", "bark", "grass", "lawn", "fence", "curtain",
+  )
+
+  private fun isHeroTexturedName(name: String): Boolean {
+    if (name.isEmpty()) return false
+    return wordRegex.findAll(name.lowercase(Locale.ROOT)).any { it.value in heroTexWords }
+  }
+
+  private val srgbToLinearLut = FloatArray(256) { i ->
+    val s = i / 255.0
+    (if (s <= 0.04045) s / 12.92 else Math.pow((s + 0.055) / 1.055, 2.4)).toFloat()
+  }
+
   private fun sampleAverageTextureLinearRgba(
     texIdx: Int,
     texturesArr: JSONArray?,
@@ -428,7 +468,9 @@ internal object GlbMaterialTierPlanner {
   ): FloatArray {
     val fallback = floatArrayOf(0.75f, 0.75f, 0.75f, 1.0f)
     if (texIdx < 0 || texturesArr == null || imagesArr == null || texIdx >= texturesArr.length()) return fallback
-    val imgIdx = texturesArr.optJSONObject(texIdx)?.optInt("source", -1) ?: -1
+    val texObj = texturesArr.optJSONObject(texIdx) ?: return fallback
+    val webpSrc = texObj.optJSONObject("extensions")?.optJSONObject("EXT_texture_webp")?.optInt("source", -1) ?: -1
+    val imgIdx = if (webpSrc >= 0) webpSrc else texObj.optInt("source", -1)
     if (imgIdx < 0 || imgIdx >= imagesArr.length()) return fallback
     val bvIdx = imagesArr.optJSONObject(imgIdx)?.optInt("bufferView", -1) ?: -1
     if (bvIdx !in 0 until bufferViews.length()) return fallback
@@ -441,35 +483,49 @@ internal object GlbMaterialTierPlanner {
       val dup = data.duplicate()
       dup.position(off)
       dup.get(raw)
-      val opts = BitmapFactory.Options().apply { inSampleSize = 16 }
+      val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+      BitmapFactory.decodeByteArray(raw, 0, len, bounds)
+      val maxDim = max(bounds.outWidth, bounds.outHeight)
+      if (maxDim <= 0) return@runCatching fallback
+      var sample = 1
+      while ((maxDim / (sample * 2)) >= 32) sample *= 2
+      val opts = BitmapFactory.Options().apply { inSampleSize = sample }
       val bmp = BitmapFactory.decodeByteArray(raw, 0, len, opts) ?: return@runCatching fallback
-      val w = bmp.width
-      val h = bmp.height
-      if (w <= 0 || h <= 0) {
-        bmp.recycle()
-        return@runCatching fallback
-      }
-      var sumR = 0.0; var sumG = 0.0; var sumB = 0.0; var sumA = 0.0
-      var count = 0
-      val stepX = max(1, w / 8)
-      val stepY = max(1, h / 8)
-      for (y in 0 until h step stepY) {
-        for (x in 0 until w step stepX) {
-          val px = bmp.getPixel(x, y)
-          sumR += ((px ushr 16) and 0xFF) / 255.0
-          sumG += ((px ushr 8) and 0xFF) / 255.0
-          sumB += (px and 0xFF) / 255.0
-          sumA += ((px ushr 24) and 0xFF) / 255.0
-          count++
+      try {
+        val w = bmp.width
+        val h = bmp.height
+        if (w <= 0 || h <= 0) return@runCatching fallback
+        var sumR = 0.0; var sumG = 0.0; var sumB = 0.0; var sumA = 0.0
+        var alphaWeightSum = 0.0
+        var count = 0
+        val stepX = max(1, w / 16)
+        val stepY = max(1, h / 16)
+        for (y in 0 until h step stepY) {
+          for (x in 0 until w step stepX) {
+            val px = bmp.getPixel(x, y)
+            val a = ((px ushr 24) and 0xFF) / 255.0
+            sumA += a
+            // Weight RGB by alpha so alpha-cutout foliage averages leaf color instead of black background.
+            val wRgb = if (a > 0.05) a else 0.0
+            sumR += srgbToLinearLut[(px ushr 16) and 0xFF] * wRgb
+            sumG += srgbToLinearLut[(px ushr 8) and 0xFF] * wRgb
+            sumB += srgbToLinearLut[px and 0xFF] * wRgb
+            alphaWeightSum += wRgb
+            count++
+          }
         }
+        if (count == 0) fallback else {
+          val denom = if (alphaWeightSum > 1e-4) alphaWeightSum else 1.0
+          floatArrayOf(
+            (sumR / denom).toFloat().coerceIn(0f, 1f),
+            (sumG / denom).toFloat().coerceIn(0f, 1f),
+            (sumB / denom).toFloat().coerceIn(0f, 1f),
+            (sumA / count).toFloat().coerceIn(0f, 1f),
+          )
+        }
+      } finally {
+        bmp.recycle()
       }
-      bmp.recycle()
-      if (count == 0) fallback else floatArrayOf(
-        Math.pow(sumR / count, 2.2).toFloat(),
-        Math.pow(sumG / count, 2.2).toFloat(),
-        Math.pow(sumB / count, 2.2).toFloat(),
-        (sumA / count).toFloat(),
-      )
     }.getOrElse { fallback }
   }
 

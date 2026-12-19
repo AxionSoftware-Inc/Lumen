@@ -58,6 +58,8 @@ internal class VisualizationGlbMaterials private constructor(
         emissiveR >= 0.65f && emissiveG >= 0.35f && emissiveR >= emissiveB * 0.90f
 
     companion object {
+    internal fun normalizeMaterialName(name: String): String =
+      name.replace("\\\"", "\"").replace("\\", "").replace("\"", "").trim().lowercase()
       val DEFAULT = Description(false, false, false, false, false, false, false, false, false)
     }
   }
@@ -65,6 +67,12 @@ internal class VisualizationGlbMaterials private constructor(
   private val descriptionsByName = names.indices.groupBy { names[it] }.mapValues { (_, indices) ->
     indices.map { descriptions[it] }.distinct().singleOrNull()
   }
+  private val descriptionsByNormName = names.indices.groupBy { normalizeMaterialName(names[it]) }.mapValues { (_, indices) ->
+    indices.map { descriptions[it] }.distinct().singleOrNull()
+  }
+  private val byNormMaterialNames = byMaterialNames.entries
+    .groupBy { (key, _) -> key.map(::normalizeMaterialName) }
+    .mapValues { (_, entries) -> entries.flatMap { it.value }.distinct() }
   data class Accessor(val offset: Int, val stride: Int, val count: Int, val type: Int)
   data class UvDensity(val uvPerMeterU: Float, val uvPerMeterV: Float)
   data class Primitive(
@@ -81,25 +89,30 @@ internal class VisualizationGlbMaterials private constructor(
 
   fun description(id: Int): Description? = if (id == -1) Description.DEFAULT else descriptions.getOrNull(id)
 
-  fun description(name: String): Description? = descriptionsByName[name]
+  fun description(name: String): Description? =
+    descriptionsByName[name] ?: descriptionsByNormName[normalizeMaterialName(name)]
 
   fun primitives(nodeName: String, materialNames: List<String>): List<Primitive>? {
+    val normInput = materialNames.map(::normalizeMaterialName)
     val named = byNodeName[nodeName].orEmpty().filter { primitives ->
       primitives.size == materialNames.size && primitives.indices.all { index ->
         val expected = names.getOrNull(primitives[index].material).orEmpty()
-        expected.isEmpty() || expected == materialNames[index]
+        expected.isEmpty() || expected == materialNames[index] ||
+          normalizeMaterialName(expected) == normInput[index]
       }
     }
-    return if (named.isNotEmpty()) named.singleOrNull() else byMaterialNames[materialNames]?.singleOrNull()
+    return if (named.isNotEmpty()) named.singleOrNull()
+    else byMaterialNames[materialNames]?.singleOrNull() ?: byNormMaterialNames[normInput]?.singleOrNull()
   }
 
   fun shadowProxyPrimitives(node: String, materialNames: List<String>): List<Primitive>? {
     // Material signatures alone cannot establish which geometry is attached to a renderable.
     if (node.isBlank()) return null
     val slots = byNodeName[node]?.singleOrNull() ?: return null
+    val normInput = materialNames.map(::normalizeMaterialName)
     return slots.takeIf { slots.size == materialNames.size && slots.indices.all { i ->
       val name = names.getOrNull(slots[i].material).orEmpty()
-      name.isEmpty() || name == materialNames[i]
+      name.isEmpty() || name == materialNames[i] || normalizeMaterialName(name) == normInput[i]
     } }
   }
 
@@ -231,6 +244,8 @@ internal class VisualizationGlbMaterials private constructor(
   }
 
   companion object {
+    internal fun normalizeMaterialName(name: String): String =
+      name.replace("\\\"", "\"").replace("\\", "").replace("\"", "").trim().lowercase()
     fun readFingerprint(source: ByteBuffer): String? {
       val data = source.asReadOnlyBuffer().order(ByteOrder.LITTLE_ENDIAN)
       data.rewind()
