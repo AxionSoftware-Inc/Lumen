@@ -238,12 +238,12 @@ internal class VisualizationEnvironment(
     configure: MaterialBuilder.() -> Unit,
   ): MaterialInstance {
     val mat = checkNotNull(
-      LumenMaterialCache.getOrCompile(engine, name, "${shading.name}|flip0|$signature") { fl ->
+      LumenMaterialCache.getOrCompile(engine, name, "${shading.name}|flip0|opt=PERF|$signature") { fl ->
         MaterialBuilder().name(name)
           .shading(shading)
           .targetApi(MaterialBuilder.TargetApi.OPENGL)
           .platform(MaterialBuilder.Platform.MOBILE)
-          .optimization(MaterialBuilder.Optimization.NONE)
+          .optimization(MaterialBuilder.Optimization.PERFORMANCE)
           .flipUV(false)
           .apply(configure)
           .build(fl)

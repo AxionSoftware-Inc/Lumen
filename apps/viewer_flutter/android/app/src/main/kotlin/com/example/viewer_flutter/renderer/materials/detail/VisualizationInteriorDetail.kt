@@ -44,7 +44,7 @@ internal class VisualizationInteriorDetail(private val engine: Engine) {
     TextureSampler.MinFilter.LINEAR_MIPMAP_LINEAR,
     TextureSampler.MagFilter.LINEAR,
     TextureSampler.WrapMode.REPEAT,
-  ).apply { anisotropy = 2f }
+  ).apply { anisotropy = 1f }
   private val trilinearSampler = TextureSampler(
     TextureSampler.MinFilter.LINEAR_MIPMAP_LINEAR,
     TextureSampler.MagFilter.LINEAR,

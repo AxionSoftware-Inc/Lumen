@@ -232,7 +232,7 @@ internal class VisualizationSky(
   }
 
   companion object {
-    private const val SKY_SIG = "sky|unlit|device|cull=NONE|dw=0|$PROCEDURAL_SKY_SHADER"
+    private const val SKY_SIG = "sky|unlit|device|cull=NONE|dw=0|opt=PERF|$PROCEDURAL_SKY_SHADER"
 
     private fun buildSkyPackage(featureLevel: Engine.FeatureLevel) =
       MaterialBuilder().name("LumenProceduralSky")
@@ -242,7 +242,7 @@ internal class VisualizationSky(
         .depthWrite(false)
         .targetApi(MaterialBuilder.TargetApi.OPENGL)
         .platform(MaterialBuilder.Platform.MOBILE)
-        .optimization(MaterialBuilder.Optimization.NONE)
+        .optimization(MaterialBuilder.Optimization.PERFORMANCE)
         .flipUV(false)
         .require(MaterialBuilder.VertexAttribute.UV0)
         .uniformParameter(MaterialBuilder.UniformType.FLOAT3, "forward")

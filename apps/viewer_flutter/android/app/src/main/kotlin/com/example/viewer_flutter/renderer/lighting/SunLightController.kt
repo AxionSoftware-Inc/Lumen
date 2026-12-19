@@ -31,7 +31,7 @@ internal class SunLightController(
     buildSunEntity(sun, buildShadowOptions(baseSceneDistance, motion = false, resolution = settledRes, cascades = settledCascades))
 
     if (isExterior) {
-      buildSunEntity(sunMotion, buildShadowOptions(baseSceneDistance, motion = true, resolution = 384, cascades = 1))
+      buildSunEntity(sunMotion, buildShadowOptions(baseSceneDistance, motion = true, resolution = 256, cascades = 1))
     }
 
     scene.addEntity(sun)
@@ -102,8 +102,10 @@ internal class SunLightController(
     shadowCascades = cascades
     stable = true
     shadowFar = if (isExterior) {
-      val maxDist = if (motion) 180.0 else 5000.0
-      (baseSceneDistance * 2.2).coerceIn(45.0, maxDist).toFloat()
+      val maxDist = if (motion) 120.0 else 5000.0
+      val factor = if (motion) 1.4 else 2.2
+      val minDist = if (motion) 30.0 else 45.0
+      (baseSceneDistance * factor).coerceIn(minDist, maxDist).toFloat()
     } else {
       (baseSceneDistance * 3.5).coerceIn(18.0, 28.0).toFloat()
     }

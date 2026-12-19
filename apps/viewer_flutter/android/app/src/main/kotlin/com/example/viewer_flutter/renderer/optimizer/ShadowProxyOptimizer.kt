@@ -7,11 +7,11 @@ internal object ShadowProxyOptimizer {
   data class Mesh(val positions: FloatArray, val indices: IntArray)
   data class Result(val mesh: Mesh, val originalTriangles: Int)
 
-  const val MIN_TRIANGLES = 800
+  const val MIN_TRIANGLES = 400
   const val MAX_TRIANGLES_PER_PRIMITIVE = 400_000
   private const val TARGET_RATIO = 0.125f
-  private const val MAX_RETAINED_RATIO = 0.65f
-  private const val MAX_ERROR_METERS = 0.012f
+  private const val MAX_RETAINED_RATIO = 0.85f
+  private const val MAX_ERROR_METERS = 0.025f
 
   fun simplify(
     layout: VisualizationGlbMaterials,

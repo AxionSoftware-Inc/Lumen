@@ -80,17 +80,18 @@ internal enum class ViewportMaterial(
     }
 
     internal const val MAX_BUNDLED_TEX_DIM = 1024
+    internal const val MAX_BUNDLED_NORMAL_DIM = 512
 
     fun prewarmShaders(featureLevel: Engine.FeatureLevel) {
       LumenMaterialCache.prewarmBytes(
         name = "LumenScannedPbr",
         featureLevel = featureLevel,
-        signature = "scanned|ds=1|aa=1|opt=PERF|$SCANNED_SHADER",
+        signature = "scanned|ds=1|aa=0|t04|opt=PERF|$SCANNED_SHADER",
       ) { buildLibraryPackage(scanned = true, featureLevel = it) }
       LumenMaterialCache.prewarmBytes(
         name = "LumenArchitecturalPbr",
         featureLevel = featureLevel,
-        signature = "proc|ds=1|aa=1|opt=PERF|$PBR_SHADER",
+        signature = "proc|ds=1|aa=0|opt=PERF|$PBR_SHADER",
       ) { buildLibraryPackage(scanned = false, featureLevel = it) }
     }
 
@@ -161,7 +162,7 @@ internal enum class ViewportMaterial(
       val builder = MaterialBuilder().name(if (scanned) "LumenScannedPbr" else "LumenArchitecturalPbr")
         .shading(MaterialBuilder.Shading.LIT)
         .doubleSided(true)
-        .specularAntiAliasing(true)
+        .specularAntiAliasing(false)
         .platform(MaterialBuilder.Platform.MOBILE)
         .targetApi(MaterialBuilder.TargetApi.OPENGL)
         .optimization(MaterialBuilder.Optimization.PERFORMANCE)
@@ -213,7 +214,7 @@ internal class VisualizationMaterialLibrary(
   private val defaults = mutableMapOf<ViewportMaterial, MaterialInstance>()
   private val sampler = TextureSampler(
     TextureSampler.MinFilter.LINEAR_MIPMAP_LINEAR, TextureSampler.MagFilter.LINEAR, TextureSampler.WrapMode.REPEAT,
-  ).apply { anisotropy = 4f }
+  ).apply { anisotropy = 2f }
 
   fun instance(preset: ViewportMaterial, finish: MaterialFinish): MaterialInstance? {
     preset.optical?.let { return optics.instance(it) }
@@ -314,7 +315,8 @@ internal class VisualizationMaterialLibrary(
       }
     }
 
-    val bitmap = ViewportMaterial.decodeScaledBitmap(checkNotNull(openAsset), path, ViewportMaterial.MAX_BUNDLED_TEX_DIM)
+    val texDim = if (isNormal) ViewportMaterial.MAX_BUNDLED_NORMAL_DIM else ViewportMaterial.MAX_BUNDLED_TEX_DIM
+    val bitmap = ViewportMaterial.decodeScaledBitmap(checkNotNull(openAsset), path, texDim)
     val texture = Texture.Builder()
       .width(bitmap.width).height(bitmap.height)
       .levels(32 - Integer.numberOfLeadingZeros(maxOf(bitmap.width, bitmap.height)))
@@ -336,7 +338,7 @@ internal class VisualizationMaterialLibrary(
 
   private fun compile(scanned: Boolean): Material? {
     val name = if (scanned) "LumenScannedPbr" else "LumenArchitecturalPbr"
-    val sig = if (scanned) "scanned|ds=1|aa=1|opt=PERF|$SCANNED_SHADER" else "proc|ds=1|aa=1|opt=PERF|$PBR_SHADER"
+    val sig = if (scanned) "scanned|ds=1|aa=0|t04|opt=PERF|$SCANNED_SHADER" else "proc|ds=1|aa=0|opt=PERF|$PBR_SHADER"
     return LumenMaterialCache.getOrCompile(engine, name, sig) { fl ->
       ViewportMaterial.buildLibraryPackage(scanned, fl)
     }
@@ -361,8 +363,8 @@ private const val SCANNED_SHADER = """
     highp float3 dy = dFdy(p);
     float3 n = getWorldGeometricNormalVector();
     float3 w = pow(abs(n), float3(6.0));
-    // Skip planes with negligible weight. Most walls and floors need one triplet of samples.
-    w = max(w - 0.012, float3(0.0));
+    // Skip planes with negligible weight so nearly-orthogonal walls stay on 1 triplet of fetches.
+    w = max(w - 0.04, float3(0.0));
     w /= max(w.x + w.y + w.z, 0.0001);
     float3 color = float3(0.0);
     float3 arm = float3(0.0);

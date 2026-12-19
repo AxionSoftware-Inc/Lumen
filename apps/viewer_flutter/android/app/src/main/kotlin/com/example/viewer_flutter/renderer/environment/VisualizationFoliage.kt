@@ -352,13 +352,13 @@ internal class VisualizationFoliage(
     configure: MaterialBuilder.() -> Unit = {},
   ): Material {
     val mat = checkNotNull(
-      LumenMaterialCache.getOrCompile(engine, name, "foliage|m=$masked|ds=$doubleSided|$shader") { fl ->
+      LumenMaterialCache.getOrCompile(engine, name, "foliage|m=$masked|ds=$doubleSided|opt=PERF|$shader") { fl ->
         val builder = MaterialBuilder().name(name)
           .shading(MaterialBuilder.Shading.LIT)
           .doubleSided(doubleSided)
           .targetApi(MaterialBuilder.TargetApi.OPENGL)
           .platform(MaterialBuilder.Platform.MOBILE)
-          .optimization(MaterialBuilder.Optimization.NONE)
+          .optimization(MaterialBuilder.Optimization.PERFORMANCE)
           .flipUV(false)
           .require(MaterialBuilder.VertexAttribute.UV0)
           .require(MaterialBuilder.VertexAttribute.COLOR)

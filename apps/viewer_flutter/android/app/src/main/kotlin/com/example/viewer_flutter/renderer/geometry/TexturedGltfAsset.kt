@@ -205,6 +205,7 @@ internal class TexturedGltfAsset private constructor(
             isExterior = isExterior,
             glazingOnly = glazingOnly,
             passWindowLight = passWindowLight,
+            exteriorMinorCutoff = 0.65f,
             scratchBox = casterBox,
             scratchWorld = casterWorld,
           )
@@ -366,7 +367,10 @@ internal class TexturedGltfAsset private constructor(
     autoFacade.setBuildingLighting(params)
   }
 
-  fun setMotionTier(motion: Boolean) = optics.setMotionTier(motion)
+  fun setMotionTier(motion: Boolean) {
+    optics.setMotionTier(motion)
+    autoFacade.setMotionTier(motion)
+  }
 
   fun applyMaterial(id: Int, preset: String?, finish: MaterialFinish?): Map<String, Any>? {
     shadowProxy.beforeMaterialChange()

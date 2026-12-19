@@ -30,8 +30,6 @@ internal object ProceduralMicroMapSynthesizer {
     vertical: Boolean,
   ): MapPair {
     val size = when (category) {
-      VisualizationInteriorDetail.Category.WOOD,
-      VisualizationInteriorDetail.Category.BRUSHED_METAL -> 512
       VisualizationInteriorDetail.Category.POLISHED_METAL -> 128
       else -> 256
     }

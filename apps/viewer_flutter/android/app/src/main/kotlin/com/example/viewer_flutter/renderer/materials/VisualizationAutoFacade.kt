@@ -21,6 +21,7 @@ internal class VisualizationAutoFacade(private val engine: Engine) {
   private var plazaMaterial: Material? = null
   private val instances = mutableListOf<MaterialInstance>()
   private var buildingLight = floatArrayOf(0f, 0.38f, 0.72f, 0f)
+  private var fastMotion = false
 
   fun applyIfExterior(
     asset: FilamentAsset,
@@ -171,6 +172,17 @@ internal class VisualizationAutoFacade(private val engine: Engine) {
     }
   }
 
+  fun setMotionTier(motion: Boolean) {
+    if (fastMotion == motion) return
+    fastMotion = motion
+    val flag = if (motion) 1f else 0f
+    for (instance in instances) {
+      if (instance.material.name == "LumenAutoFacade") {
+        instance.setParameter("fastMotion", flag)
+      }
+    }
+  }
+
   private fun createFacadeInstance(
     floorHeight: Float,
     bayWidth: Float,
@@ -181,6 +193,7 @@ internal class VisualizationAutoFacade(private val engine: Engine) {
     return mat.createInstance().apply {
       setParameter("facadeParams", floorHeight, bayWidth, seed, glassRatio)
       setParameter("buildingLight", buildingLight[0], buildingLight[1], buildingLight[2], buildingLight[3])
+      setParameter("fastMotion", if (fastMotion) 1f else 0f)
       instances.add(this)
     }
   }
@@ -213,20 +226,21 @@ internal class VisualizationAutoFacade(private val engine: Engine) {
   }
 
   companion object {
-    private const val FACADE_SIG = "facade|ds=1|aa=1|opt=PERF|$AUTO_FACADE_SHADER"
-    private const val PLAZA_SIG = "plaza|ds=1|aa=1|opt=PERF|$AUTO_PLAZA_SHADER"
+    private const val FACADE_SIG = "facade|ds=1|aa=0|fm=1|opt=PERF|$AUTO_FACADE_SHADER"
+    private const val PLAZA_SIG = "plaza|ds=1|aa=0|g=1|opt=PERF|$AUTO_PLAZA_SHADER"
 
     private fun buildFacadePackage(featureLevel: Engine.FeatureLevel): MaterialPackage =
       MaterialBuilder()
         .name("LumenAutoFacade")
         .shading(MaterialBuilder.Shading.LIT)
         .doubleSided(true)
-        .specularAntiAliasing(true)
+        .specularAntiAliasing(false)
         .platform(MaterialBuilder.Platform.MOBILE)
         .targetApi(MaterialBuilder.TargetApi.OPENGL)
         .optimization(MaterialBuilder.Optimization.PERFORMANCE)
         .uniformParameter(MaterialBuilder.UniformType.FLOAT4, "facadeParams")
         .uniformParameter(MaterialBuilder.UniformType.FLOAT4, "buildingLight")
+        .uniformParameter(MaterialBuilder.UniformType.FLOAT, "fastMotion")
         .material(AUTO_FACADE_SHADER)
         .build(featureLevel)
 
@@ -235,7 +249,7 @@ internal class VisualizationAutoFacade(private val engine: Engine) {
         .name("LumenAutoPlaza")
         .shading(MaterialBuilder.Shading.LIT)
         .doubleSided(true)
-        .specularAntiAliasing(true)
+        .specularAntiAliasing(false)
         .platform(MaterialBuilder.Platform.MOBILE)
         .targetApi(MaterialBuilder.TargetApi.OPENGL)
         .optimization(MaterialBuilder.Optimization.PERFORMANCE)
@@ -307,7 +321,7 @@ private const val AUTO_FACADE_SHADER = OFFICE_INTERIOR_SHADER + """
     float roomRand = hash21(id + float2(seed * 19.0, 7.0));
     float3 glassColor = mix(float3(0.18, 0.29, 0.40), float3(0.28, 0.42, 0.56), roomRand);
     float3 wallColor = wallBase * (0.92 + 0.14 * hash21(id * 0.5));
-    float roomDetail = 1.0 - smoothstep(0.035, 0.20, max(fw.x, fw.y));
+    float roomDetail = materialParams.fastMotion > 0.5 ? 0.0 : (1.0 - smoothstep(0.035, 0.20, max(fw.x, fw.y)));
     float facing = smoothstep(0.08, 0.55, getNdotV());
     float4 room = float4(0.18, 0.19, 0.20, 0.0);
     if (winMask > 0.0 && roomDetail > 0.0) {
@@ -353,16 +367,15 @@ private const val AUTO_PLAZA_SHADER = SURFACE_RELIEF_SHADER + """
     float tone = plazaHash(floor(uv));
     tone = mix(0.5, tone, fade);
     float3 grit = surfaceGrain(wp.xz, 9.0, pixel);
-    float3 fineGrit = surfaceGrain(wp.xz, 24.0, pixel);
     float2 seamSlope = seams * (1.0 - 2.0 * step(float2(0.5), cell));
-    material.normal = horizontalBump((grit.yz * 0.038 + fineGrit.yz * 0.018 + seamSlope * 0.11) * smoothstep(0.60, 0.85, n.y));
+    material.normal = horizontalBump((grit.yz * 0.046 + seamSlope * 0.11) * smoothstep(0.60, 0.85, n.y));
     prepareMaterial(material);
     float3 stone = mix(float3(0.34, 0.34, 0.33), float3(0.42, 0.41, 0.39), tone);
     float3 curb = float3(0.28, 0.28, 0.29);
     float3 topColor = stone * (0.90 + 0.18 * grit.x - 0.18 * seam);
 
     material.baseColor = float4(n.y > 0.6 ? topColor : curb, 1.0);
-    material.roughness = mix(0.48 + 0.20 * tone + 0.16 * grit.x + 0.08 * fineGrit.x, 0.94, seam);
+    material.roughness = mix(0.48 + 0.20 * tone + 0.22 * grit.x, 0.94, seam);
     material.metallic = 0.0;
     material.reflectance = 0.30;
   }

@@ -299,9 +299,10 @@ internal class VisualizationSampleView(
     view.camera = camera
     mediaExporter = VisualizationMediaExporter(context, engine, renderer, view)
     view.setVisibleLayers(WATER_LAYER or PROCEDURAL_SKY_LAYER, WATER_LAYER or PROCEDURAL_SKY_LAYER)
+    view.setScreenSpaceRefractionEnabled(false)
     view.dithering = View.Dithering.TEMPORAL
     view.renderQuality = View.RenderQuality().apply {
-      hdrColorBuffer = if (isExterior) View.QualityLevel.MEDIUM else View.QualityLevel.LOW
+      hdrColorBuffer = View.QualityLevel.LOW
     }
     view.dynamicResolutionOptions = View.DynamicResolutionOptions().apply {
       enabled = true
@@ -639,10 +640,11 @@ internal class VisualizationSampleView(
       sharpness = 0.50f
       quality = if (drag) View.QualityLevel.LOW else View.QualityLevel.MEDIUM
     }
+    view.dithering = if (drag) View.Dithering.NONE else View.Dithering.TEMPORAL
     view.temporalAntiAliasingOptions = View.TemporalAntiAliasingOptions().apply {
-      enabled = true
+      enabled = !drag
       feedback = when {
-        drag -> 0.12f
+        drag -> 0.0f
         motion -> 0.22f
         else -> 0.34f
       }
@@ -651,12 +653,8 @@ internal class VisualizationSampleView(
         motion -> 1.05f
         else -> 1.15f
       }
-      boxClipping = if (drag) {
-        View.TemporalAntiAliasingOptions.BoxClipping.NONE
-      } else {
-        View.TemporalAntiAliasingOptions.BoxClipping.ACCURATE
-      }
-      preventFlickering = true
+      boxClipping = View.TemporalAntiAliasingOptions.BoxClipping.ACCURATE
+      preventFlickering = !drag
       useYCoCg = !drag
     }
     val settleTarget = if (isExterior) 6 else 10
