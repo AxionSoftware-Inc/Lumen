@@ -114,6 +114,7 @@ internal class VisualizationOptics(private val engine: Engine) {
     fastMotion = motion
     val flag = if (motion) 1f else 0f
     officeInstances.values.forEach { it.setParameter("fastMotion", flag) }
+    instances[OpticalSurface.WATER]?.setParameter("fastMotion", flag)
   }
 
   fun instance(surface: OpticalSurface, officeInterior: Boolean = false): MaterialInstance? {
@@ -147,6 +148,7 @@ internal class VisualizationOptics(private val engine: Engine) {
         }
         OpticalSurface.WATER -> {
           setParameter("exportTime", -1f)
+          setParameter("fastMotion", if (fastMotion) 1f else 0f)
           val ripples = rippleTexture ?: buildRippleTexture().also { rippleTexture = it }
           setParameter("rippleMap", ripples, TextureSampler(TextureSampler.MinFilter.LINEAR_MIPMAP_LINEAR,
             TextureSampler.MagFilter.LINEAR, TextureSampler.WrapMode.REPEAT))
@@ -171,7 +173,7 @@ internal class VisualizationOptics(private val engine: Engine) {
 
   companion object {
     private fun shaderSignature(water: Boolean): String =
-      if (water) "water|ds=1|dw=1|aa=1|opt=PERF|$WATER_SHADER" else "glass|ds=1|dw=0|blend=T|opt=PERF|$GLASS_SHADER"
+      if (water) "water|ds=0|dw=1|aa=0|fm=1|opt=PERF|$WATER_SHADER" else "glass|ds=1|dw=0|blend=T|opt=PERF|$GLASS_SHADER"
 
     private fun buildPackage(water: Boolean, featureLevel: Engine.FeatureLevel): MaterialPackage {
       val builder = MaterialBuilder()
@@ -180,9 +182,9 @@ internal class VisualizationOptics(private val engine: Engine) {
         .refractionMode(MaterialBuilder.RefractionMode.NONE)
         .reflectionMode(MaterialBuilder.ReflectionMode.DEFAULT)
         .blending(if (water) MaterialBuilder.BlendingMode.OPAQUE else MaterialBuilder.BlendingMode.TRANSPARENT)
-        .doubleSided(true)
+        .doubleSided(!water)
         .depthWrite(water)
-        .specularAntiAliasing(water)
+        .specularAntiAliasing(false)
         .platform(MaterialBuilder.Platform.MOBILE)
         .targetApi(MaterialBuilder.TargetApi.OPENGL)
         .optimization(MaterialBuilder.Optimization.PERFORMANCE)
@@ -200,6 +202,7 @@ internal class VisualizationOptics(private val engine: Engine) {
           .uniformParameter(MaterialBuilder.UniformType.FLOAT, "shoreEnabled")
           .uniformParameter(MaterialBuilder.UniformType.FLOAT, "shoreHeight")
           .uniformParameter(MaterialBuilder.UniformType.FLOAT4, "shoreOriginScale")
+          .uniformParameter(MaterialBuilder.UniformType.FLOAT, "fastMotion")
       } else {
         builder
           .uniformParameter(MaterialBuilder.UniformType.FLOAT, "roughness")
@@ -327,30 +330,44 @@ private const val WATER_SHADER = """
       ? materialParams.exportTime : getUserTimeMod(64.0)) / 64.0;
     highp float t = cycle * 6.2831853;
 
-    // Domain warp + triple-scale ripples (including macro wave layer visible at 2000m altitude).
-    highp float2 rotP = float2(p.x * 0.80 - p.y * 0.60, p.x * 0.60 + p.y * 0.80);
-    highp float2 warp = 0.45 * sin(p.yx * float2(0.083, 0.071) + float2(t * 2.0, -t * 3.0));
-    highp float2 uvA = (p + warp) * 0.36 + cycle * float2(14.0, -9.0);
-    highp float2 uvB = (rotP - warp) * 0.143 + cycle * float2(-8.0, 11.0);
-    highp float2 uvC = (rotP + warp * 2.4) * 0.036 + cycle * float2(4.0, -3.0);
+    // Fast-motion path during touch drag: single ripple lookup without domain warp or extra fwidth/sin ALU.
+    float2 rA;
+    float2 rB = float2(0.0);
+    float2 rC = float2(0.0);
+    float4 rippleA;
+    float4 rippleB = float4(0.5);
+    float windPatch;
+    float2 macroSlope;
+    if (materialParams.fastMotion > 0.5) {
+      highp float2 uvFast = p * 0.14 + cycle * float2(-8.0, 11.0);
+      rippleA = texture(materialParams_rippleMap, uvFast);
+      rA = (rippleA.xy - 0.5) * 0.85;
+      windPatch = 0.5;
+      macroSlope = float2(0.0);
+    } else {
+      highp float2 rotP = float2(p.x * 0.80 - p.y * 0.60, p.x * 0.60 + p.y * 0.80);
+      highp float2 warp = 0.45 * sin(p.yx * float2(0.083, 0.071) + float2(t * 2.0, -t * 3.0));
+      highp float2 uvA = (p + warp) * 0.36 + cycle * float2(14.0, -9.0);
+      highp float2 uvB = (rotP - warp) * 0.143 + cycle * float2(-8.0, 11.0);
+      highp float2 uvC = (rotP + warp * 2.4) * 0.036 + cycle * float2(4.0, -3.0);
 
-    float fadeA = 1.0 - smoothstep(0.18, 0.72, max(fwidth(uvA.x), fwidth(uvA.y)));
-    float fadeB = 1.0 - smoothstep(0.18, 0.72, max(fwidth(uvB.x), fwidth(uvB.y)));
-    float fadeC = 1.0 - smoothstep(0.32, 0.95, max(fwidth(uvC.x), fwidth(uvC.y)));
-    float4 rippleA = texture(materialParams_rippleMap, uvA);
-    float4 rippleB = texture(materialParams_rippleMap, uvB);
-    float4 rippleC = texture(materialParams_rippleMap, uvC);
-    float2 rA = (rippleA.xy - 0.5) * fadeA;
-    float2 rB = (rippleB.yx - 0.5) * fadeB;
-    float2 rC = (rippleC.xy - 0.5) * fadeC;
+      float fadeA = 1.0 - smoothstep(0.18, 0.72, max(fwidth(uvA.x), fwidth(uvA.y)));
+      float fadeB = 1.0 - smoothstep(0.18, 0.72, max(fwidth(uvB.x), fwidth(uvB.y)));
+      float fadeC = 1.0 - smoothstep(0.32, 0.95, max(fwidth(uvC.x), fwidth(uvC.y)));
+      rippleA = texture(materialParams_rippleMap, uvA);
+      rippleB = texture(materialParams_rippleMap, uvB);
+      float4 rippleC = texture(materialParams_rippleMap, uvC);
+      rA = (rippleA.xy - 0.5) * fadeA;
+      rB = (rippleB.yx - 0.5) * fadeB;
+      rC = (rippleC.xy - 0.5) * fadeC;
 
-    // Macro wind-gust waves + dual-layer ripple normal maps (two speeds & directions).
-    float windPatch = 0.5 + 0.5 * sin(p.x * 0.021 + p.y * 0.013 + t * 2.0)
+      windPatch = 0.5 + 0.5 * sin(p.x * 0.021 + p.y * 0.013 + t * 2.0)
                                 * cos(p.y * 0.019 - p.x * 0.011 - t * 2.0);
-    float swellA = cos(dot(p, float2(0.86, 0.51)) * 0.18 + sin(p.y * 0.05) - 12.0 * t);
-    float swellB = cos(dot(p, float2(-0.42, 0.91)) * 0.095 + cos(p.x * 0.04) - 8.0 * t);
-    float2 macroSlope = (float2(0.86, 0.51) * swellA * 0.072 + float2(-0.42, 0.91) * swellB * 0.052)
-                      * (0.45 + 0.55 * windPatch);
+      float swellA = cos(dot(p, float2(0.86, 0.51)) * 0.18 + sin(p.y * 0.05) - 12.0 * t);
+      float swellB = cos(dot(p, float2(-0.42, 0.91)) * 0.095 + cos(p.x * 0.04) - 8.0 * t);
+      macroSlope = (float2(0.86, 0.51) * swellA * 0.072 + float2(-0.42, 0.91) * swellB * 0.052)
+                 * (0.45 + 0.55 * windPatch);
+    }
     float2 slope = (rA * 0.28 + rB * 0.22 + rC * 0.20) * (0.65 + 0.35 * windPatch) + macroSlope;
 
     float3 slopeWorld = float3(slope.x, 0.0, slope.y);

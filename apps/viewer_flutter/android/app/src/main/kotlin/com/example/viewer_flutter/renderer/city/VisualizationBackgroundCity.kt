@@ -112,12 +112,12 @@ internal class VisualizationBackgroundCity(
     MaterialBuilder.init()
     if (cityMaterial == null) {
       val mat = checkNotNull(
-        LumenMaterialCache.getOrCompile(engine, "LumenBackgroundCity", "bgcity|tan|col|${CityShaders.BG_CITY_SHADER}") { fl ->
+        LumenMaterialCache.getOrCompile(engine, "LumenBackgroundCity", "bgcity|tan|col|opt=PERF|${CityShaders.BG_CITY_SHADER}") { fl ->
           MaterialBuilder().name("LumenBackgroundCity")
             .shading(MaterialBuilder.Shading.LIT)
             .platform(MaterialBuilder.Platform.MOBILE)
             .targetApi(MaterialBuilder.TargetApi.OPENGL)
-            .optimization(MaterialBuilder.Optimization.NONE)
+            .optimization(MaterialBuilder.Optimization.PERFORMANCE)
             .require(MaterialBuilder.VertexAttribute.TANGENTS)
             .require(MaterialBuilder.VertexAttribute.COLOR)
             .uniformParameter(MaterialBuilder.UniformType.FLOAT, "floorScale")
@@ -133,12 +133,12 @@ internal class VisualizationBackgroundCity(
     }
     if (roadMaterial == null) {
       val mat = checkNotNull(
-        LumenMaterialCache.getOrCompile(engine, "LumenCityRoads", "bgroads|tan|uv0|${CityShaders.CITY_ROAD_SHADER}") { fl ->
+        LumenMaterialCache.getOrCompile(engine, "LumenCityRoads", "bgroads|tan|uv0|opt=PERF|${CityShaders.CITY_ROAD_SHADER}") { fl ->
           MaterialBuilder().name("LumenCityRoads")
             .shading(MaterialBuilder.Shading.LIT)
             .platform(MaterialBuilder.Platform.MOBILE)
             .targetApi(MaterialBuilder.TargetApi.OPENGL)
-            .optimization(MaterialBuilder.Optimization.NONE)
+            .optimization(MaterialBuilder.Optimization.PERFORMANCE)
             .require(MaterialBuilder.VertexAttribute.TANGENTS)
             .require(MaterialBuilder.VertexAttribute.UV0)
             .uniformParameter(MaterialBuilder.UniformType.FLOAT, "streetGlow")

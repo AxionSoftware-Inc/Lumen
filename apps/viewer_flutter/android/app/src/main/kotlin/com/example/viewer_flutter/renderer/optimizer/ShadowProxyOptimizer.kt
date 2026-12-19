@@ -11,7 +11,7 @@ internal object ShadowProxyOptimizer {
   const val MAX_TRIANGLES_PER_PRIMITIVE = 400_000
   private const val TARGET_RATIO = 0.125f
   private const val MAX_RETAINED_RATIO = 0.85f
-  private const val MAX_ERROR_METERS = 0.025f
+  private const val MAX_ERROR_METERS = 0.06f
 
   fun simplify(
     layout: VisualizationGlbMaterials,

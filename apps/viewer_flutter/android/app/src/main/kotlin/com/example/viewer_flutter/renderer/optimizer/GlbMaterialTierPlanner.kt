@@ -163,7 +163,8 @@ internal object GlbMaterialTierPlanner {
       } else {
         val rBucket = (pm.roughness * 4f).roundToInt()
         val mBucket = if (pm.metallic > 0.45f) 1 else 0
-        val gKey = "TEX|${pm.baseColorTex}|uv${pm.baseColorTexCoord}|${pm.normalTex}|${pm.mrTex}|${pm.emissiveTex}|${pm.alphaMode}|$rBucket|$mBucket"
+        val dsTag = if (pm.doubleSided) 1 else 0
+        val gKey = "TEX|${pm.baseColorTex}|uv${pm.baseColorTexCoord}|${pm.normalTex}|${pm.mrTex}|${pm.emissiveTex}|${pm.alphaMode}|$rBucket|$mBucket|ds$dsTag"
         texGroups.getOrPut(gKey) { mutableListOf() }.add(pm)
         texGroupTris[gKey] = (texGroupTris[gKey] ?: 0) + (trisByMat[matId] ?: 0)
       }
@@ -189,6 +190,29 @@ internal object GlbMaterialTierPlanner {
         pm.metallic >= 0.45f -> "TIER_METAL" to baseRgba
         allowSatin && pm.roughness <= 0.50f -> "TIER_SATIN" to baseRgba
         else -> "TIER_MATTE" to baseRgba
+      }
+    }
+
+    fun getOrCreateTierBucket(tierKey: String): OutputBucket {
+      return outBuckets.getOrPut(tierKey) {
+        val isDs = tierKey.endsWith("_DS")
+        val baseKey = if (isDs) tierKey.removeSuffix("_DS") else tierKey
+        val (name, json, ds) = when (baseKey) {
+          "TIER_WATER" -> Triple("Lumen_Unified_Water", makeTierMaterialJson("Lumen_Unified_Water", 0.05f, 0.0f, "OPAQUE", false), false)
+          "TIER_GLASS" -> Triple("Lumen_Unified_Glass", makeTierMaterialJson("Lumen_Unified_Glass", 0.08f, 0.05f, "BLEND", true), true)
+          "TIER_EMISSIVE" -> Triple("Lumen_Unified_Emissive", makeTierMaterialJson("Lumen_Unified_Emissive", 0.35f, 0.0f, "OPAQUE", isDs, emissive = true), isDs)
+          "TIER_METAL" -> Triple(if (isDs) "Lumen_Unified_Metal_DS" else "Lumen_Unified_Metal", makeTierMaterialJson(if (isDs) "Lumen_Unified_Metal_DS" else "Lumen_Unified_Metal", 0.26f, 0.88f, "OPAQUE", isDs), isDs)
+          "TIER_SATIN" -> Triple(if (isDs) "Lumen_Unified_Satin_DS" else "Lumen_Unified_Satin", makeTierMaterialJson(if (isDs) "Lumen_Unified_Satin_DS" else "Lumen_Unified_Satin", 0.38f, 0.08f, "OPAQUE", isDs), isDs)
+          else -> Triple(if (isDs) "Lumen_Unified_Matte_DS" else "Lumen_Unified_Matte", makeTierMaterialJson(if (isDs) "Lumen_Unified_Matte_DS" else "Lumen_Unified_Matte", 0.85f, 0.0f, "OPAQUE", isDs), isDs)
+        }
+        OutputBucket(
+          key = tierKey,
+          name = name,
+          matJson = json,
+          bakeVertexColor = true,
+          texCoordIndex = 0,
+          anyDoubleSided = ds,
+        )
       }
     }
 
@@ -256,47 +280,48 @@ internal object GlbMaterialTierPlanner {
         matJson = matJson,
         bakeVertexColor = needTintBake,
         texCoordIndex = rep.baseColorTexCoord,
+        anyDoubleSided = rep.doubleSided,
       )
       for (pm in groupMats) {
         matMapping[pm.index] = gKey to (if (needTintBake) floatArrayOf(pm.r, pm.g, pm.b, pm.a) else null)
       }
     }
 
-    fun getOrCreateTierBucket(tierKey: String): OutputBucket {
-      return outBuckets.getOrPut(tierKey) {
-        val (name, json, ds) = when (tierKey) {
-          "TIER_WATER" -> Triple("Lumen_Unified_Water", makeTierMaterialJson("Lumen_Unified_Water", 0.05f, 0.0f, "OPAQUE", false), false)
-          "TIER_GLASS" -> Triple("Lumen_Unified_Glass", makeTierMaterialJson("Lumen_Unified_Glass", 0.08f, 0.05f, "BLEND", true), true)
-          "TIER_EMISSIVE" -> Triple("Lumen_Unified_Emissive", makeTierMaterialJson("Lumen_Unified_Emissive", 0.35f, 0.0f, "OPAQUE", false, emissive = true), false)
-          "TIER_METAL" -> Triple("Lumen_Unified_Metal", makeTierMaterialJson("Lumen_Unified_Metal", 0.26f, 0.88f, "OPAQUE", false), false)
-          "TIER_SATIN" -> Triple("Lumen_Unified_Satin", makeTierMaterialJson("Lumen_Unified_Satin", 0.38f, 0.08f, "OPAQUE", false), false)
-          else -> Triple("Lumen_Unified_Matte", makeTierMaterialJson("Lumen_Unified_Matte", 0.85f, 0.0f, "OPAQUE", false), false)
-        }
-        OutputBucket(
-          key = tierKey,
-          name = name,
-          matJson = json,
-          bakeVertexColor = true,
-          texCoordIndex = 0,
-          anyDoubleSided = ds,
-        )
-      }
-    }
-
+    val pendingTierRows = mutableListOf<Triple<ParsedMaterial, String, FloatArray>>()
     for (gKey in sortedTexKeys) {
       if (gKey in keptTexKeys) continue
       for (pm in texGroups[gKey]!!) {
         val (tierKey, rgba) = tierFor(pm, forceFoldedTex = true, allowSatin = allowSatinTier)
-        getOrCreateTierBucket(tierKey)
-        matMapping[pm.index] = tierKey to rgba
+        pendingTierRows.add(Triple(pm, tierKey, rgba))
       }
     }
 
     for (matId in untexturedIds) {
       val pm = parsedById[matId]!!
       val (tierKey, rgba) = tierFor(pm, forceFoldedTex = false, allowSatin = allowSatinTier)
-      getOrCreateTierBucket(tierKey)
-      matMapping[matId] = tierKey to rgba
+      pendingTierRows.add(Triple(pm, tierKey, rgba))
+    }
+
+    // Separate opaque doubleSided vs single-sided fallback tiers whenever targetCap has room
+    // so one double-sided trim never disables backface culling / Early-Z for an entire tier.
+    val baseTierKeys = pendingTierRows.mapTo(linkedSetOf()) { it.second }
+    val splitCandidates = listOf("TIER_MATTE", "TIER_SATIN", "TIER_METAL").filter { tk ->
+      val hasSingle = pendingTierRows.any { it.second == tk && !it.first.doubleSided }
+      val hasDouble = pendingTierRows.any { it.second == tk && it.first.doubleSided }
+      hasSingle && hasDouble
+    }
+    var remainingSlack = (targetCap - (keptTexKeys.size + baseTierKeys.size)).coerceAtLeast(0)
+    val splitDsTiers = mutableSetOf<String>()
+    for (tk in splitCandidates) {
+      if (remainingSlack <= 0) break
+      splitDsTiers.add(tk)
+      remainingSlack--
+    }
+
+    for ((pm, baseTierKey, rgba) in pendingTierRows) {
+      val resolvedKey = if (baseTierKey in splitDsTiers && pm.doubleSided) "${baseTierKey}_DS" else baseTierKey
+      getOrCreateTierBucket(resolvedKey)
+      matMapping[pm.index] = resolvedKey to rgba
     }
 
     for (ref in allRefs) {
