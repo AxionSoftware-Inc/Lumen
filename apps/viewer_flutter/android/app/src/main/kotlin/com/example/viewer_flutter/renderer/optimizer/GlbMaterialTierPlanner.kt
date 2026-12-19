@@ -41,7 +41,10 @@ internal object GlbMaterialTierPlanner {
     val baseColorTexCoord: Int,
     val normalTex: Int,
     val mrTex: Int,
+    val occlusionTex: Int,
     val emissiveTex: Int,
+    val alphaCutoff: Float,
+    val uvTransformTag: String,
     val emissiveStrength: Float,
     val emissiveR: Float,
     val emissiveG: Float,
@@ -49,7 +52,7 @@ internal object GlbMaterialTierPlanner {
     val jsonObj: JSONObject?,
   ) {
     val hasAnyTexture: Boolean
-      get() = baseColorTex >= 0 || normalTex >= 0 || mrTex >= 0 || emissiveTex >= 0
+      get() = baseColorTex >= 0 || normalTex >= 0 || mrTex >= 0 || occlusionTex >= 0 || emissiveTex >= 0
     val isGlassOrTransparent: Boolean
       get() = alphaMode == "BLEND" || hasTransmission || a < 0.97f ||
         name.contains("glass", ignoreCase = true) || name.contains("oyna", ignoreCase = true)
@@ -85,7 +88,7 @@ internal object GlbMaterialTierPlanner {
     binStart: Int,
     maxDrawCalls: Int,
   ): LinkedHashMap<String, OutputBucket> {
-    val usedMatIds = allRefs.map { it.srcMatIdx }.toSet()
+    val usedMatIds = allRefs.mapTo(sortedSetOf()) { it.srcMatIdx }
     val parsedById = usedMatIds.associateWith { parseMaterial(origMaterials, it) }
 
     val trisByMat = HashMap<Int, Int>(usedMatIds.size)
@@ -102,14 +105,16 @@ internal object GlbMaterialTierPlanner {
       } else {
         "0"
       }
+      val cutoffTag = if (pm.isAlphaMask) "${(pm.alphaCutoff * 100f).roundToInt()}" else "0"
       val sig = if (!pm.hasAnyTexture) {
         val sem = semanticSurfaceTag(pm)
-        "U|$sem|${pm.alphaMode}|${pm.doubleSided}|" +
+        "U|$sem|${pm.alphaMode}|ac$cutoffTag|${pm.doubleSided}|" +
           "${(pm.r * 64).roundToInt()}:${(pm.g * 64).roundToInt()}:${(pm.b * 64).roundToInt()}:${(pm.a * 64).roundToInt()}|" +
           "${(pm.roughness * 16).roundToInt()}:${(pm.metallic * 16).roundToInt()}|E:$emissiveTag"
       } else {
-        "T|${pm.baseColorTex}|${pm.baseColorTexCoord}|${pm.normalTex}|${pm.mrTex}|${pm.emissiveTex}|" +
-          "${pm.alphaMode}|${pm.doubleSided}|${pm.isWater}|${pm.isGlassOrTransparent}|" +
+        "T|${pm.baseColorTex}|${pm.baseColorTexCoord}|${pm.normalTex}|${pm.mrTex}|${pm.occlusionTex}|${pm.emissiveTex}|" +
+          "${pm.alphaMode}|ac$cutoffTag|${pm.doubleSided}|${pm.isWater}|${pm.isGlassOrTransparent}|" +
+          "xform:${pm.uvTransformTag}|" +
           "${(pm.r * 32).roundToInt()}:${(pm.g * 32).roundToInt()}:${(pm.b * 32).roundToInt()}|" +
           "${(pm.roughness * 12).roundToInt()}:${(pm.metallic * 12).roundToInt()}|E:$emissiveTag"
       }
@@ -166,11 +171,8 @@ internal object GlbMaterialTierPlanner {
         val rBucket = (pm.roughness * 4f).roundToInt()
         val mBucket = if (pm.metallic > 0.45f) 1 else 0
         val dsTag = if (pm.doubleSided) 1 else 0
-        val cutoffTag = if (pm.isAlphaMask) {
-          val c = pm.jsonObj?.optDouble("alphaCutoff", 0.5) ?: 0.5
-          "|ac${(c * 10f).roundToInt()}"
-        } else ""
-        val gKey = "TEX|${pm.baseColorTex}|uv${pm.baseColorTexCoord}|${pm.normalTex}|${pm.mrTex}|${pm.emissiveTex}|${pm.alphaMode}$cutoffTag|$rBucket|$mBucket|ds$dsTag"
+        val cutoffTag = if (pm.isAlphaMask) "|ac${(pm.alphaCutoff * 100f).roundToInt()}" else ""
+        val gKey = "TEX|${pm.baseColorTex}|uv${pm.baseColorTexCoord}|${pm.normalTex}|${pm.mrTex}|o${pm.occlusionTex}|${pm.emissiveTex}|${pm.alphaMode}$cutoffTag|$rBucket|$mBucket|ds$dsTag|xf${pm.uvTransformTag}"
         texGroups.getOrPut(gKey) { mutableListOf() }.add(pm)
         texGroupTris[gKey] = (texGroupTris[gKey] ?: 0) + (trisByMat[matId] ?: 0)
       }
@@ -387,7 +389,8 @@ internal object GlbMaterialTierPlanner {
         r = 0.78f, g = 0.78f, b = 0.76f, a = 1f,
         metallic = 0f, roughness = 0.82f,
         alphaMode = "OPAQUE", doubleSided = false, hasTransmission = false,
-        baseColorTex = -1, baseColorTexCoord = 0, normalTex = -1, mrTex = -1, emissiveTex = -1,
+        baseColorTex = -1, baseColorTexCoord = 0, normalTex = -1, mrTex = -1, occlusionTex = -1, emissiveTex = -1,
+        alphaCutoff = 0.5f, uvTransformTag = "",
         emissiveStrength = 0f, emissiveR = 0f, emissiveG = 0f, emissiveB = 0f,
         jsonObj = null,
       )
@@ -409,9 +412,38 @@ internal object GlbMaterialTierPlanner {
     val bcTexObj = pbr?.optJSONObject("baseColorTexture")
     val baseColorTex = bcTexObj?.optInt("index", -1) ?: -1
     val baseColorTexCoord = bcTexObj?.optInt("texCoord", 0) ?: 0
-    val normalTex = m.optJSONObject("normalTexture")?.optInt("index", -1) ?: -1
-    val mrTex = pbr?.optJSONObject("metallicRoughnessTexture")?.optInt("index", -1) ?: -1
-    val emTex = m.optJSONObject("emissiveTexture")?.optInt("index", -1) ?: -1
+    val normTexObj = m.optJSONObject("normalTexture")
+    val normalTex = normTexObj?.optInt("index", -1) ?: -1
+    val mrTexObj = pbr?.optJSONObject("metallicRoughnessTexture")
+    val mrTex = mrTexObj?.optInt("index", -1) ?: -1
+    val occTexObj = m.optJSONObject("occlusionTexture")
+    val occlusionTex = occTexObj?.optInt("index", -1) ?: -1
+    val emTexObj = m.optJSONObject("emissiveTexture")
+    val emTex = emTexObj?.optInt("index", -1) ?: -1
+    val alphaCutoff = m.optDouble("alphaCutoff", 0.5).toFloat().coerceIn(0f, 1f)
+
+    // Preserve distinct KHR_texture_transform tiling/offset/rotation and mismatched UV channels.
+    val uvParts = StringBuilder()
+    fun appendTexInfo(tag: String, obj: JSONObject?) {
+      if (obj == null) return
+      val tc = obj.optInt("texCoord", 0)
+      if (tc != baseColorTexCoord) uvParts.append(tag).append("uv").append(tc).append(';')
+      val tr = obj.optJSONObject("extensions")?.optJSONObject("KHR_texture_transform") ?: return
+      val off = tr.optJSONArray("offset")
+      val sc = tr.optJSONArray("scale")
+      val rot = tr.optDouble("rotation", 0.0)
+      uvParts.append(tag).append('(')
+        .append(((off?.optDouble(0, 0.0) ?: 0.0) * 100.0).roundToInt()).append(',')
+        .append(((off?.optDouble(1, 0.0) ?: 0.0) * 100.0).roundToInt()).append(',')
+        .append(((sc?.optDouble(0, 1.0) ?: 1.0) * 100.0).roundToInt()).append(',')
+        .append(((sc?.optDouble(1, 1.0) ?: 1.0) * 100.0).roundToInt()).append(',')
+        .append((rot * 100.0).roundToInt()).append(')')
+    }
+    appendTexInfo("b", bcTexObj)
+    appendTexInfo("n", normTexObj)
+    appendTexInfo("m", mrTexObj)
+    appendTexInfo("o", occTexObj)
+    appendTexInfo("e", emTexObj)
 
     val ef = m.optJSONArray("emissiveFactor")
     val er = ef?.optDouble(0, 0.0)?.toFloat() ?: 0f
@@ -432,7 +464,10 @@ internal object GlbMaterialTierPlanner {
       baseColorTexCoord = baseColorTexCoord,
       normalTex = normalTex,
       mrTex = mrTex,
+      occlusionTex = occlusionTex,
       emissiveTex = emTex,
+      alphaCutoff = alphaCutoff,
+      uvTransformTag = uvParts.toString(),
       emissiveStrength = emStrength,
       emissiveR = er,
       emissiveG = eg,

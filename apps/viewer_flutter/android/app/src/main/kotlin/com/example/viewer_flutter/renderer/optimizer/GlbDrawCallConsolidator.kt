@@ -118,10 +118,11 @@ internal object GlbDrawCallConsolidator {
       val prims = meshes.optJSONObject(inst.meshIndex)?.optJSONArray("primitives") ?: continue
       for (p in 0 until prims.length()) {
         val prim = prims.optJSONObject(p) ?: continue
-        if (prim.has("targets")) return source
         val mode = prim.optInt("mode", 4)
         val attrs = prim.optJSONObject("attributes")
-        if (mode != 4 || attrs == null || !attrs.has("POSITION")) {
+        // Keep morph-target primitives and non-triangle primitives intact via passthrough
+        // instead of aborting consolidation for the entire imported model.
+        if (prim.has("targets") || mode != 4 || attrs == null || !attrs.has("POSITION")) {
           passthrough.add(Triple(inst.name, inst.world, prim))
           continue
         }
@@ -193,6 +194,26 @@ internal object GlbDrawCallConsolidator {
       }
       if (!ok) continue
       val cloned = JSONObject().put("attributes", newAttrs).put("mode", ptPrim.optInt("mode", 4))
+      val origTargets = ptPrim.optJSONArray("targets")
+      if (origTargets != null && origTargets.length() > 0) {
+        val newTargets = JSONArray()
+        var targetsOk = true
+        for (ti in 0 until origTargets.length()) {
+          val tObj = origTargets.optJSONObject(ti) ?: continue
+          val newTObj = JSONObject()
+          val tKeys = tObj.keys()
+          while (tKeys.hasNext()) {
+            val tk = tKeys.next()
+            val mappedT = packer.copyAccessor(data, accessors, bufferViews, binStart, tObj.getInt(tk), 34962)
+            if (mappedT == null) { targetsOk = false; break }
+            newTObj.put(tk, mappedT)
+          }
+          if (!targetsOk) break
+          newTargets.put(newTObj)
+        }
+        if (!targetsOk) continue
+        cloned.put("targets", newTargets)
+      }
       val origIdx = ptPrim.optInt("indices", -1)
       if (origIdx >= 0) {
         val mappedIdx = packer.copyAccessor(data, accessors, bufferViews, binStart, origIdx, 34963) ?: continue
@@ -283,7 +304,7 @@ internal object GlbDrawCallConsolidator {
         bucket.matJson.optJSONObject("occlusionTexture")?.put("texCoord", 0)
         bucket.matJson.optJSONObject("emissiveTexture")?.put("texCoord", 0)
       }
-      val matKey = "${bucket.key}|${bucket.matJson}"
+      val matKey = canonicalMaterialKey(bucket.key, bucket.matJson)
       val outMatIdx = sharedMaterialByKey.getOrPut(matKey) {
         val idx = newMaterials.length()
         newMaterials.put(bucket.matJson)
@@ -431,5 +452,42 @@ internal object GlbDrawCallConsolidator {
       "MinimalBatcher: $totalRawPrims static + $instancedNodeCount instanced nodes -> ${newMeshes.length()} unique meshes (instGroups=$instancedGroupCount saved~=${instancedSavedTris}tris, subSplits=$subSplits idx16=$idx16Count idx32=$idx32Count, cap=${maxDrawCalls.coerceIn(5, 64)}), verts $totalRawVerts -> $totalWeldedVerts, tris $totalRawTris -> $totalValidTris -> QEM $totalFinalTris (zFightDupes=${zfStats.removedDuplicates}, zFightShift=${zfStats.shiftedVertices}) in ${elapsedMs}ms",
     )
     return out
+  }
+
+  /** Deterministic JSON serialization so HashMap key order never prevents material deduplication. */
+  internal fun canonicalMaterialKey(bucketKey: String, matJson: JSONObject): String {
+    val sb = StringBuilder(256)
+    sb.append(bucketKey).append('|')
+    appendCanonicalJson(sb, matJson)
+    return sb.toString()
+  }
+
+  private fun appendCanonicalJson(sb: StringBuilder, value: Any?) {
+    when (value) {
+      is JSONObject -> {
+        sb.append('{')
+        val keys = ArrayList<String>(value.length())
+        val it = value.keys()
+        while (it.hasNext()) keys.add(it.next())
+        keys.sort()
+        for (i in keys.indices) {
+          if (i > 0) sb.append(',')
+          val k = keys[i]
+          sb.append('"').append(k).append("\":")
+          appendCanonicalJson(sb, value.opt(k))
+        }
+        sb.append('}')
+      }
+      is JSONArray -> {
+        sb.append('[')
+        for (i in 0 until value.length()) {
+          if (i > 0) sb.append(',')
+          appendCanonicalJson(sb, value.opt(i))
+        }
+        sb.append(']')
+      }
+      is String -> sb.append('"').append(value).append('"')
+      else -> sb.append(value)
+    }
   }
 }

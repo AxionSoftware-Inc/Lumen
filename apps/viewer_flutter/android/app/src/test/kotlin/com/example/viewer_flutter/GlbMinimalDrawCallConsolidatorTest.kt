@@ -917,4 +917,168 @@ class GlbMinimalDrawCallConsolidatorTest {
     assertTrue("Emissive screen must keep its texture, kept=$keptNames", "LobbyScreen" in keptNames)
     assertTrue("Hero brick wall must keep its texture, kept=$keptNames", "Hero_Brick_Wall" in keptNames)
   }
+
+  @Test
+  fun materialTierPlannerSeparatesOcclusionMapsUvTransformsAndAlphaCutoffs() {
+    val materials = JSONArray()
+    val refs = mutableListOf<GlbMaterialTierPlanner.PrimRef>()
+    val identity = floatArrayOf(1f, 0f, 0f, 0f, 0f, 1f, 0f, 0f, 0f, 0f, 1f, 0f, 0f, 0f, 0f, 1f)
+    val dummyPrim = JSONObject().put("attributes", JSONObject().put("POSITION", 0))
+
+    // Same baseColorTexture, different occlusionTexture -> must NOT merge
+    materials.put(
+      JSONObject().put("name", "Wall_AO_0")
+        .put("pbrMetallicRoughness", JSONObject().put("baseColorTexture", JSONObject().put("index", 1)))
+        .put("occlusionTexture", JSONObject().put("index", 10)),
+    )
+    materials.put(
+      JSONObject().put("name", "Wall_AO_1")
+        .put("pbrMetallicRoughness", JSONObject().put("baseColorTexture", JSONObject().put("index", 1)))
+        .put("occlusionTexture", JSONObject().put("index", 11)),
+    )
+    // Same baseColorTexture, different KHR_texture_transform tiling -> must NOT merge
+    materials.put(
+      JSONObject().put("name", "Tile_1x")
+        .put(
+          "pbrMetallicRoughness",
+          JSONObject().put(
+            "baseColorTexture",
+            JSONObject().put("index", 2).put(
+              "extensions",
+              JSONObject().put("KHR_texture_transform", JSONObject().put("scale", JSONArray().put(1.0).put(1.0))),
+            ),
+          ),
+        ),
+    )
+    materials.put(
+      JSONObject().put("name", "Tile_4x")
+        .put(
+          "pbrMetallicRoughness",
+          JSONObject().put(
+            "baseColorTexture",
+            JSONObject().put("index", 2).put(
+              "extensions",
+              JSONObject().put("KHR_texture_transform", JSONObject().put("scale", JSONArray().put(4.0).put(4.0))),
+            ),
+          ),
+        ),
+    )
+    // Same baseColorTexture, different alphaCutoff -> must NOT merge
+    materials.put(
+      JSONObject().put("name", "Mask_Low").put("alphaMode", "MASK").put("alphaCutoff", 0.2)
+        .put("pbrMetallicRoughness", JSONObject().put("baseColorTexture", JSONObject().put("index", 3))),
+    )
+    materials.put(
+      JSONObject().put("name", "Mask_High").put("alphaMode", "MASK").put("alphaCutoff", 0.8)
+        .put("pbrMetallicRoughness", JSONObject().put("baseColorTexture", JSONObject().put("index", 3))),
+    )
+    for (i in 0 until materials.length()) {
+      refs.add(GlbMaterialTierPlanner.PrimRef(dummyPrim, identity, "Prim_$i", i, 100))
+    }
+
+    val buckets = GlbMaterialTierPlanner.planBuckets(
+      allRefs = refs,
+      origMaterials = materials,
+      imagesArr = null,
+      texturesArr = null,
+      bufferViews = JSONArray(),
+      data = ByteBuffer.allocate(0),
+      binStart = 0,
+      maxDrawCalls = 16,
+    )
+    assertTrue("Expected all 6 distinct AO/UV-transform/cutoff materials kept separate, got ${buckets.size}", buckets.size == 6)
+
+    // Verify canonical material key determinism across differently ordered JSON keys
+    val a = JSONObject().put("name", "M").put("doubleSided", true).put("alphaMode", "OPAQUE")
+    val b = JSONObject().put("alphaMode", "OPAQUE").put("name", "M").put("doubleSided", true)
+    assertTrue(
+      "Expected deterministic canonicalMaterialKey",
+      GlbDrawCallConsolidator.canonicalMaterialKey("K", a) == GlbDrawCallConsolidator.canonicalMaterialKey("K", b),
+    )
+  }
+
+  @Test
+  fun drawCallConsolidatorBatchesStaticSceneEvenWithMorphTargetMesh() {
+    val packer = GlbBinaryPacker()
+    val mats = JSONArray().put(
+      JSONObject().put("name", "MatA").put(
+        "pbrMetallicRoughness",
+        JSONObject().put("baseColorFactor", JSONArray().put(0.8).put(0.8).put(0.8).put(1.0)),
+      ),
+    )
+    val meshes = JSONArray()
+    val nodes = JSONArray()
+    val sceneNodes = JSONArray()
+    val norm = floatArrayOf(0f, 0f, 1f, 0f, 0f, 1f, 0f, 0f, 1f)
+    val idx = intArrayOf(0, 1, 2)
+    val src = intArrayOf(0, 1, 2)
+
+    // 40 static triangles as separate nodes
+    for (i in 0 until 40) {
+      val pos = floatArrayOf(0f, 0f, 0f, 1f, 0f, 0f, 0f, 1f, 0f)
+      val prim = packer.packMeshPrimitive(pos, norm, null, src, 3, idx, 3, 0)
+      meshes.put(JSONObject().put("name", "Static_$i").put("primitives", JSONArray().put(prim)))
+      nodes.put(JSONObject().put("name", "Static_$i").put("mesh", i).put("translation", JSONArray().put(i * 2.0).put(0.0).put(0.0)))
+      sceneNodes.put(i)
+    }
+
+    // 1 morph-target mesh that must pass through untouched instead of aborting the batcher
+    val mPos = floatArrayOf(0f, 0f, 0f, 1f, 0f, 0f, 0f, 1f, 0f)
+    val morphPrim = packer.packMeshPrimitive(mPos, norm, null, src, 3, idx, 3, 0)
+    val deltaPos = floatArrayOf(0f, 0.2f, 0f, 0f, 0.2f, 0f, 0f, 0.2f, 0f)
+    val deltaBv = packer.appendAlignedBin(
+      ByteBuffer.allocate(deltaPos.size * 4).order(ByteOrder.LITTLE_ENDIAN).apply { deltaPos.forEach(::putFloat) }.array(),
+      34962,
+    )
+    val accessorsCount = 0
+    val morphRoot = JSONObject().put("asset", JSONObject().put("version", "2.0")).put("materials", mats)
+    val tmpGlb = packer.finalizeGlb(morphRoot, meshes, nodes, sceneNodes)
+    val le = tmpGlb.duplicate().order(ByteOrder.LITTLE_ENDIAN)
+    val jsonLen = le.getInt(12)
+    val jsonBytes = ByteArray(jsonLen)
+    le.position(20); le.get(jsonBytes)
+    val root = JSONObject(String(jsonBytes, Charsets.UTF_8).trimEnd('\u0000', ' '))
+    val accArr = root.getJSONArray("accessors")
+    val deltaAccIdx = accArr.length()
+    accArr.put(JSONObject().put("bufferView", deltaBv).put("componentType", 5126).put("count", 3).put("type", "VEC3"))
+    morphPrim.put("targets", JSONArray().put(JSONObject().put("POSITION", deltaAccIdx)))
+    val morphMeshIdx = root.getJSONArray("meshes").length()
+    root.getJSONArray("meshes").put(JSONObject().put("name", "MorphCurtain").put("primitives", JSONArray().put(morphPrim)))
+    val morphNodeIdx = root.getJSONArray("nodes").length()
+    root.getJSONArray("nodes").put(JSONObject().put("name", "MorphCurtain").put("mesh", morphMeshIdx))
+    root.getJSONArray("scenes").getJSONObject(0).getJSONArray("nodes").put(morphNodeIdx)
+
+    // Repack with added morph target JSON cleanly
+    val rawJson = root.toString().toByteArray(Charsets.UTF_8)
+    val padJson = (rawJson.size + 3) and 3.inv()
+    val binLen = le.getInt(20 + jsonLen)
+    val binStart = 20 + jsonLen + 8
+    val outSize = 12 + 8 + padJson + 8 + binLen
+    val built = ByteBuffer.allocateDirect(outSize).order(ByteOrder.LITTLE_ENDIAN)
+    built.putInt(GlbBinaryPacker.GLB_MAGIC).putInt(2).putInt(outSize)
+    built.putInt(padJson).putInt(GlbBinaryPacker.CHUNK_JSON).put(rawJson)
+    for (k in rawJson.size until padJson) built.put(0x20.toByte())
+    built.putInt(binLen).putInt(GlbBinaryPacker.CHUNK_BIN)
+    val binSlice = le.duplicate().apply { position(binStart); limit(binStart + binLen) }
+    built.put(binSlice).flip()
+
+    val consolidated = GlbDrawCallConsolidator.mergeByMaterialIfBeneficial(built, maxDrawCalls = 16)
+    assertTrue("Expected consolidator to merge 40 static meshes despite 1 morph-target mesh", consolidated !== built)
+    val cLe = consolidated.duplicate().order(ByteOrder.LITTLE_ENDIAN)
+    val cJsonLen = cLe.getInt(12)
+    val cJsonBytes = ByteArray(cJsonLen)
+    cLe.position(20); cLe.get(cJsonBytes)
+    val cRoot = JSONObject(String(cJsonBytes, Charsets.UTF_8).trimEnd('\u0000', ' '))
+    val outMeshes = cRoot.getJSONArray("meshes")
+    assertTrue("Expected <= 4 output meshes (1 batched + 1 morph passthrough), got ${outMeshes.length()}", outMeshes.length() <= 4)
+    var sawMorph = false
+    for (m in 0 until outMeshes.length()) {
+      val prims = outMeshes.getJSONObject(m).getJSONArray("primitives")
+      for (p in 0 until prims.length()) {
+        if (prims.getJSONObject(p).has("targets")) sawMorph = true
+      }
+    }
+    assertTrue("Expected morph-target primitive preserved intact in passthrough", sawMorph)
+    assertTrue("Unused local var sanity", accessorsCount == 0)
+  }
 }

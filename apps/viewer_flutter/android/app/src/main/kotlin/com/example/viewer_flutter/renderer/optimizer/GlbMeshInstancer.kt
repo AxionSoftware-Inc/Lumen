@@ -49,6 +49,7 @@ internal object GlbMeshInstancer {
     "KHR_draco_mesh_compression",
     "EXT_meshopt_compression",
     "KHR_mesh_quantization",
+    "EXT_mesh_gpu_instancing",
   )
 
   fun instancingIfBeneficial(source: ByteBuffer): Result {

@@ -129,6 +129,40 @@ internal object VisualizationFloorSlicer {
       return source
     }
 
+    // Universal city-scale guard (replaces hardcoded modelKey checks): skip single-building
+    // horizontal floor slicing when the footprint spans > 220m in XZ.
+    var sMinX = Float.POSITIVE_INFINITY; var sMaxX = Float.NEGATIVE_INFINITY
+    var sMinZ = Float.POSITIVE_INFINITY; var sMaxZ = Float.NEGATIVE_INFINITY
+    for (inst in instances) {
+      val prims = meshes.optJSONObject(inst.meshIndex)?.optJSONArray("primitives") ?: continue
+      val m = inst.world
+      for (p in 0 until prims.length()) {
+        val posIdx = prims.optJSONObject(p)?.optJSONObject("attributes")?.optInt("POSITION", -1) ?: -1
+        val acc = if (posIdx in 0 until accessors.length()) accessors.optJSONObject(posIdx) else null
+        val mn = acc?.optJSONArray("min")
+        val mx = acc?.optJSONArray("max")
+        if (mn != null && mx != null && mn.length() >= 3 && mx.length() >= 3) {
+          for (cx in 0..1) {
+            val x = (if (cx == 0) mn.optDouble(0, 0.0) else mx.optDouble(0, 0.0)).toFloat()
+            for (cy in 0..1) {
+              val y = (if (cy == 0) mn.optDouble(1, 0.0) else mx.optDouble(1, 0.0)).toFloat()
+              for (cz in 0..1) {
+                val z = (if (cz == 0) mn.optDouble(2, 0.0) else mx.optDouble(2, 0.0)).toFloat()
+                val wx = m[0] * x + m[4] * y + m[8] * z + m[12]
+                val wz = m[2] * x + m[6] * y + m[10] * z + m[14]
+                if (wx < sMinX) sMinX = wx; if (wx > sMaxX) sMaxX = wx
+                if (wz < sMinZ) sMinZ = wz; if (wz > sMaxZ) sMaxZ = wz
+              }
+            }
+          }
+        }
+      }
+    }
+    if (sMinX.isFinite() && max(sMaxX - sMinX, sMaxZ - sMinZ) > 220f) {
+      Log.i("LumenSample", "Smart floor slicer skipped for wide site span (${max(sMaxX - sMinX, sMaxZ - sMinZ).toInt()}m)")
+      return source
+    }
+
     // Extract all triangles in world space grouped by material index, and find global Y bounds.
     data class TriData(
       val matIdx: Int,

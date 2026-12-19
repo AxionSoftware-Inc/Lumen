@@ -478,7 +478,7 @@ internal class TexturedGltfAsset private constructor(
         val finalBytes = if (preOptimized) {
           bytes
         } else {
-          val slicedBytes = if (isExterior && modelKey != "city") {
+          val slicedBytes = if (isExterior) {
             runCatching {
               VisualizationFloorSlicer.sliceIntoFloorsIfNeeded(bytes, targetFloors = 8, outFloorAnchors = floorAnchors)
             }.getOrElse { error ->

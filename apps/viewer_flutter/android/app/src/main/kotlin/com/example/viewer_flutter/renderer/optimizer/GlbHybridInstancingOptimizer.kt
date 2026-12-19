@@ -120,7 +120,7 @@ internal object GlbHybridInstancingOptimizer {
       // hashing and meshCenterCache use the exact same local midpoint.
       for (p in 0 until prims.length()) {
         val prim = prims.optJSONObject(p) ?: continue
-        if (prim.optInt("mode", 4) != 4) {
+        if (prim.has("targets") || prim.optInt("mode", 4) != 4) {
           meshSigCache[mIdx] = null
           return null
         }
@@ -380,6 +380,7 @@ internal object GlbHybridInstancingOptimizer {
     }
     if (refs.isEmpty()) return null
 
+    val groupCap = if (group.instances.size >= 10) 4 else 3
     val buckets = GlbMaterialTierPlanner.planBuckets(
       allRefs = refs,
       origMaterials = origMaterials,
@@ -388,7 +389,7 @@ internal object GlbHybridInstancingOptimizer {
       bufferViews = bufferViews,
       data = data,
       binStart = binStart,
-      maxDrawCalls = 6,
+      maxDrawCalls = groupCap,
     )
 
     val preparedBuckets = ArrayList<GlbZFightingResolver.ResolvableBucket>(buckets.size)
@@ -403,7 +404,7 @@ internal object GlbHybridInstancingOptimizer {
         bucket.matJson.optJSONObject("occlusionTexture")?.put("texCoord", 0)
         bucket.matJson.optJSONObject("emissiveTexture")?.put("texCoord", 0)
       }
-      val matLookupKey = "${bucket.key}|${bucket.matJson}"
+      val matLookupKey = GlbDrawCallConsolidator.canonicalMaterialKey(bucket.key, bucket.matJson)
       val outMatIdx = sharedMaterialIndexByKey.getOrPut(matLookupKey) {
         val idx = outMaterials.length()
         outMaterials.put(bucket.matJson)

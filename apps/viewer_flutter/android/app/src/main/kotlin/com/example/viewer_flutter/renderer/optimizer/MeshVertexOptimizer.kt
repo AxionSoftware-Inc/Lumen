@@ -11,8 +11,8 @@ import kotlin.math.roundToInt
  */
 internal object MeshVertexOptimizer {
   const val MAX_16BIT_SUBMESH_VERTS = 60_000
-  const val SPATIAL_SPLIT_MIN_TRIS = 12_000
-  const val SPATIAL_SPLIT_MIN_SPAN_METERS = 48.0f
+  const val SPATIAL_SPLIT_MIN_TRIS = 24_000
+  const val SPATIAL_SPLIT_MIN_SPAN_METERS = 96.0f
 
   data class CacheOptimizedMesh(
     val uniqueSrc: IntArray,
