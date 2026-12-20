@@ -105,18 +105,19 @@ internal class VisualizationGlobalIllumination(
       power = if (isExterior) 1.25f else 1.28f
       bias = if (isExterior) 0.0005f else 0.0003f
       resolution = 0.5f
-      quality = if (motionTier) View.QualityLevel.LOW else View.QualityLevel.MEDIUM
-      lowPassFilter = if (motionTier) View.QualityLevel.LOW else View.QualityLevel.HIGH
-      upsampling = if (isExterior && motionTier) View.QualityLevel.LOW else View.QualityLevel.HIGH
+      quality = View.QualityLevel.MEDIUM
+      lowPassFilter = View.QualityLevel.MEDIUM
+      upsampling = View.QualityLevel.HIGH
       bilateralThreshold = if (isExterior) 0.048f else 0.030f
       bentNormals = true
-      gtaoSampleSliceCount = if (motionTier) 1 else if (isExterior) 3 else 2
-      gtaoSampleStepsPerSlice = if (motionTier) 2 else if (isExterior) 3 else 2
+      gtaoSampleSliceCount = 2
+      gtaoSampleStepsPerSlice = 2
       gtaoUseVisibilityBitmasks = true
       gtaoConstThickness = if (isExterior) 0.50f else 0.28f
       gtaoLinearThickness = false
       gtaoThicknessHeuristic = if (isExterior) 0.004f else 0.008f
-      ssctEnabled = enabled && !motionTier
+      // Keep SSCT steady on interiors only; toggling SSCT during exterior orbit pops shadows.
+      ssctEnabled = enabled && !isExterior
       ssctLightDirection = if (isExterior) {
         floatArrayOf(-sunDirection[0], -sunDirection[1], -sunDirection[2])
       } else {

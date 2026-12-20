@@ -504,7 +504,14 @@ internal object GlbCompressedTexturePipeline {
     // across ALL renderable entities (handles duplicate node names, split sub-meshes, and
     // Filament/cgltf returning un-unescaped JSON quotes like `2\" x 8\"` for Revit inch names).
     fun normalizeMatName(s: String): String =
-      s.replace("\\\"", "\"").replace("\\", "").replace("\"", "").trim().lowercase(java.util.Locale.ROOT)
+      s.replace("\\u0022", "")
+        .replace("\\u0027", "")
+        .replace("\\\"", "")
+        .replace("\\", "")
+        .replace("\"", "")
+        .replace("'", "")
+        .trim()
+        .lowercase(java.util.Locale.ROOT)
 
     val directInstances = runCatching { asset.instance.materialInstances }.getOrNull()
     val instancesByName = HashMap<String, MutableSet<MaterialInstance>>()

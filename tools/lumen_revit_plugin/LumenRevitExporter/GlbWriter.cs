@@ -4,6 +4,7 @@ using System.IO;
 using System.Linq;
 using System.Security.Cryptography;
 using System.Text;
+using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 
@@ -346,6 +347,7 @@ namespace LumenRevitExporter
             var jsonOpts = new JsonSerializerOptions
             {
                 DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
+                Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
             };
             byte[] rawJson = JsonSerializer.SerializeToUtf8Bytes(root, jsonOpts);
             int paddedJsonLen = (rawJson.Length + 3) & ~3;

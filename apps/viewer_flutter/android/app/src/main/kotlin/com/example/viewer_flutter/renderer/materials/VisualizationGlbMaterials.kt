@@ -59,7 +59,14 @@ internal class VisualizationGlbMaterials private constructor(
 
     companion object {
     internal fun normalizeMaterialName(name: String): String =
-      name.replace("\\\"", "\"").replace("\\", "").replace("\"", "").trim().lowercase()
+      name.replace("\\u0022", "")
+        .replace("\\u0027", "")
+        .replace("\\\"", "")
+        .replace("\\", "")
+        .replace("\"", "")
+        .replace("'", "")
+        .trim()
+        .lowercase()
       val DEFAULT = Description(false, false, false, false, false, false, false, false, false)
     }
   }
@@ -245,7 +252,14 @@ internal class VisualizationGlbMaterials private constructor(
 
   companion object {
     internal fun normalizeMaterialName(name: String): String =
-      name.replace("\\\"", "\"").replace("\\", "").replace("\"", "").trim().lowercase()
+      name.replace("\\u0022", "")
+        .replace("\\u0027", "")
+        .replace("\\\"", "")
+        .replace("\\", "")
+        .replace("\"", "")
+        .replace("'", "")
+        .trim()
+        .lowercase()
     fun readFingerprint(source: ByteBuffer): String? {
       val data = source.asReadOnlyBuffer().order(ByteOrder.LITTLE_ENDIAN)
       data.rewind()

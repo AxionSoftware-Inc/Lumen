@@ -550,31 +550,55 @@ namespace LumenRevitExporter
                 }
             }
 
-            // Step 2: micro-offset flush coplanar vertices against base surfaces cleanly (1.8mm)
+            // Step 2: micro-offset ONLY genuinely overlapping coplanar triangles (matched centroid + plane),
+            // leaving neighboring non-overlapping wall panels completely untouched (no cracked seams!).
             var basePlaneCenters = new HashSet<long>();
             foreach (int bIdx in order)
             {
                 var b = buckets[bIdx];
-                var vertOffsetMask = new bool[b.VertexCount];
+                var triOffsetMask = new bool[b.Indices.Length / 3];
                 for (int i = 0; i + 2 < b.Indices.Length; i += 3)
                 {
                     int i0 = b.Indices[i], i1 = b.Indices[i + 1], i2 = b.Indices[i + 2];
                     long planeCellKey = ComputeQuantizedPlaneCellKey(b.Positions, b.Normals, i0, i1, i2);
                     if (!basePlaneCenters.Add(planeCellKey))
                     {
-                        vertOffsetMask[i0] = true;
-                        vertOffsetMask[i1] = true;
-                        vertOffsetMask[i2] = true;
+                        triOffsetMask[i / 3] = true;
                     }
                 }
-                for (int v = 0; v < b.VertexCount; v++)
+                // Duplicate vertices only for offset triangles so adjacent panels never bend or crack.
+                bool anyOffset = false;
+                for (int t = 0; t < triOffsetMask.Length; t++) if (triOffsetMask[t]) { anyOffset = true; break; }
+                if (!anyOffset) continue;
+                var newPos = new List<float>(b.Positions);
+                var newNorm = new List<float>(b.Normals);
+                var newUv = new List<float>(b.Uvs);
+                bool hasUv = b.Uvs.Length == b.VertexCount * 2;
+                var dupMap = new Dictionary<int, int>();
+                for (int t = 0; t < triOffsetMask.Length; t++)
                 {
-                    if (!vertOffsetMask[v]) continue;
-                    b.Positions[v * 3] += b.Normals[v * 3] * 0.0018f;
-                    b.Positions[v * 3 + 1] += b.Normals[v * 3 + 1] * 0.0018f;
-                    b.Positions[v * 3 + 2] += b.Normals[v * 3 + 2] * 0.0018f;
-                    shiftedVerts++;
+                    if (!triOffsetMask[t]) continue;
+                    for (int k = 0; k < 3; k++)
+                    {
+                        int ov = b.Indices[t * 3 + k];
+                        if (!dupMap.TryGetValue(ov, out int nv))
+                        {
+                            nv = newPos.Count / 3;
+                            dupMap[ov] = nv;
+                            float nx = b.Normals[ov * 3], ny = b.Normals[ov * 3 + 1], nz = b.Normals[ov * 3 + 2];
+                            newPos.Add(b.Positions[ov * 3] + nx * 0.003f);
+                            newPos.Add(b.Positions[ov * 3 + 1] + ny * 0.003f);
+                            newPos.Add(b.Positions[ov * 3 + 2] + nz * 0.003f);
+                            newNorm.Add(nx); newNorm.Add(ny); newNorm.Add(nz);
+                            if (hasUv) { newUv.Add(b.Uvs[ov * 2]); newUv.Add(b.Uvs[ov * 2 + 1]); }
+                            shiftedVerts++;
+                        }
+                        b.Indices[t * 3 + k] = nv;
+                    }
                 }
+                b.Positions = newPos.ToArray();
+                b.Normals = newNorm.ToArray();
+                if (hasUv) b.Uvs = newUv.ToArray();
             }
         }
 
@@ -622,9 +646,9 @@ namespace LumenRevitExporter
             long qny = (long)MathF.Round(ny * 16f);
             long qnz = (long)MathF.Round(nz * 16f);
             long dMm = (long)MathF.Round((cx * nx + cy * ny + cz * nz) * 500f);
-            long qcx = (long)MathF.Round(cx * 2f);
-            long qcy = (long)MathF.Round(cy * 2f);
-            long qcz = (long)MathF.Round(cz * 2f);
+            long qcx = (long)MathF.Round(cx * 8f);
+            long qcy = (long)MathF.Round(cy * 8f);
+            long qcz = (long)MathF.Round(cz * 8f);
             unchecked
             {
                 long h = 1469598103934665603L;
@@ -648,26 +672,70 @@ namespace LumenRevitExporter
             int targetTris = Math.Max(48, (int)(triCount * targetRatio));
             double maxErrSq = (double)maxErrorMeters * maxErrorMeters;
 
-            // 1. Spatial position weld into flat arrays
+            // 1. Weld by (position, normal) so hard 90° wall corners, parapet caps, and jambs
+            //    NEVER collapse perpendicular normals into smeared diagonal gradients!
             var spatialId = new int[vertCount];
             var spatialPos = new List<double>(vertCount * 3);
-            var spatialMap = new Dictionary<long, int>(vertCount);
+            var spatialOrigPos = new List<double>(vertCount * 3);
+            var spatialNorm = new List<double>(vertCount * 3);
+            var posOnlyMap = new Dictionary<long, int>(vertCount);
+            var posOnlyId = new int[vertCount];
+            var spatialMap = new Dictionary<(long posKey, long normKey), int>(vertCount);
+            bool hasNormals = src.Normals.Length == src.Positions.Length;
             for (int v = 0; v < vertCount; v++)
             {
-                long k = PackCoord(src.Positions, v);
-                if (!spatialMap.TryGetValue(k, out int sid))
+                long pk = PackCoord(src.Positions, v);
+                if (!posOnlyMap.TryGetValue(pk, out int pid))
+                {
+                    pid = posOnlyMap.Count;
+                    posOnlyMap[pk] = pid;
+                }
+                posOnlyId[v] = pid;
+
+                float nx = hasNormals ? src.Normals[v * 3] : 0f;
+                float ny = hasNormals ? src.Normals[v * 3 + 1] : 1f;
+                float nz = hasNormals ? src.Normals[v * 3 + 2] : 0f;
+                long nk = PackNormal(nx, ny, nz);
+                if (!spatialMap.TryGetValue((pk, nk), out int sid))
                 {
                     sid = spatialPos.Count / 3;
-                    spatialMap[k] = sid;
+                    spatialMap[(pk, nk)] = sid;
                     spatialPos.Add(src.Positions[v * 3]);
                     spatialPos.Add(src.Positions[v * 3 + 1]);
                     spatialPos.Add(src.Positions[v * 3 + 2]);
+                    spatialOrigPos.Add(src.Positions[v * 3]);
+                    spatialOrigPos.Add(src.Positions[v * 3 + 1]);
+                    spatialOrigPos.Add(src.Positions[v * 3 + 2]);
+                    spatialNorm.Add(nx);
+                    spatialNorm.Add(ny);
+                    spatialNorm.Add(nz);
                 }
                 spatialId[v] = sid;
             }
             int spCount = spatialPos.Count / 3;
+
+            // Detect hard creases where multiple distinct normals share the same 3D position.
+            var posNormalCount = new int[posOnlyMap.Count];
+            var seenSpForPos = new HashSet<(int pid, int sid)>(spCount);
+            for (int v = 0; v < vertCount; v++)
+            {
+                if (seenSpForPos.Add((posOnlyId[v], spatialId[v])))
+                {
+                    posNormalCount[posOnlyId[v]]++;
+                }
+            }
+            var borderLocked = new bool[spCount];
+            for (int v = 0; v < vertCount; v++)
+            {
+                if (posNormalCount[posOnlyId[v]] > 1)
+                {
+                    borderLocked[spatialId[v]] = true;
+                }
+            }
+
             var quadrics = new double[spCount * 10];
             var edgeKeys = new ulong[triCount * 3];
+            var incidentTris = new List<int>[spCount];
             int edgeWrite = 0;
 
             for (int t = 0; t < triCount; t++)
@@ -675,6 +743,10 @@ namespace LumenRevitExporter
                 int a = src.Indices[t * 3], b = src.Indices[t * 3 + 1], c = src.Indices[t * 3 + 2];
                 int sa = spatialId[a], sb = spatialId[b], sc = spatialId[c];
                 if (sa == sb || sb == sc || sa == sc) continue;
+
+                (incidentTris[sa] ??= new List<int>(6)).Add(t);
+                (incidentTris[sb] ??= new List<int>(6)).Add(t);
+                (incidentTris[sc] ??= new List<int>(6)).Add(t);
 
                 edgeKeys[edgeWrite++] = PackEdge(sa, sb);
                 edgeKeys[edgeWrite++] = PackEdge(sb, sc);
@@ -694,9 +766,8 @@ namespace LumenRevitExporter
             }
             if (edgeWrite == 0) return src;
 
-            // 2. Sort flat edge array (0 GC allocations) to detect boundaries & unique edges
+            // 2. Sort flat edge array (0 GC allocations) to lock BOTH boundary (1) AND non-manifold (>=3) edges
             Array.Sort(edgeKeys, 0, edgeWrite);
-            var borderLocked = new bool[spCount];
             var pq = new PriorityQueue<(int u, int v), double>();
             var collapsedTo = new int[spCount];
             for (int i = 0; i < spCount; i++) collapsedTo[i] = i;
@@ -708,7 +779,7 @@ namespace LumenRevitExporter
                 int runEnd = idx + 1;
                 while (runEnd < edgeWrite && edgeKeys[runEnd] == ek) runEnd++;
                 int u = (int)(ek >> 32), v = (int)(ek & 0xFFFFFFFFu);
-                if (runEnd - idx == 1)
+                if (runEnd - idx != 2)
                 {
                     borderLocked[u] = true;
                     borderLocked[v] = true;
@@ -729,7 +800,7 @@ namespace LumenRevitExporter
                 if (err <= maxErrSq) pq.Enqueue((u, v), err);
             }
 
-            // 3. Pop edges sorted by Quadric Error and collapse in union-find O(alpha(N))
+            // 3. Pop edges sorted by Quadric Error with strict crease, deviation & normal-flip rejection.
             int approxLiveTris = edgeWrite / 3;
             while (approxLiveTris > targetTris && pq.Count > 0)
             {
@@ -737,11 +808,65 @@ namespace LumenRevitExporter
                 int u = FindRoot(collapsedTo, cand.u);
                 int v = FindRoot(collapsedTo, cand.v);
                 if (u == v || borderLocked[u]) continue;
-                double err = EvalQuadricError(quadrics, u * 10, v * 10,
-                    spatialPos[v * 3], spatialPos[v * 3 + 1], spatialPos[v * 3 + 2]);
+
+                // Do not collapse across vertices with different normals (keeps flat wall shading crisp).
+                double ndot = spatialNorm[u * 3] * spatialNorm[v * 3] +
+                              spatialNorm[u * 3 + 1] * spatialNorm[v * 3 + 1] +
+                              spatialNorm[u * 3 + 2] * spatialNorm[v * 3 + 2];
+                if (ndot < 0.96) continue;
+
+                // Reject chained drift beyond maxErrorMeters from u's original position.
+                double vx = spatialPos[v * 3], vy = spatialPos[v * 3 + 1], vz = spatialPos[v * 3 + 2];
+                double err = EvalQuadricError(quadrics, u * 10, v * 10, vx, vy, vz);
                 if (err > maxErrSq) continue;
 
+                // Reject collapses that flip or fold any triangle incident on u.
+                var uTris = incidentTris[u];
+                bool flips = false;
+                if (uTris != null)
+                {
+                    for (int ti = 0; ti < uTris.Count; ti++)
+                    {
+                        int t = uTris[ti];
+                        int sa = FindRoot(collapsedTo, spatialId[src.Indices[t * 3]]);
+                        int sb = FindRoot(collapsedTo, spatialId[src.Indices[t * 3 + 1]]);
+                        int sc = FindRoot(collapsedTo, spatialId[src.Indices[t * 3 + 2]]);
+                        if (sa == sb || sb == sc || sa == sc) continue;
+                        if (sa == v || sb == v || sc == v) continue; // Triangle will collapse cleanly.
+
+                        // Original (current) triangle normal
+                        double ax = spatialPos[sa * 3], ay = spatialPos[sa * 3 + 1], az = spatialPos[sa * 3 + 2];
+                        double bx = spatialPos[sb * 3], by = spatialPos[sb * 3 + 1], bz = spatialPos[sb * 3 + 2];
+                        double cx = spatialPos[sc * 3], cy = spatialPos[sc * 3 + 1], cz = spatialPos[sc * 3 + 2];
+                        double onx = (by - ay) * (cz - az) - (bz - az) * (cy - ay);
+                        double ony = (bz - az) * (cx - ax) - (bx - ax) * (cz - az);
+                        double onz = (bx - ax) * (cy - ay) - (by - ay) * (cx - ax);
+                        double olen = Math.Sqrt(onx * onx + ony * ony + onz * onz);
+                        if (olen < 1e-9) continue;
+
+                        // New triangle normal with u replaced by v
+                        if (sa == u) { ax = vx; ay = vy; az = vz; }
+                        else if (sb == u) { bx = vx; by = vy; bz = vz; }
+                        else if (sc == u) { cx = vx; cy = vy; cz = vz; }
+                        double nnx = (by - ay) * (cz - az) - (bz - az) * (cy - ay);
+                        double nny = (bz - az) * (cx - ax) - (bx - ax) * (cz - az);
+                        double nnz = (bx - ax) * (cy - ay) - (by - ay) * (cx - ax);
+                        double nlen = Math.Sqrt(nnx * nnx + nny * nny + nnz * nnz);
+                        if (nlen < 1e-9 || (onx * nnx + ony * nny + onz * nnz) < 0.75 * olen * nlen)
+                        {
+                            flips = true;
+                            break;
+                        }
+                    }
+                }
+                if (flips) continue;
+
                 collapsedTo[u] = v;
+                if (uTris != null && uTris.Count > 0)
+                {
+                    var vTris = incidentTris[v] ??= new List<int>(uTris.Count + 4);
+                    if (vTris.Count < 64) vTris.AddRange(uTris);
+                }
                 for (int k = 0; k < 10; k++) quadrics[v * 10 + k] += quadrics[u * 10 + k];
                 approxLiveTris -= 2;
             }
@@ -775,6 +900,14 @@ namespace LumenRevitExporter
 
         private static ulong PackEdge(int a, int b) =>
             ((ulong)(uint)Math.Min(a, b) << 32) | (uint)Math.Max(a, b);
+
+        private static long PackNormal(float nx, float ny, float nz)
+        {
+            long qx = (long)MathF.Round(Math.Clamp(nx, -1f, 1f) * 16f);
+            long qy = (long)MathF.Round(Math.Clamp(ny, -1f, 1f) * 16f);
+            long qz = (long)MathF.Round(Math.Clamp(nz, -1f, 1f) * 16f);
+            return ((qx & 0x3FL) << 12) | ((qy & 0x3FL) << 6) | (qz & 0x3FL);
+        }
 
         private static BucketGeometry CompactIndexedBucket(BucketGeometry src, int[] rawIdx)
         {

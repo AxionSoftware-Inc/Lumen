@@ -81,15 +81,9 @@ internal class SunLightController(
   }
 
   fun setMotionTier(motion: Boolean) {
-    if (!installed || !isExterior || currentMotionTier == motion) return
+    // Keep the primary directional sun & shadow cascades steady during orbit to prevent
+    // jarring shadow-resolution / cascade-distance flicker pops on every drag start/stop.
     currentMotionTier = motion
-    if (motion) {
-      scene.removeEntity(sun)
-      scene.addEntity(sunMotion)
-    } else {
-      scene.removeEntity(sunMotion)
-      scene.addEntity(sun)
-    }
   }
 
   private fun buildShadowOptions(
@@ -121,7 +115,7 @@ internal class SunLightController(
 
   fun destroy() {
     if (installed) {
-      scene.removeEntity(if (currentMotionTier && isExterior) sunMotion else sun)
+      scene.removeEntity(sun)
       installed = false
     }
     engine.destroyEntity(sun)

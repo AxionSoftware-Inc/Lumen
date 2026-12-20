@@ -598,7 +598,10 @@ namespace LumenRevitExporter
             byte[] finalBin = newBin.ToArray();
             root["buffers"]![0]!["byteLength"] = finalBin.Length;
 
-            byte[] rawJson = Encoding.UTF8.GetBytes(root.ToJsonString());
+            byte[] rawJson = Encoding.UTF8.GetBytes(root.ToJsonString(new JsonSerializerOptions
+            {
+                Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
+            }));
             int paddedJsonLen = (rawJson.Length + 3) & ~3;
             int totalLength = 12 + 8 + paddedJsonLen + 8 + finalBin.Length;
             using var outMs = new MemoryStream(totalLength);

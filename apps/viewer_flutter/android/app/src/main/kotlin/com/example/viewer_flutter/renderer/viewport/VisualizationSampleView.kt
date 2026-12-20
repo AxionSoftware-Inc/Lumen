@@ -627,35 +627,37 @@ internal class VisualizationSampleView(
     view.dynamicResolutionOptions = View.DynamicResolutionOptions().apply {
       enabled = true
       homogeneousScaling = true
+      // Keep resolution steady enough during orbit to eliminate shimmer/flicker snaps.
       minScale = when {
-        drag -> if (isExterior) 0.35f else 0.38f
-        motion -> if (isExterior) 0.46f else 0.44f
-        else -> if (isExterior) 0.55f else 0.78f
+        drag -> if (isExterior) 0.58f else 0.56f
+        motion -> if (isExterior) 0.62f else 0.60f
+        else -> if (isExterior) 0.68f else 0.78f
       }
       maxScale = when {
-        drag -> if (isExterior) 0.45f else 0.48f
-        motion -> if (isExterior) 0.62f else 0.58f
+        drag -> if (isExterior) 0.80f else 0.78f
+        motion -> if (isExterior) 0.85f else 0.82f
         else -> if (isExterior) 1.0f else 0.90f
       }
       sharpness = 0.50f
-      quality = if (drag) View.QualityLevel.LOW else View.QualityLevel.MEDIUM
+      quality = View.QualityLevel.MEDIUM
     }
-    view.dithering = if (drag) View.Dithering.NONE else View.Dithering.TEMPORAL
+    // Keep temporal dithering & TAA continuously enabled to prevent drag-start/stop flicker pops.
+    view.dithering = View.Dithering.TEMPORAL
     view.temporalAntiAliasingOptions = View.TemporalAntiAliasingOptions().apply {
-      enabled = !drag
+      enabled = true
       feedback = when {
-        drag -> 0.0f
-        motion -> 0.22f
+        drag -> 0.14f
+        motion -> 0.24f
         else -> 0.34f
       }
       filterWidth = when {
-        drag -> 0.90f
-        motion -> 1.05f
+        drag -> 1.0f
+        motion -> 1.08f
         else -> 1.15f
       }
       boxClipping = View.TemporalAntiAliasingOptions.BoxClipping.ACCURATE
-      preventFlickering = !drag
-      useYCoCg = !drag
+      preventFlickering = true
+      useYCoCg = true
     }
     val settleTarget = if (isExterior) 6 else 10
     if (!motion && settleFrames < settleTarget) settleFrames = settleTarget
