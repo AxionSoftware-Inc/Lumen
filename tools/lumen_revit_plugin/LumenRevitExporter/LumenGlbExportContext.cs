@@ -37,6 +37,9 @@ namespace LumenRevitExporter
         public int TexturesCount { get; set; }
         public int InteriorNodesCount { get; set; }
         public int FloorsDetected { get; set; }
+        public int FilteredOutLevels { get; set; }
+        public int CrossLevelInstancesSliced { get; set; }
+        public int SlabCutsDetected { get; set; }
     }
 
     /// <summary>
@@ -58,7 +61,11 @@ namespace LumenRevitExporter
         private readonly Stack<ElementContext> _elementStack = new();
 
         private readonly Dictionary<Document, List<(int FloorNumber, double Elevation, string RawName, string CleanName)>> _levelsCache = new();
+        private readonly List<(int FloorNumber, double Elevation, string RawName, string CleanName)> _rootLevels = new();
         private readonly List<LumenLevelInfo> _exportedLevels = new();
+        // Recorded downward-facing horizontal OST_Floors faces (Y in meters, area weight in m²) for exact slab-soffit cuts.
+        private readonly List<(double Y, double Area)> _slabSoffitSamples = new();
+        private double[] _preliminaryCuts = Array.Empty<double>();
 
         // Static non-instanced mesh batches grouped by (NodeName -> MaterialIndex -> PrimitiveAccumulator)
         private readonly Dictionary<string, Dictionary<int, PrimitiveAccumulator>> _staticBatches = new(StringComparer.Ordinal);
@@ -79,6 +86,8 @@ namespace LumenRevitExporter
             public long ElementId;
             public string FloorTag = "Floor_00";
             public bool IsInterior;
+            public bool IsFloorSlab;
+            public bool ProtectFromSlicing;
             public string CategoryTag = "Model";
             public bool ShouldSkip;
         }
@@ -89,7 +98,10 @@ namespace LumenRevitExporter
             public string SymbolUniqueKey = string.Empty;
             public Transform InstanceTransform = Transform.Identity;
             public string NodeName = string.Empty;
+            public string CategoryTag = "Model";
+            public long ElementId;
             public bool IsInterior;
+            public bool ProtectFromSlicing;
             public bool HasReflection;
             public readonly Dictionary<int, PrimitiveAccumulator> Primitives = new();
         }
@@ -129,6 +141,9 @@ namespace LumenRevitExporter
             _currentMaterialIndex = _defaultMaterialIndex;
 
             var rootLevels = GetOrBuildLevels(_rootDoc);
+            _rootLevels.Clear();
+            _rootLevels.AddRange(rootLevels);
+            _slabSoffitSamples.Clear();
             _exportedLevels.Clear();
             foreach (var lv in rootLevels)
             {
@@ -140,6 +155,10 @@ namespace LumenRevitExporter
                     ElevationMeters = Math.Round(lv.Elevation * FeetToMeters, 4),
                 });
             }
+            _preliminaryCuts = LumenLevelSlicer.BuildCutPlanes(
+                _exportedLevels.Select(l => l.ElevationMeters).ToArray(),
+                detectedSlabBottoms: null,
+                defaultSlabAllowance: SlabAllowanceMeters);
             Stats.FloorsDetected = _exportedLevels.Count;
             return true;
         }
@@ -210,12 +229,9 @@ namespace LumenRevitExporter
         {
             if (!_options.SliceFloorsByLevel || _exportedLevels.Count < 2) return;
 
-            var cuts = new double[_exportedLevels.Count - 1];
-            for (int i = 1; i < _exportedLevels.Count; i++)
-            {
-                cuts[i - 1] = _exportedLevels[i].ElevationMeters - SlabAllowanceMeters;
-                if (i > 1 && cuts[i - 1] <= cuts[i - 2]) cuts[i - 1] = cuts[i - 2] + 0.05;
-            }
+            var elevs = _exportedLevels.Select(l => l.ElevationMeters).ToArray();
+            var slabBottoms = DetectSlabBottoms(elevs);
+            var cuts = LumenLevelSlicer.BuildCutPlanes(elevs, slabBottoms, SlabAllowanceMeters);
 
             var rebuilt = new Dictionary<string, Dictionary<int, PrimitiveAccumulator>>(StringComparer.Ordinal);
             foreach (var (nodeName, matMap) in _staticBatches)
@@ -252,6 +268,44 @@ namespace LumenRevitExporter
 
             _staticBatches.Clear();
             foreach (var kv in rebuilt) _staticBatches[kv.Key] = kv.Value;
+        }
+
+        /// <summary>
+        /// Uses actual downward-facing horizontal OST_Floors soffit triangles near each story elevation
+        /// to locate the true slab bottom (so thick 35-45cm slabs stay whole on their own floor).
+        /// </summary>
+        private double[] DetectSlabBottoms(double[] elevs)
+        {
+            var bottoms = new double[elevs.Length];
+            for (int i = 0; i < elevs.Length; i++) bottoms[i] = double.NaN;
+            if (_slabSoffitSamples.Count == 0) return bottoms;
+
+            int detected = 0;
+            for (int i = 1; i < elevs.Length; i++)
+            {
+                double upper = elevs[i];
+                double lo = Math.Max(elevs[i - 1] + 0.50, upper - 0.72);
+                double hi = upper - 0.05;
+                if (hi <= lo) continue;
+
+                // 2 cm histogram weighted by face area -> dominant slab soffit ignores drop beams/noise.
+                var bins = new Dictionary<int, double>();
+                foreach (var (y, area) in _slabSoffitSamples)
+                {
+                    if (y < lo || y > hi) continue;
+                    int bin = (int)Math.Round(y * 50.0);
+                    bins[bin] = bins.TryGetValue(bin, out double cur) ? cur + area : area;
+                }
+                if (bins.Count == 0) continue;
+                var best = bins.OrderByDescending(kv => kv.Value).First();
+                if (best.Value >= 1.5) // At least 1.5 m² of slab soffit at this elevation
+                {
+                    bottoms[i] = best.Key / 50.0;
+                    detected++;
+                }
+            }
+            Stats.SlabCutsDetected = detected;
+            return bottoms;
         }
 
         public bool IsCanceled() => false;
@@ -306,6 +360,8 @@ namespace LumenRevitExporter
             }
 
             bool isInterior = IsInteriorCategory(bic);
+            bool isFloorSlab = bic == BuiltInCategory.OST_Floors;
+            bool protectFromSlicing = isInterior || bic is BuiltInCategory.OST_Doors or BuiltInCategory.OST_Windows;
             string catTag = FormatCategoryTag(bic, elem.Category?.Name);
             string floorTag = ResolveFloorTag(doc, elem);
 
@@ -318,6 +374,8 @@ namespace LumenRevitExporter
                 ElementId = elementId.GetId(),
                 FloorTag = floorTag,
                 IsInterior = isInterior,
+                IsFloorSlab = isFloorSlab,
+                ProtectFromSlicing = protectFromSlicing,
                 CategoryTag = catTag,
                 ShouldSkip = false,
             });
@@ -360,7 +418,10 @@ namespace LumenRevitExporter
                 SymbolUniqueKey = symbolKey,
                 InstanceTransform = combined,
                 NodeName = nodeName,
+                CategoryTag = elemCtx.CategoryTag,
+                ElementId = elemCtx.ElementId,
                 IsInterior = elemCtx.IsInterior,
+                ProtectFromSlicing = elemCtx.ProtectFromSlicing,
                 HasReflection = combined.HasReflection,
             });
 
@@ -449,6 +510,44 @@ namespace LumenRevitExporter
             if (totalTris == 0)
             {
                 return;
+            }
+
+            // Compute exact world-space glTF Y bounds of this instance.
+            // (If HasReflection was true, vertices in capture.Primitives are already in world glTF meters.)
+            ComputeInstanceWorldYBounds(capture, out float wMinY, out float wMaxY);
+            float wCenterY = (wMinY + wMaxY) * 0.5f;
+
+            // STRICT PER-FLOOR SEPARATION:
+            // Any multi-storey FamilyInstance (curtain wall/mullion, continuous facade fin/louver,
+            // multi-storey column, stair, ramp, railing, shaft) that crosses a floor cut plane is
+            // baked into world space inside `_staticBatches` so `SliceStaticBatchesByLevel()` cuts it
+            // cleanly across every single floor! Single-floor elements stay instanced for GPU speed.
+            bool spansMultipleLevels = _options.SliceFloorsByLevel &&
+                _preliminaryCuts.Length > 0 &&
+                !capture.ProtectFromSlicing &&
+                LumenLevelSlicer.SpansMultipleBands(wMinY, wMaxY, _preliminaryCuts, margin: 0.08f);
+
+            if (spansMultipleLevels)
+            {
+                BakeInstanceIntoStaticBatch(capture, "Floor_01");
+                Stats.CrossLevelInstancesSliced++;
+                return;
+            }
+
+            // Re-assign single-floor instances to the exact floor band containing their real world Y center
+            // so elements copied across levels with a stale Revit LevelId still explode with their own floor.
+            if (_options.SliceFloorsByLevel && _preliminaryCuts.Length > 0 && float.IsFinite(wCenterY))
+            {
+                int bandIdx = LumenLevelSlicer.BandIndexOf(wCenterY, _preliminaryCuts);
+                if (bandIdx >= 0 && bandIdx < _exportedLevels.Count)
+                {
+                    string realPrefix = $"F{_exportedLevels[bandIdx].FloorNumber:D2}_";
+                    int underscore = capture.NodeName.IndexOf('_');
+                    if (underscore > 0 && capture.NodeName.StartsWith("F", StringComparison.Ordinal))
+                    {
+                        capture.NodeName = realPrefix + capture.NodeName.Substring(underscore + 1);
+                    }
+                }
             }
 
             bool isIdentityWorldBaked = capture.InstanceTransform.IsIdentity;
@@ -674,6 +773,124 @@ namespace LumenRevitExporter
                     Stats.TrianglesExported++;
                 }
             }
+            if (!insideInstance && _elementStack.Count > 0 && _elementStack.Peek().IsFloorSlab)
+            {
+                RecordFloorSlabSoffits(acc, baseVertex, facets.Count * 3);
+            }
+        }
+
+        private void ComputeInstanceWorldYBounds(InstanceCapture capture, out float minY, out float maxY)
+        {
+            minY = float.PositiveInfinity;
+            maxY = float.NegativeInfinity;
+            bool alreadyWorld = capture.HasReflection;
+            Transform tr = capture.InstanceTransform;
+            foreach (var acc in capture.Primitives.Values)
+            {
+                var pos = acc.Positions;
+                for (int i = 0; i + 2 < pos.Count; i += 3)
+                {
+                    float wy;
+                    if (alreadyWorld)
+                    {
+                        wy = pos[i + 1];
+                    }
+                    else
+                    {
+                        // glTF local vertex (x, y, z) maps back to Revit local (x, -z, y) in feet.
+                        double lx = pos[i] / FeetToMeters;
+                        double ly = -pos[i + 2] / FeetToMeters;
+                        double lz = pos[i + 1] / FeetToMeters;
+                        double rz = tr.BasisX.Z * lx + tr.BasisY.Z * ly + tr.BasisZ.Z * lz + tr.Origin.Z;
+                        wy = (float)(rz * FeetToMeters);
+                    }
+                    if (wy < minY) minY = wy;
+                    if (wy > maxY) maxY = wy;
+                }
+            }
+        }
+
+        private void BakeInstanceIntoStaticBatch(InstanceCapture capture, string targetFloorTag)
+        {
+            if (!_staticBatches.TryGetValue(targetFloorTag, out var floorMap))
+            {
+                floorMap = new Dictionary<int, PrimitiveAccumulator>();
+                _staticBatches[targetFloorTag] = floorMap;
+            }
+            bool alreadyWorld = capture.HasReflection;
+            Transform tr = capture.InstanceTransform;
+            bool flipWinding = !alreadyWorld && tr.HasReflection;
+
+            foreach (var (matIdx, src) in capture.Primitives)
+            {
+                if (src.Indices.Count < 3) continue;
+                var dst = GetOrCreateAccumulator(floorMap, matIdx);
+                int baseV = dst.Positions.Count / 3;
+                int vCount = src.Positions.Count / 3;
+                bool hasN = src.Normals.Count == src.Positions.Count;
+                bool hasUv = src.Uvs.Count == vCount * 2;
+                for (int v = 0; v < vCount; v++)
+                {
+                    float px = src.Positions[v * 3], py = src.Positions[v * 3 + 1], pz = src.Positions[v * 3 + 2];
+                    float nx = hasN ? src.Normals[v * 3] : 0f;
+                    float ny = hasN ? src.Normals[v * 3 + 1] : 1f;
+                    float nz = hasN ? src.Normals[v * 3 + 2] : 0f;
+                    if (!alreadyWorld)
+                    {
+                        var rp = tr.OfPoint(new XYZ(px / FeetToMeters, -pz / FeetToMeters, py / FeetToMeters));
+                        px = (float)(rp.X * FeetToMeters);
+                        py = (float)(rp.Z * FeetToMeters);
+                        pz = (float)(-rp.Y * FeetToMeters);
+                        var rn = tr.OfVector(new XYZ(nx, -nz, ny));
+                        float gnx = (float)rn.X, gny = (float)rn.Z, gnz = (float)(-rn.Y);
+                        float len = MathF.Sqrt(gnx * gnx + gny * gny + gnz * gnz);
+                        if (len > 1e-6f) { nx = gnx / len; ny = gny / len; nz = gnz / len; }
+                    }
+                    dst.Positions.Add(px); dst.Positions.Add(py); dst.Positions.Add(pz);
+                    dst.Normals.Add(nx); dst.Normals.Add(ny); dst.Normals.Add(nz);
+                    dst.Uvs.Add(hasUv ? src.Uvs[v * 2] : 0f);
+                    dst.Uvs.Add(hasUv ? src.Uvs[v * 2 + 1] : 0f);
+                }
+                for (int i = 0; i + 2 < src.Indices.Count; i += 3)
+                {
+                    dst.Indices.Add(baseV + src.Indices[i]);
+                    if (flipWinding)
+                    {
+                        dst.Indices.Add(baseV + src.Indices[i + 2]);
+                        dst.Indices.Add(baseV + src.Indices[i + 1]);
+                    }
+                    else
+                    {
+                        dst.Indices.Add(baseV + src.Indices[i + 1]);
+                        dst.Indices.Add(baseV + src.Indices[i + 2]);
+                    }
+                }
+            }
+        }
+
+        private void RecordFloorSlabSoffits(PrimitiveAccumulator acc, int startVertex, int indexCount)
+        {
+            int startIdx = acc.Indices.Count - indexCount;
+            if (startIdx < 0) return;
+            for (int i = startIdx; i + 2 < acc.Indices.Count; i += 3)
+            {
+                int i0 = acc.Indices[i], i1 = acc.Indices[i + 1], i2 = acc.Indices[i + 2];
+                float ny = (acc.Normals[i0 * 3 + 1] + acc.Normals[i1 * 3 + 1] + acc.Normals[i2 * 3 + 1]) / 3f;
+                if (ny > -0.85f) continue; // Only downward-facing horizontal slab soffits
+                float x0 = acc.Positions[i0 * 3], y0 = acc.Positions[i0 * 3 + 1], z0 = acc.Positions[i0 * 3 + 2];
+                float x1 = acc.Positions[i1 * 3], y1 = acc.Positions[i1 * 3 + 1], z1 = acc.Positions[i1 * 3 + 2];
+                float x2 = acc.Positions[i2 * 3], y2 = acc.Positions[i2 * 3 + 1], z2 = acc.Positions[i2 * 3 + 2];
+                float e1x = x1 - x0, e1y = y1 - y0, e1z = z1 - z0;
+                float e2x = x2 - x0, e2y = y2 - y0, e2z = z2 - z0;
+                float cx = e1y * e2z - e1z * e2y;
+                float cy = e1z * e2x - e1x * e2z;
+                float cz = e1x * e2y - e1y * e2x;
+                double area = 0.5 * Math.Sqrt(cx * cx + cy * cy + cz * cz);
+                if (area >= 0.10)
+                {
+                    _slabSoffitSamples.Add(((y0 + y1 + y2) / 3.0, area));
+                }
+            }
         }
 
         private PrimitiveAccumulator GetOrCreateStaticAccumulator(int materialIndex)
@@ -877,8 +1094,14 @@ namespace LumenRevitExporter
             "footing", "foundation", "datum", "ref", "reference", "ridge", "eave",
             "soffit", "ceiling", "plenum", "slab edge", "curb", "grade", "site",
             "terrace", "mech", "penthouse", "elevator", "shaft", "overrun", "canopy",
-            "awnings", "coping", "sill", "head", "tom", "poydevor", "karniz",
+            "awnings", "awning", "coping", "sill", "head", "pit", "overhang",
+            "landing", "subbase", "sub-grade", "tos", "bos", "toc", "boc", "tof", "bof",
+            "ssl", "structural slab", "top of slab", "bottom of slab", "top of wall",
+            "tom", "poydevor", "karniz", "tsokol", "кровля", "парапет", "фундамент",
+            "перекрытие", "чердак", "покрытие", "отм", "приямок",
         };
+
+        private static readonly Regex RoofShortCode = new(@"^(?:r\s*\d+|t\.?o\.?\b|b\.?o\.?\b)", RegexOptions.IgnoreCase | RegexOptions.Compiled);
 
         private static readonly Regex StoryNamePattern = new(
             @"^(?:l|lvl|level|floor|fl|f|storey|story|qavat|etaj|b|basement|p|parking|ug|m|mezz|mezzanine)\s*[-_.]?\s*\d{0,3}\b",
@@ -897,22 +1120,61 @@ namespace LumenRevitExporter
                 .OrderBy(l => l.Elevation)
                 .ToList();
 
-            // 1. Prefer real Revit building stories (`LEVEL_IS_BUILDING_STORY == 1`) and drop
-            //    obvious datum / parapet / roof / hardscape helper levels.
+            // 1. Collect real geometry occupancy per LevelId so empty datum/helper levels are dropped
+            //    even if Revit left `LEVEL_IS_BUILDING_STORY == 1` checked on them.
+            var occupiedLevelIds = new HashSet<long>();
+            try
+            {
+                BuiltInCategory[] occupancyCats =
+                {
+                    BuiltInCategory.OST_Floors,
+                    BuiltInCategory.OST_Rooms,
+                    BuiltInCategory.OST_Doors,
+                    BuiltInCategory.OST_Windows,
+                    BuiltInCategory.OST_Walls,
+                };
+                var catFilter = new ElementMulticategoryFilter(occupancyCats);
+                foreach (Element el in new FilteredElementCollector(doc).WherePasses(catFilter).WhereElementIsNotElementType())
+                {
+                    if (el.LevelId != null && el.LevelId != ElementId.InvalidElementId)
+                    {
+                        occupiedLevelIds.Add(el.LevelId.GetId());
+                    }
+                    else
+                    {
+                        Parameter? pBase = el.get_Parameter(BuiltInParameter.WALL_BASE_CONSTRAINT)
+                            ?? el.get_Parameter(BuiltInParameter.LEVEL_PARAM)
+                            ?? el.get_Parameter(BuiltInParameter.FAMILY_LEVEL_PARAM);
+                        if (pBase != null && pBase.StorageType == StorageType.ElementId && pBase.AsElementId() != ElementId.InvalidElementId)
+                        {
+                            occupiedLevelIds.Add(pBase.AsElementId().GetId());
+                        }
+                    }
+                }
+            }
+            catch
+            {
+                // Ignore collector failures in unusual linked documents.
+            }
+
+            // 2. Prefer real Revit building stories (`LEVEL_IS_BUILDING_STORY == 1`), drop
+            //    obvious datum / parapet / roof / hardscape / structural-offset helper levels,
+            //    and drop empty levels that host zero floors/rooms/walls/doors/windows.
             var storyCandidates = new List<Level>();
             foreach (var lvl in rawLevels)
             {
                 string rawName = string.IsNullOrWhiteSpace(lvl.Name) ? "Level" : lvl.Name.Trim();
                 string lower = rawName.ToLowerInvariant();
                 bool isExcludedByName = NonStoryLevelKeywords.Any(kw => lower.Contains(kw)) ||
-                    Regex.IsMatch(lower, @"^r\s*\d+$"); // e.g. R1, R2, R3 roof levels
+                    RoofShortCode.IsMatch(lower);
                 bool isBuildingStory = true;
                 Parameter? pStory = lvl.get_Parameter(BuiltInParameter.LEVEL_IS_BUILDING_STORY);
                 if (pStory != null && pStory.StorageType == StorageType.Integer)
                 {
                     isBuildingStory = pStory.AsInteger() == 1;
                 }
-                if (isBuildingStory && !isExcludedByName)
+                bool hasGeometry = occupiedLevelIds.Count == 0 || occupiedLevelIds.Contains(lvl.Id.GetId());
+                if (isBuildingStory && !isExcludedByName && hasGeometry)
                 {
                     storyCandidates.Add(lvl);
                 }
@@ -920,11 +1182,25 @@ namespace LumenRevitExporter
 
             if (storyCandidates.Count == 0)
             {
-                // Fallback if a model disabled Building Story on every level
+                // Retry ignoring geometry check (in case geometry lives in a linked doc).
                 storyCandidates.AddRange(rawLevels.Where(lvl =>
                 {
                     string lower = (lvl.Name ?? string.Empty).Trim().ToLowerInvariant();
-                    return !NonStoryLevelKeywords.Any(kw => lower.Contains(kw)) && !Regex.IsMatch(lower, @"^r\s*\d+$");
+                    bool isBuildingStory = true;
+                    Parameter? pStory = lvl.get_Parameter(BuiltInParameter.LEVEL_IS_BUILDING_STORY);
+                    if (pStory != null && pStory.StorageType == StorageType.Integer)
+                    {
+                        isBuildingStory = pStory.AsInteger() == 1;
+                    }
+                    return isBuildingStory && !NonStoryLevelKeywords.Any(kw => lower.Contains(kw)) && !RoofShortCode.IsMatch(lower);
+                }));
+            }
+            if (storyCandidates.Count == 0)
+            {
+                storyCandidates.AddRange(rawLevels.Where(lvl =>
+                {
+                    string lower = (lvl.Name ?? string.Empty).Trim().ToLowerInvariant();
+                    return !NonStoryLevelKeywords.Any(kw => lower.Contains(kw)) && !RoofShortCode.IsMatch(lower);
                 }));
             }
             if (storyCandidates.Count == 0)
@@ -932,9 +1208,9 @@ namespace LumenRevitExporter
                 storyCandidates.AddRange(rawLevels);
             }
 
-            // 2. Cluster levels that are closer than 2.0m (6.56 ft) — e.g. Revit stepped block offsets
-            //    (`L1 - Block 35`, `L1 - Block 37`, `L1 - Block 43`, `M1`) become ONE clean building story.
-            const double minStorySpacingFeet = 2.0 / FeetToMeters; // ~6.56 ft
+            // 3. Cluster levels that are closer than 2.2m (7.22 ft) — e.g. Revit stepped block offsets
+            //    (`L1 - Block 35`, `L1 - Block 37`, `FFL`/`SSL`, `M1`) become ONE clean building story.
+            const double minStorySpacingFeet = 2.2 / FeetToMeters; // ~7.22 ft
             var clustered = new List<List<Level>>();
             foreach (var lvl in storyCandidates.OrderBy(l => l.Elevation))
             {
@@ -948,7 +1224,8 @@ namespace LumenRevitExporter
                 bool isBasementLike = (lvl.Name ?? "").Contains("park", StringComparison.OrdinalIgnoreCase) ||
                                       (lvl.Name ?? "").Contains("basem", StringComparison.OrdinalIgnoreCase) ||
                                       (lastGroup[0].Name ?? "").Contains("park", StringComparison.OrdinalIgnoreCase);
-                if (!isBasementLike && (lvl.Elevation - groupBaseElev) < minStorySpacingFeet)
+                double spacingLimit = isBasementLike ? (2.0 / FeetToMeters) : minStorySpacingFeet;
+                if ((lvl.Elevation - groupBaseElev) < spacingLimit)
                 {
                     lastGroup.Add(lvl);
                 }
@@ -958,17 +1235,22 @@ namespace LumenRevitExporter
                 }
             }
 
+            if (doc == _rootDoc)
+            {
+                Stats.FilteredOutLevels = Math.Max(0, rawLevels.Count - clustered.Count);
+            }
+
             var result = new List<(int, double, string, string)>(clustered.Count);
             for (int i = 0; i < clustered.Count; i++)
             {
                 var group = clustered[i];
-                // Pick the cleanest representative name (e.g. "L1", "L2", "Parking") inside a merged cluster.
+                // Pick the cleanest representative name (preferring FFL / standard story names inside a cluster).
                 Level rep = group
                     .OrderByDescending(l => StoryNamePattern.IsMatch((l.Name ?? "").Trim()))
+                    .ThenByDescending(l => (l.Name ?? "").Contains("ffl", StringComparison.OrdinalIgnoreCase))
                     .ThenBy(l => (l.Name ?? "").Length)
                     .First();
                 string rawName = string.IsNullOrWhiteSpace(rep.Name) ? $"Level {i + 1}" : rep.Name.Trim();
-                // Use the lowest elevation of the cluster as the story base so floor matching stays accurate.
                 result.Add((i + 1, group[0].Elevation, rawName, SanitizeToken(rawName)));
             }
 

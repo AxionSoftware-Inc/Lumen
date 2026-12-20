@@ -10,15 +10,65 @@ namespace LumenRevitExporter
     /// continuous facades, curtain walls, columns and structural frames become real per-floor meshes
     /// (required for a professional Exploded View).
     /// </summary>
-    internal static class LumenLevelSlicer
+    public static class LumenLevelSlicer
     {
-        internal sealed class BandGeometry
+        public sealed class BandGeometry
         {
             public readonly List<float> Positions = new();
             public readonly List<float> Normals = new();
             public readonly List<float> Uvs = new();
             public readonly List<int> Indices = new();
             internal readonly Dictionary<int, int> Remap = new();
+        }
+
+        /// <summary>
+        /// Computes strictly ascending Y cut planes between consecutive story elevations.
+        /// Each cut sits just below the upper story's slab soffit (or `elev - defaultSlabAllowance`).
+        /// </summary>
+        public static double[] BuildCutPlanes(
+            IReadOnlyList<double> sortedElevationsMeters,
+            IReadOnlyList<double>? detectedSlabBottoms = null,
+            double defaultSlabAllowance = 0.30)
+        {
+            int count = sortedElevationsMeters.Count;
+            if (count < 2) return Array.Empty<double>();
+            var cuts = new double[count - 1];
+            for (int i = 1; i < count; i++)
+            {
+                double upperElev = sortedElevationsMeters[i];
+                double lowerElev = sortedElevationsMeters[i - 1];
+                double cut = (detectedSlabBottoms != null && i < detectedSlabBottoms.Count && double.IsFinite(detectedSlabBottoms[i]))
+                    ? detectedSlabBottoms[i] - 0.02
+                    : upperElev - defaultSlabAllowance;
+                // Keep cut cleanly between adjacent floors.
+                double minAllowed = lowerElev + Math.Min(0.50, (upperElev - lowerElev) * 0.25);
+                double maxAllowed = upperElev - 0.05;
+                if (cut < minAllowed) cut = minAllowed;
+                if (cut > maxAllowed) cut = maxAllowed;
+                if (i > 1 && cut <= cuts[i - 2]) cut = cuts[i - 2] + 0.05;
+                cuts[i - 1] = cut;
+            }
+            return cuts;
+        }
+
+        /// <summary>Returns true if [minY, maxY] strictly crosses at least one cut plane by `margin` on both sides.</summary>
+        public static bool SpansMultipleBands(float minY, float maxY, IReadOnlyList<double> cuts, float margin = 0.08f)
+        {
+            if (cuts.Count == 0 || maxY - minY <= margin * 2f) return false;
+            for (int i = 0; i < cuts.Count; i++)
+            {
+                float c = (float)cuts[i];
+                if (minY < c - margin && maxY > c + margin) return true;
+            }
+            return false;
+        }
+
+        /// <summary>Returns the 0-based band index for a given Y coordinate.</summary>
+        public static int BandIndexOf(double y, IReadOnlyList<double> cuts)
+        {
+            int b = 0;
+            while (b < cuts.Count && y >= cuts[b]) b++;
+            return b;
         }
 
         /// <param name="cuts">Ascending Y cut planes; band i is [cuts[i-1], cuts[i]) (open-ended at both extremes).</param>

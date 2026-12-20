@@ -30,11 +30,28 @@ import com.example.viewer_flutter.renderer.materials.VisualizationGlbMaterials
  */
 internal class VisualizationPbrCalibrator(private val engine: Engine) {
   private val glassOrLampWords = setOf(
-    "glass", "glazing", "mirror", "window", "shisha", "oyna", "water", "suv",
+    "glass", "glazing", "mirror", "windowglass", "shisha", "oyna", "water", "suv",
     "bulb", "led", "sconce", "chandelier", "emissive", "glow", "chiroq", "pendant", "lamp", "bra",
   )
+  private val matteArchWords = setOf(
+    "wall", "devor", "plaster", "stucco", "gypsum", "drywall", "suvoq", "concrete", "cement",
+    "beton", "brick", "masonry", "gisht", "stone", "granite", "travertine", "limestone",
+    "asphalt", "asfalt", "paving", "paver", "sidewalk", "gravel", "sand", "soil", "grass",
+    "roof", "membrane", "insulation", "carpet", "rug", "fabric", "cloth", "linen", "ceiling",
+    "shift", "matte", "flat", "paint", "painted",
+  )
+  private val woodArchWords = setOf(
+    "wood", "oak", "walnut", "pine", "timber", "plywood", "laminate", "veneer", "parquet", "yogoch",
+  )
+  private val dielectricFinishWords = setOf(
+    "paint", "painted", "coat", "coated", "coating", "powder", "enamel", "primer",
+    "stud", "lath", "board", "backing", "sheathing", "boyoq", "краска",
+    "clad", "cladding", "panel", "panels", "parapet", "fascia", "soffit", "siding",
+    "brindle", "white", "orange", "brown", "beige", "tan", "cream",
+  )
   private val wordRegex = Regex("[\\p{L}]+")
-  private var roughnessTexture: Texture? = null
+  private var matteRoughnessTexture: Texture? = null
+  private var satinRoughnessTexture: Texture? = null
   private val sampler = TextureSampler(
     TextureSampler.MinFilter.LINEAR_MIPMAP_LINEAR,
     TextureSampler.MagFilter.LINEAR,
@@ -45,12 +62,14 @@ internal class VisualizationPbrCalibrator(private val engine: Engine) {
     asset: FilamentAsset,
     layout: VisualizationGlbMaterials?,
     skipRoughnessMapFor: Set<Long> = emptySet(),
+    isExterior: Boolean = false,
   ): Set<Long> {
     if (layout == null) return emptySet()
     val manager = engine.renderableManager
     val touched = mutableSetOf<Long>()
     var albedosClamped = 0
     var roughnessMapped = 0
+    var glareSanitized = 0
 
     for (entity in asset.renderableEntities) {
       val rInst = manager.getInstance(entity)
@@ -78,14 +97,28 @@ internal class VisualizationPbrCalibrator(private val engine: Engine) {
         val lower = names[pIndex].lowercase(Locale.ROOT)
         val tokens = wordRegex.findAll(lower).map { it.value }.toSet()
         if (tokens.any { it in glassOrLampWords }) continue
+        val isMatteArch = tokens.any { it in matteArchWords }
+        val isWood = tokens.any { it in woodArchWords }
+        val isDielectricByName = isMatteArch || isWood || tokens.any { it in dielectricFinishWords }
+        // Repair broken exports where plain walls/plaster/concrete/wood/painted surfaces were mistakenly marked metallic.
+        val falseMetallicFixed = if (source.explicitMetallic && isDielectricByName &&
+          !source.hasMetallicRoughnessMap && mat.hasParameter("metallicFactor")
+        ) {
+          inst.setParameter("metallicFactor", 0f)
+          glareSanitized++
+          true
+        } else {
+          false
+        }
+        val treatAsMetallic = source.explicitMetallic && !falseMetallicFixed
 
         var modified = false
 
-        // 1. Physical Albedo Clamping (prevent crushed #000 plastics & dead black metals)
+        // 1. Physical Albedo Clamping (prevent crushed #000 plastics & dead black metals without washing out hues)
         if (mat.hasParameter("baseColorFactor")) {
           if (!source.hasColorMap) {
-            val minAlbedo = if (source.explicitMetallic) 0.16f else 0.058f
-            val maxAlbedo = if (source.explicitMetallic) 0.92f else 0.85f
+            val minAlbedo = if (treatAsMetallic) 0.16f else 0.048f
+            val maxAlbedo = if (treatAsMetallic) 0.92f else 0.85f
             val r = source.baseColorR.coerceIn(minAlbedo, maxAlbedo)
             val g = source.baseColorG.coerceIn(minAlbedo, maxAlbedo)
             val b = source.baseColorB.coerceIn(minAlbedo, maxAlbedo)
@@ -96,7 +129,7 @@ internal class VisualizationPbrCalibrator(private val engine: Engine) {
             }
           } else {
             val maxC = max(source.baseColorR, max(source.baseColorG, source.baseColorB))
-            if (!source.explicitMetallic && maxC > 0.88f) {
+            if (!treatAsMetallic && maxC > 0.88f) {
               val scale = 0.88f / maxC
               inst.setParameter(
                 "baseColorFactor",
@@ -107,13 +140,14 @@ internal class VisualizationPbrCalibrator(private val engine: Engine) {
               )
               albedosClamped++
               modified = true
-            } else if (maxC < 0.22f) {
-              val lift = (0.22f / maxC.coerceAtLeast(0.01f)).coerceAtMost(4.0f)
+            } else if (maxC in 1e-4f..0.08f) {
+              // Proportional lift preserves dark wood/leather/fabric hue instead of forcing grey.
+              val lift = (0.08f / maxC).coerceAtMost(4.0f)
               inst.setParameter(
                 "baseColorFactor",
-                (source.baseColorR * lift).coerceAtLeast(0.18f),
-                (source.baseColorG * lift).coerceAtLeast(0.18f),
-                (source.baseColorB * lift).coerceAtLeast(0.18f),
+                source.baseColorR * lift,
+                source.baseColorG * lift,
+                source.baseColorB * lift,
                 source.baseColorA,
               )
               albedosClamped++
@@ -122,41 +156,54 @@ internal class VisualizationPbrCalibrator(private val engine: Engine) {
           }
         }
 
-        // 2. Organic Roughness Micro-Variation for flat-roughness surfaces (natural floor/table sheen)
-        val hasUv0 = VertexBuffer.VertexAttribute.UV0 in manager.getEnabledAttributesAt(rInst, pIndex)
-        if (identity !in skipRoughnessMapFor && !source.hasMetallicRoughnessMap && !source.explicitMetallic && mat.hasParameter("roughnessFactor")) {
+        // 2. Sanitize false gloss & metallic reflectance on plain architectural dielectric surfaces.
+        if (!source.hasMetallicRoughnessMap && !treatAsMetallic && mat.hasParameter("roughnessFactor")) {
           val rawR = source.roughnessFactor
-          val targetR = if (rawR < 0.68f) {
-            // Smooth architectural surfaces (tables, wood, tile floors, lacquer): soft organic 0.24..0.52 band.
-            rawR.coerceIn(0.24f, 0.52f)
-          } else {
-            // Matte surfaces (plaster, stone, fabric): preserve matte character with gentle variation.
-            rawR.coerceIn(0.68f, 0.90f)
+          val minRough = when {
+            isMatteArch -> 0.80f
+            isWood -> 0.50f
+            isExterior && !source.hasSurfaceMaps && rawR < 0.45f -> 0.72f
+            rawR < 0.25f && !source.hasSurfaceMaps -> 0.48f
+            else -> 0.28f
           }
-          if (hasUv0 &&
+          val targetR = if (rawR >= 0.65f) {
+            rawR.coerceIn(minRough.coerceAtLeast(0.70f), 0.96f)
+          } else {
+            rawR.coerceIn(minRough, if (isMatteArch) 0.96f else 0.72f)
+          }
+
+          val hasUv0 = VertexBuffer.VertexAttribute.UV0 in manager.getEnabledAttributesAt(rInst, pIndex)
+          if (!isExterior &&
+            identity !in skipRoughnessMapFor &&
+            hasUv0 &&
             mat.hasParameter("metallicRoughnessMap") &&
             mat.hasParameter("metallicRoughnessIndex")
           ) {
-            val tex = roughnessTexture ?: createRoughnessVariationTexture().also { roughnessTexture = it }
+            val tex = if (targetR >= 0.65f) {
+              matteRoughnessTexture ?: createRoughnessVariationTexture(minByte = 224).also { matteRoughnessTexture = it }
+            } else {
+              satinRoughnessTexture ?: createRoughnessVariationTexture(minByte = 194).also { satinRoughnessTexture = it }
+            }
             inst.setParameter("metallicRoughnessMap", tex, sampler)
             inst.setParameter("metallicRoughnessIndex", 0)
             inst.setParameter("roughnessFactor", targetR)
             roughnessMapped++
             modified = true
-          } else if (targetR != rawR) {
+          } else if (kotlin.math.abs(targetR - rawR) > 0.01f) {
             inst.setParameter("roughnessFactor", targetR)
+            glareSanitized++
             modified = true
           }
         }
 
-        if (modified) touched.add(identity)
+        if (modified || falseMetallicFixed) touched.add(identity)
       }
     }
 
-    if (albedosClamped > 0 || roughnessMapped > 0) {
+    if (albedosClamped > 0 || roughnessMapped > 0 || glareSanitized > 0) {
       Log.i(
         "LumenSample",
-        "PbrCalibrator clamped $albedosClamped albedos [0.038..0.85] and applied roughness micro-variation to $roughnessMapped flat surfaces",
+        "PbrCalibrator (ext=$isExterior) clamped=$albedosClamped albedos, sanitized=$glareSanitized glossy surfaces, mapped=$roughnessMapped micro-roughness",
       )
     }
     return touched
@@ -166,12 +213,13 @@ internal class VisualizationPbrCalibrator(private val engine: Engine) {
    * Generates a seamless 256x256 tileable multi-octave roughness variation texture.
    * Channel layout (glTF 2.0 metallicRoughnessMap):
    *   R = 255
-   *   G = Roughness multiplier in [0.58 .. 1.00] (148..255)
+   *   G = Roughness multiplier in [minByte/255 .. 1.00] (gentle so matte walls stay matte!)
    *   B = 255 (1.0 metallic multiplier, preserves metallicFactor untouched)
    *   A = 255
    */
-  private fun createRoughnessVariationTexture(): Texture {
+  private fun createRoughnessVariationTexture(minByte: Int): Texture {
     val size = 256
+    val span = (255 - minByte).coerceAtLeast(1).toFloat()
     val buf = ByteBuffer.allocateDirect(size * size * 4)
     for (y in 0 until size) {
       val v = y.toFloat() / size
@@ -182,8 +230,7 @@ internal class VisualizationPbrCalibrator(private val engine: Engine) {
         val n2 = periodicNoise(u * 12f, v * 12f, 12)
         val n3 = periodicNoise(u * 32f, v * 32f, 32)
         val combined = (n1 * 0.52f + n2 * 0.32f + n3 * 0.16f).coerceIn(0f, 1f)
-        // Map to [0.58 .. 1.00] so roughnessFactor=0.60 produces organic [0.35 .. 0.60] sheen
-        val roughByte = (148f + combined * 107f).toInt().coerceIn(148, 255).toByte()
+        val roughByte = (minByte + combined * span).toInt().coerceIn(minByte, 255).toByte()
         buf.put(255.toByte())
         buf.put(roughByte)
         buf.put(255.toByte())
@@ -236,7 +283,9 @@ internal class VisualizationPbrCalibrator(private val engine: Engine) {
   }
 
   fun destroy() {
-    roughnessTexture?.let { engine.destroyTexture(it) }
-    roughnessTexture = null
+    matteRoughnessTexture?.let { engine.destroyTexture(it) }
+    matteRoughnessTexture = null
+    satinRoughnessTexture?.let { engine.destroyTexture(it) }
+    satinRoughnessTexture = null
   }
 }

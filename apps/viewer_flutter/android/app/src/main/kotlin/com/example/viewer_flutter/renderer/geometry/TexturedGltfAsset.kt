@@ -215,13 +215,13 @@ internal class TexturedGltfAsset private constructor(
         }
       }
       Log.i("LumenSample", "ShadowCasterLod major=$majorCasters minor=$minorCasters")
-      autoFacade.applyIfExterior(asset, layout, isExterior)
+      val hasAuthoredArchitecture = streamingChunks.isNotEmpty() ||
+        asset.renderableEntities.any { nameOf(it).startsWith("Floor_", ignoreCase = true) }
+      autoFacade.applyIfExterior(asset, layout, isExterior, skipForAuthoredArchitecture = hasAuthoredArchitecture)
       enhanced += autoInterior.applyIfInterior(asset, layout, isExterior)
       val detailed = interiorDetail.applyIfInterior(asset, layout, isExterior)
       enhanced += detailed
-      if (!isExterior) {
-        enhanced += pbrCalibrator.calibrate(asset, layout, skipRoughnessMapFor = detailed)
-      }
+      enhanced += pbrCalibrator.calibrate(asset, layout, skipRoughnessMapFor = detailed, isExterior = isExterior)
       if (layout != null) {
         materialEditor = VisualizationMaterialEditor(
           engine, asset, layout, materialLibrary, materialPreferences, modelKey, shadowCasters, importedNames, enhanced,

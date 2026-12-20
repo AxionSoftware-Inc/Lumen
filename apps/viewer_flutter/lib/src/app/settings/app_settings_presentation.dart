@@ -171,7 +171,7 @@ class _ViewerSettingsDialogState extends State<ViewerSettingsDialog> {
                           ),
                         ),
                         Text(
-                          'Kanso',
+                          'Lumen',
                           style: theme.textTheme.bodySmall?.copyWith(
                             color: colorScheme.onSurfaceVariant,
                           ),

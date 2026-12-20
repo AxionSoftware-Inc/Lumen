@@ -48,9 +48,9 @@ extension AppViewportThemePresentationX on AppViewportTheme {
 }
 
 ThemeData viewerThemeFor(AppThemeMode mode) => switch (mode) {
-      AppThemeMode.light => KansoTheme.light(),
-      AppThemeMode.standardDark => KansoTheme.dark(isAmoled: false),
-      AppThemeMode.amoledBlack => KansoTheme.dark(isAmoled: true),
+      AppThemeMode.light => LumenTheme.light(),
+      AppThemeMode.standardDark => LumenTheme.dark(isAmoled: false),
+      AppThemeMode.amoledBlack => LumenTheme.dark(isAmoled: true),
     };
 
 ThemeData viewerAccessibilityTheme(
@@ -58,7 +58,7 @@ ThemeData viewerAccessibilityTheme(
   required bool largeTouchTargets,
   required bool highContrast,
 }) =>
-    KansoTheme.applyAccessibility(
+    LumenTheme.applyAccessibility(
       base,
       largeTouchTargets: largeTouchTargets,
       highContrast: highContrast,

@@ -1081,4 +1081,64 @@ class GlbMinimalDrawCallConsolidatorTest {
     assertTrue("Expected morph-target primitive preserved intact in passthrough", sawMorph)
     assertTrue("Unused local var sanity", accessorsCount == 0)
   }
+
+  @Test
+  fun tierPlannerDefaultsOmittedMetallicToZeroAndAvoidsFalseGlassWater() {
+    val mats = JSONArray()
+    val names = listOf(
+      "OmittedMetalWall",
+      "Fiberglass Insulation",
+      "Waterproof Membrane",
+      "Glazed Brick",
+      "SatinWall",
+      "Clear Glass",
+      "Pool Water",
+      "Bare Steel",
+    )
+    for (i in 0 until 12) {
+      val name = names.getOrElse(i) { "Wall_$i" }
+      val c = (0.2 + (i % 6) * 0.12).coerceIn(0.0, 1.0)
+      val pbr = JSONObject()
+        .put("baseColorFactor", JSONArray().put(c).put(0.7 - (i / 6) * 0.25).put(0.7).put(if (name == "Clear Glass") 0.35 else 1.0))
+        .put("roughnessFactor", when (name) { "SatinWall" -> 0.42; "Bare Steel" -> 0.25; "Clear Glass" -> 0.08; else -> 0.85 })
+      if (name == "Bare Steel") pbr.put("metallicFactor", 0.9)
+      else if (name != "OmittedMetalWall") pbr.put("metallicFactor", 0.0)
+      mats.put(
+        JSONObject()
+          .put("name", name)
+          .put("pbrMetallicRoughness", pbr)
+          .put("alphaMode", if (name == "Clear Glass") "BLEND" else "OPAQUE"),
+      )
+    }
+    val refs = (0 until mats.length()).map { idx ->
+      GlbMaterialTierPlanner.PrimRef(
+        prim = JSONObject().put("material", idx),
+        world = FloatArray(16).apply { this[0] = 1f; this[5] = 1f; this[10] = 1f; this[15] = 1f },
+        hint = "Floor_01",
+        srcMatIdx = idx,
+        triCount = 100,
+      )
+    }
+    val buckets = GlbMaterialTierPlanner.planBuckets(
+      allRefs = refs,
+      origMaterials = mats,
+      imagesArr = null,
+      texturesArr = null,
+      bufferViews = JSONArray(),
+      data = ByteBuffer.allocateDirect(4),
+      binStart = 0,
+      maxDrawCalls = 6,
+    )
+    fun bucketFor(matIdx: Int) = buckets.entries.first { it.value.refs.any { r -> r.srcMatIdx == matIdx } }
+    assertTrue("Omitted metallicFactor must not go to TIER_METAL", !bucketFor(0).key.startsWith("TIER_METAL"))
+    assertTrue("Fiberglass must not go to TIER_GLASS", !bucketFor(1).key.startsWith("TIER_GLASS"))
+    assertTrue("Waterproof must not go to TIER_WATER", !bucketFor(2).key.startsWith("TIER_WATER"))
+    assertTrue("Glazed Brick must not go to TIER_GLASS", !bucketFor(3).key.startsWith("TIER_GLASS"))
+    val satinBucket = bucketFor(4)
+    val satinMetal = satinBucket.value.matJson.getJSONObject("pbrMetallicRoughness").getDouble("metallicFactor")
+    assertTrue("TIER_SATIN must keep metallicFactor == 0.0, got $satinMetal", satinMetal == 0.0)
+    assertTrue("Clear Glass must go to TIER_GLASS", bucketFor(5).key.startsWith("TIER_GLASS"))
+    assertTrue("Pool Water must go to TIER_WATER", bucketFor(6).key.startsWith("TIER_WATER"))
+    assertTrue("Bare Steel must go to TIER_METAL", bucketFor(7).key.startsWith("TIER_METAL"))
+  }
 }

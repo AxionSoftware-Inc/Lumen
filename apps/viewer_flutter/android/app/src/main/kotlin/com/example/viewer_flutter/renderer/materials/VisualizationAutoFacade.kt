@@ -27,8 +27,9 @@ internal class VisualizationAutoFacade(private val engine: Engine) {
     asset: FilamentAsset,
     layout: VisualizationGlbMaterials?,
     isExterior: Boolean,
+    skipForAuthoredArchitecture: Boolean = false,
   ): Int {
-    if (!isExterior || layout == null) return 0
+    if (!isExterior || layout == null || skipForAuthoredArchitecture) return 0
     val bounds = asset.boundingBox
     val half = bounds.halfExtent
     val sceneHalfX = half[0].coerceAtLeast(1f)
@@ -46,9 +47,11 @@ internal class VisualizationAutoFacade(private val engine: Engine) {
     val upgradedNames = mutableMapOf<String, Int>()
     val skippedNames = mutableMapOf<String, Int>()
 
+    val wordRegex = Regex("[\\p{L}]+")
+    val archElementRegex = Regex("^(floor|f\\d+_|level|qavat|etaj|wall|devor|roof|slab|door|window|column|beam|stair|railing|balcony|parapet|plinth|facade|curtain|mullion)", RegexOption.IGNORE_CASE)
     for ((idx, entity) in asset.renderableEntities.withIndex()) {
       val entityName = asset.getName(entity).orEmpty()
-      if (entityName.startsWith("HLOD_Proxy_")) continue
+      if (entityName.startsWith("HLOD_Proxy_") || archElementRegex.containsMatchIn(entityName)) continue
       val rInst = manager.getInstance(entity)
       if (rInst == 0 || manager.getPrimitiveCount(rInst) <= 0) continue
 
@@ -117,17 +120,26 @@ internal class VisualizationAutoFacade(private val engine: Engine) {
           continue
         }
         val lowerName = matName.lowercase()
-        val isExplicitBuildingName = lowerName.contains("bldg") ||
-          lowerName.contains("building") ||
-          lowerName.contains("stainless") ||
-          lowerName.contains("steel") ||
-          lowerName.startsWith("material")
-        val isGenericClayName = lowerName.isBlank() ||
-          lowerName.contains("grey") ||
-          lowerName.contains("gray") ||
-          lowerName.contains("white") ||
-          lowerName.contains("default") ||
-          isExplicitBuildingName
+        val nameTokens = wordRegex.findAll(lowerName).map { it.value }.toSet()
+        // Never turn real architectural elements (walls, plaster, concrete, steel, wood, generic Material_*)
+        // into procedural glass skyscrapers. Only upgrade untextured massing blocks (`bldg` / `bldgs` / `light grey`).
+        val hasRealArchWord = nameTokens.any {
+          it in setOf(
+            "wall", "devor", "plaster", "stucco", "gypsum", "concrete", "beton", "brick", "stone",
+            "marble", "granite", "wood", "oak", "walnut", "timber", "paint", "painted", "coat",
+            "steel", "stainless", "aluminum", "aluminium", "metal", "chrome", "iron", "brass",
+            "bronze", "copper", "roof", "slab", "floor", "door", "window", "frame", "mullion",
+            "railing", "stair", "tile", "ceramic", "porcelain", "carpet", "fabric", "glass",
+            "glazing", "oyna", "insulation", "membrane", "asphalt", "paving", "grass", "soil",
+          )
+        }
+        if (hasRealArchWord) {
+          skippedNames["$matName(arch)"] = (skippedNames["$matName(arch)"] ?: 0) + 1
+          continue
+        }
+        val isExplicitBuildingName = nameTokens.any { it == "bldg" || it == "bldgs" || it == "building" }
+        val isGenericClayName = isExplicitBuildingName ||
+          (nameTokens.contains("light") && (nameTokens.contains("grey") || nameTokens.contains("gray")))
         if (!isGenericClayName) {
           skippedNames["$matName(name)"] = (skippedNames["$matName(name)"] ?: 0) + 1
           continue

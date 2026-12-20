@@ -28,7 +28,7 @@ void main() {
         theme: viewerThemeFor(AppThemeMode.light),
         home: Scaffold(
           body: BimExportDialog(
-            projectName: 'Kanso Villa',
+            projectName: 'Lumen Villa',
             scene: null,
             projectPersistence: ProjectPersistenceService(
               repository: () => null,

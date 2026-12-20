@@ -205,6 +205,28 @@ namespace LumenRevitExporter
 
             // Group static nodes by (FloorTag, MaterialBucketKey) when preserveFloorGroups is true so
             // Revit levels (`Floor_01`, `Floor_02`, ...) survive optimization and Exploded View works cleanly.
+            // Also read any `extras.lumenLevels` elevations so spanning static meshes are strictly sliced
+            // into per-floor bands even if an input GLB wasn't pre-sliced during export.
+            var levelFloorNumbers = new List<int>();
+            var levelCuts = Array.Empty<double>();
+            if (preserveFloorGroups && parsed.Root["extras"]?["lumenLevels"] is JsonArray lvArr && lvArr.Count >= 2)
+            {
+                var lvList = new List<(int FloorNum, double Elev)>(lvArr.Count);
+                foreach (var item in lvArr)
+                {
+                    if (item == null) continue;
+                    int fNum = item["index"]?.GetValue<int>() ?? 0;
+                    double elev = item["elevation"]?.GetValue<double>() ?? double.NaN;
+                    if (fNum > 0 && double.IsFinite(elev)) lvList.Add((fNum, elev));
+                }
+                lvList.Sort((a, b) => a.Elev.CompareTo(b.Elev));
+                if (lvList.Count >= 2)
+                {
+                    levelFloorNumbers.AddRange(lvList.Select(x => x.FloorNum));
+                    levelCuts = LumenLevelSlicer.BuildCutPlanes(lvList.Select(x => x.Elev).ToArray());
+                }
+            }
+
             var bucketsMap = new Dictionary<(string FloorTag, int MatKey), BucketAccum>();
             var matRepresentative = new Dictionary<int, int>();
             int totalInputTris = 0;
@@ -215,39 +237,73 @@ namespace LumenRevitExporter
                 var mesh = meshes[n.MeshIndex];
                 var prims = mesh?["primitives"]?.AsArray();
                 if (prims == null) continue;
+                bool nodeSpansFloors = preserveFloorGroups && levelCuts.Length > 0 &&
+                    !IsProtectedFromLevelSlicing(n.Name) &&
+                    LumenLevelSlicer.SpansMultipleBands(n.MinY, n.MaxY, levelCuts, margin: 0.08f);
                 foreach (var primNode in prims)
                 {
                     if (primNode == null || (primNode["mode"]?.GetValue<int>() ?? 4) != 4) continue;
                     int origMatIdx = primNode["material"]?.GetValue<int>() ?? -1;
                     int bucketMatIdx = MapConsolidationMaterial(origMatIdx, materials, maxStaticBuckets, matRepresentative);
-                    var bKey = (floorTag, bucketMatIdx);
-                    if (!bucketsMap.TryGetValue(bKey, out var acc))
+                    BucketAccum GetOrCreateBucket(string fTag)
                     {
-                        int repMat = matRepresentative.TryGetValue(bucketMatIdx, out int rm) ? rm : origMatIdx;
-                        string mName = repMat >= 0 && materials != null && repMat < materials.Count
-                            ? materials[repMat]?["name"]?.GetValue<string>() ?? $"Mat_{repMat}"
-                            : "Default";
-                        string alphaMode = repMat >= 0 && materials != null && repMat < materials.Count
-                            ? materials[repMat]?["alphaMode"]?.GetValue<string>() ?? "OPAQUE"
-                            : "OPAQUE";
-                        bool ds = repMat >= 0 && materials != null && repMat < materials.Count
-                            && (materials[repMat]?["doubleSided"]?.GetValue<bool>() ?? false);
-                        bool protectFromQem = alphaMode != "OPAQUE" ||
-                            mName.Contains("glass", StringComparison.OrdinalIgnoreCase) ||
-                            mName.Contains("glaz", StringComparison.OrdinalIgnoreCase) ||
-                            mName.Contains("oyna", StringComparison.OrdinalIgnoreCase);
-                        acc = new BucketAccum
+                        var bKey = (fTag, bucketMatIdx);
+                        if (!bucketsMap.TryGetValue(bKey, out var existingAcc))
                         {
-                            FloorTag = floorTag,
-                            Name = mName,
-                            OrigMatIdx = repMat,
-                            Priority = repMat >= 0 ? repMat : 0,
-                            DoubleSided = ds,
-                            SkipQem = protectFromQem,
-                        };
-                        bucketsMap[bKey] = acc;
+                            int repMat = matRepresentative.TryGetValue(bucketMatIdx, out int rm) ? rm : origMatIdx;
+                            string mName = repMat >= 0 && materials != null && repMat < materials.Count
+                                ? materials[repMat]?["name"]?.GetValue<string>() ?? $"Mat_{repMat}"
+                                : "Default";
+                            string alphaMode = repMat >= 0 && materials != null && repMat < materials.Count
+                                ? materials[repMat]?["alphaMode"]?.GetValue<string>() ?? "OPAQUE"
+                                : "OPAQUE";
+                            bool ds = repMat >= 0 && materials != null && repMat < materials.Count
+                                && (materials[repMat]?["doubleSided"]?.GetValue<bool>() ?? false);
+                            bool protectFromQem = alphaMode != "OPAQUE" ||
+                                mName.Contains("glass", StringComparison.OrdinalIgnoreCase) ||
+                                mName.Contains("glaz", StringComparison.OrdinalIgnoreCase) ||
+                                mName.Contains("oyna", StringComparison.OrdinalIgnoreCase);
+                            existingAcc = new BucketAccum
+                            {
+                                FloorTag = fTag,
+                                Name = mName,
+                                OrigMatIdx = repMat,
+                                Priority = repMat >= 0 ? repMat : 0,
+                                DoubleSided = ds,
+                                SkipQem = protectFromQem,
+                            };
+                            bucketsMap[bKey] = existingAcc;
+                        }
+                        return existingAcc;
                     }
-                    AppendTransformedPrimitive(parsed, primNode, n.WorldMatrix, acc);
+
+                    if (!nodeSpansFloors)
+                    {
+                        AppendTransformedPrimitive(parsed, primNode, n.WorldMatrix, GetOrCreateBucket(floorTag));
+                    }
+                    else
+                    {
+                        var tempAcc = new BucketAccum();
+                        AppendTransformedPrimitive(parsed, primNode, n.WorldMatrix, tempAcc);
+                        if (tempAcc.Indices.Count < 3) continue;
+                        var bands = LumenLevelSlicer.Slice(tempAcc.Pos, tempAcc.Norm, tempAcc.Uv, tempAcc.Indices, levelCuts);
+                        for (int bi = 0; bi < bands.Length; bi++)
+                        {
+                            var band = bands[bi];
+                            if (band.Indices.Count < 3) continue;
+                            int fNum = bi < levelFloorNumbers.Count ? levelFloorNumbers[bi] : (bi + 1);
+                            var dst = GetOrCreateBucket($"Floor_{fNum:D2}");
+                            int baseV = dst.Pos.Count / 3;
+                            dst.Pos.AddRange(band.Positions);
+                            dst.Norm.AddRange(band.Normals);
+                            if (band.Uvs.Count == (band.Positions.Count / 3) * 2)
+                            {
+                                dst.HasUv = true;
+                                dst.Uv.AddRange(band.Uvs);
+                            }
+                            foreach (int idxVal in band.Indices) dst.Indices.Add(baseV + idxVal);
+                        }
+                    }
                 }
             }
 
@@ -321,15 +377,25 @@ namespace LumenRevitExporter
                     return created;
                 }
 
+                float[]? emissive = null;
+                var efArr = mObj["emissiveFactor"]?.AsArray();
+                if (efArr != null && efArr.Count >= 3)
+                {
+                    float er = efArr[0]?.GetValue<float>() ?? 0f;
+                    float eg = efArr[1]?.GetValue<float>() ?? 0f;
+                    float eb = efArr[2]?.GetValue<float>() ?? 0f;
+                    if (er > 0.001f || eg > 0.001f || eb > 0.001f) emissive = new[] { er, eg, eb };
+                }
                 var spec = new GlbWriter.MaterialSpec
                 {
                     Name = mObj["name"]?.GetValue<string>() ?? $"Mat_{origMatIdx}",
                     BaseColorFactor = baseColor,
                     MetallicFactor = pbr?["metallicFactor"]?.GetValue<float>() ?? 0.0f,
-                    RoughnessFactor = pbr?["roughnessFactor"]?.GetValue<float>() ?? 0.65f,
+                    RoughnessFactor = pbr?["roughnessFactor"]?.GetValue<float>() ?? 0.75f,
                     BaseColorTextureIndex = CopyTex(pbr?["baseColorTexture"]),
                     OcclusionRoughnessMetallicTextureIndex = CopyTex(pbr?["metallicRoughnessTexture"]),
                     NormalTextureIndex = CopyTex(mObj["normalTexture"]),
+                    EmissiveFactor = emissive,
                     AlphaMode = mObj["alphaMode"]?.GetValue<string>() ?? "OPAQUE",
                     DoubleSided = mObj["doubleSided"]?.GetValue<bool>() ?? false,
                 };
@@ -741,6 +807,7 @@ namespace LumenRevitExporter
             }
             return new BucketGeometry
             {
+                FloorTag = src.FloorTag,
                 Name = src.Name,
                 MaterialIndex = src.MaterialIndex,
                 Priority = src.Priority,
@@ -906,20 +973,31 @@ namespace LumenRevitExporter
             var pbr = m?["pbrMetallicRoughness"];
             string alphaMode = m?["alphaMode"]?.GetValue<string>() ?? "OPAQUE";
             bool ds = m?["doubleSided"]?.GetValue<bool>() ?? false;
-            bool hasTex = pbr?["baseColorTexture"] != null || m?["normalTexture"] != null;
+            bool hasTex = pbr?["baseColorTexture"] != null ||
+                pbr?["metallicRoughnessTexture"] != null ||
+                m?["normalTexture"] != null ||
+                m?["occlusionTexture"] != null ||
+                m?["emissiveTexture"] != null;
+            var efArr = m?["emissiveFactor"]?.AsArray();
+            bool hasEmissive = efArr != null && efArr.Count >= 3 &&
+                ((efArr[0]?.GetValue<float>() ?? 0f) > 0.01f ||
+                 (efArr[1]?.GetValue<float>() ?? 0f) > 0.01f ||
+                 (efArr[2]?.GetValue<float>() ?? 0f) > 0.01f);
             float metal = pbr?["metallicFactor"]?.GetValue<float>() ?? 0f;
-            float rough = pbr?["roughnessFactor"]?.GetValue<float>() ?? 0.65f;
+            float rough = pbr?["roughnessFactor"]?.GetValue<float>() ?? 0.78f;
 
-            // Keep textured, BLEND (glass), and MASK (cutout) materials strictly isolated from opaque walls.
+            // Keep textured, emissive, BLEND (glass), and MASK (cutout) materials strictly isolated from opaque walls.
             int alphaCode = alphaMode switch { "BLEND" => 2, "MASK" => 1, _ => 0 };
-            if (alphaCode > 0 || hasTex)
+            if (alphaCode > 0 || hasTex || hasEmissive)
             {
                 int exactKey = 1_000_000 + origMatIdx;
                 repByKey.TryAdd(exactKey, origMatIdx);
                 return exactKey;
             }
-            int metalBit = metal >= 0.45f ? 1 : 0;
-            int roughBin = rough <= 0.35f ? 0 : (rough <= 0.70f ? 1 : 2);
+            // Isolate pure dielectrics (metal < 0.15) from semi-metals and bare metals so walls never inherit metallicFactor.
+            int metalBin = metal < 0.15f ? 0 : (metal < 0.55f ? 1 : 2);
+            // Use 5 roughness bands so matte plaster/stone (>=0.78) never shares a bucket with satin/glossy plastic.
+            int roughBin = rough < 0.22f ? 0 : (rough < 0.42f ? 1 : (rough < 0.62f ? 2 : (rough < 0.80f ? 3 : 4)));
             int dsBit = ds ? 1 : 0;
             // Include quantized RGB color so saturated accent materials (e.g. yellow Parking Stripe)
             // never overwrite neutral gray/black/white steel, aluminum, frames, or railings!
@@ -941,7 +1019,7 @@ namespace LumenRevitExporter
             int gBin = (int)MathF.Round(g * 5f);
             int bBin = (int)MathF.Round(b * 5f);
             int colorCode = (rBin << 6) | (gBin << 3) | bBin;
-            int tierKey = 2_000_000 + (alphaCode << 16) + (metalBit << 15) + (roughBin << 13) + (dsBit << 12) + colorCode;
+            int tierKey = 2_000_000 + (alphaCode << 18) + (metalBin << 16) + (roughBin << 13) + (dsBit << 12) + colorCode;
             repByKey.TryAdd(tierKey, origMatIdx);
             return tierKey;
         }
@@ -954,6 +1032,15 @@ namespace LumenRevitExporter
             var m2 = System.Text.RegularExpressions.Regex.Match(nodeName, @"(?i)^f(\d{1,3})_");
             if (m2.Success && int.TryParse(m2.Groups[1].Value, out int f2)) return $"Floor_{f2:D2}";
             return "Floor_01";
+        }
+
+        private static bool IsProtectedFromLevelSlicing(string nodeName)
+        {
+            if (string.IsNullOrWhiteSpace(nodeName)) return false;
+            string l = nodeName.ToLowerInvariant();
+            return l.Contains("_interior_") || l.Contains("_doors_") || l.Contains("_windows_") ||
+                l.Contains("_furniture_") || l.Contains("_lighting_") || l.Contains("_plumbing_") ||
+                l.Contains("_appliances_") || l.Contains("_casework_");
         }
 
         private static bool IsIdentityTransform(double[] m)

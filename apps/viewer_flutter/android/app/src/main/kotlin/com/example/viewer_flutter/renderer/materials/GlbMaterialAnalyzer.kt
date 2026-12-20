@@ -75,6 +75,9 @@ internal object GlbMaterialAnalyzer {
       if (gradSamples == 0) return VisualizationGlbMaterials.TextureClass.NONE
       val n = pixels.size.toFloat()
       onMean(sum.map { it / n }, sumGx > sumGy * 1.18f)
+      // Tiny <= 24px images are usually .ltex placeholder micro-thumbnails whose spatial gradients
+      // are completely blurred; do not misclassify them as SMOOTH_PAINT / POWDER_COAT.
+      if (maxDim <= 24) return VisualizationGlbMaterials.TextureClass.NONE
       val avgSat = satSum / n
       val warmFrac = warmCount / n
       val vividFrac = vividCount / n

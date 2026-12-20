@@ -32,7 +32,7 @@ final class ViewerAppSettings {
     required this.textScale,
     // 1. General & Workspace
     this.language = 'uz',
-    this.authorName = 'Kanso Team',
+    this.authorName = 'Lumen Team',
     this.organization = 'Design Studio',
     this.openLastProjectOnStartup = false,
     this.autoSaveMinutes = 5,
@@ -113,7 +113,7 @@ final class ViewerAppSettings {
         highContrast = false,
         textScale = 1.0,
         language = 'uz',
-        authorName = 'Kanso Team',
+        authorName = 'Lumen Team',
         organization = 'Design Studio',
         openLastProjectOnStartup = false,
         autoSaveMinutes = 5,
@@ -509,7 +509,7 @@ final class ViewerAppSettings {
       textScale:
           ((json['textScale'] as num?)?.toDouble() ?? 1.0).clamp(0.9, 1.35),
       language: json['language']?.toString() ?? 'uz',
-      authorName: json['authorName']?.toString() ?? 'Kanso Team',
+      authorName: json['authorName']?.toString() ?? 'Lumen Team',
       organization: json['organization']?.toString() ?? 'Design Studio',
       openLastProjectOnStartup: json['openLastProjectOnStartup'] == true,
       autoSaveMinutes: (json['autoSaveMinutes'] as num?)?.toInt() ?? 5,

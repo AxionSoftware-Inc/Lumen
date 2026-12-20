@@ -1,5 +1,6 @@
 package com.example.viewer_flutter
 
+import com.example.viewer_flutter.renderer.materials.OpticalSurface
 import com.example.viewer_flutter.renderer.materials.detail.VisualizationInteriorDetail.Category
 import com.example.viewer_flutter.renderer.materials.VisualizationGlbMaterials.Description
 import com.example.viewer_flutter.renderer.materials.VisualizationGlbMaterials.TextureClass
@@ -17,6 +18,25 @@ class InteriorSurfaceClassifierTest {
     assertEquals(Category.WOOD, classify("OakVeneer", "fabricSofa"))
     assertEquals(Category.STONE_TILE, classify("Marble", "table"))
     assertEquals(Category.BRUSHED_METAL, classify("Steel", "sofa", Description.DEFAULT.copy(roughnessFactor = 0.35f)))
+  }
+
+  @Test fun protectsWallsAndPaintedSurfacesFromFalseMetal() {
+    assertEquals(Category.PLASTER, classify("Gypsum Wall Board on Metal Stud", "Floor_01"))
+    assertEquals(Category.CONCRETE, classify("Concrete - Steel Troweled", "Floor_01"))
+    assertEquals(Category.PLASTER, classify("Exterior Wall", "sharp_corner_wall"))
+    assertEquals(Category.PLASTER, classify("Default", "Floor_01", Description.DEFAULT.copy(roughnessFactor = 0.78f)))
+    assertNull(classify("Painted Aluminum", "Floor_01", Description.DEFAULT.copy(roughnessFactor = 0.45f)))
+  }
+
+  @Test fun opticsSkipsFalseGlassAndWaterSubstrings() {
+    assertNull(OpticalSurface.fromMaterialName("Fiberglass Insulation"))
+    assertNull(OpticalSurface.fromMaterialName("Glass Wool"))
+    assertNull(OpticalSurface.fromMaterialName("Glazed Brick"))
+    assertNull(OpticalSurface.fromMaterialName("Window - Exterior Wall"))
+    assertNull(OpticalSurface.fromMaterialName("Waterproof Membrane"))
+    assertNull(OpticalSurface.fromMaterialName("Water Closet"))
+    assertEquals(OpticalSurface.GLASS, OpticalSurface.fromMaterialName("Clear Glass"))
+    assertEquals(OpticalSurface.WATER, OpticalSurface.fromMaterialName("Pool Water"))
   }
 
   @Test fun recognizesLocalizedNames() {

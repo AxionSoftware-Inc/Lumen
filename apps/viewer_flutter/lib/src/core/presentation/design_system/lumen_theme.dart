@@ -2,11 +2,11 @@ import 'package:flutter/material.dart';
 
 import 'arvela_brand.dart';
 
-/// Centralized theme builder for the Kanso (簡素) Design System.
+/// Centralized theme builder for the Lumen Design System.
 ///
 /// All light, dark, AMOLED, and accessibility theme configurations derive from
 /// [ArvelaColors], [ArvelaRadius], [ArvelaBorders], and [ArvelaBrand].
-abstract final class KansoTheme {
+abstract final class LumenTheme {
   static ThemeData light() {
     final scheme = ColorScheme.fromSeed(
       seedColor: ArvelaColors.primary,

@@ -8,10 +8,10 @@ export 'arvela_tokens.dart';
 /// code. Other presentation modules consume this contract instead of defining
 /// local product names, fonts or wordmark styling.
 abstract final class ArvelaBrand {
-  static const String name = 'Kanso';
-  static const String japaneseMark = '簡素';
+  static const String name = 'Lumen';
+  static const String japaneseMark = '';
   static const String releaseVersion = 'v0.4.0';
-  static const String projectName = 'Kanso Project';
+  static const String projectName = 'Lumen Project';
   static const String displayFontFamily = 'ShipporiMincho';
   static const String bodyFontFamily = 'sans-serif';
   static const String monoFontFamily = 'monospace';

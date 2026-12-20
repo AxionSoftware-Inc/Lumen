@@ -166,9 +166,25 @@ internal object ProceduralMicroMapSynthesizer {
         normBuf.put(((nz * inv * 0.5f + 0.5f) * 255f).toInt().coerceIn(0, 255).toByte())
         normBuf.put(255.toByte())
 
-        val rByte = (rough[y * size + x] * 255f).toInt().coerceIn(140, 255).toByte()
-        // glTF ORM: occlusion in red, roughness in green, white metallic multiplier.
-        val cavity = (0.62f + 0.38f * h).coerceIn(0f, 1f)
+        val rawR = rough[y * size + x].coerceIn(0f, 1f)
+        // Keep ORM green multiplier gentle so matte plaster/concrete/fabric never become glossy
+        // when multiplied by roughnessFactor.
+        val minMult = when (category) {
+          VisualizationInteriorDetail.Category.CARPET -> 0.90f
+          VisualizationInteriorDetail.Category.PLASTER -> 0.88f
+          VisualizationInteriorDetail.Category.CONCRETE,
+          VisualizationInteriorDetail.Category.FABRIC -> 0.86f
+          VisualizationInteriorDetail.Category.POWDER_COAT -> 0.84f
+          VisualizationInteriorDetail.Category.STONE_TILE -> 0.80f
+          VisualizationInteriorDetail.Category.WOOD,
+          VisualizationInteriorDetail.Category.BRUSHED_METAL -> 0.78f
+          VisualizationInteriorDetail.Category.LEATHER -> 0.76f
+          VisualizationInteriorDetail.Category.POLISHED_METAL -> 0.86f
+        }
+        val mappedR = minMult + (1f - minMult) * rawR
+        val rByte = (mappedR * 255f).toInt().coerceIn(190, 255).toByte()
+        // glTF ORM: subtle cavity occlusion in red, gentle roughness in green, white metallic multiplier.
+        val cavity = (0.78f + 0.22f * h).coerceIn(0f, 1f)
         roughBuf.put((cavity * 255f).toInt().toByte())
         roughBuf.put(rByte)
         roughBuf.put(255.toByte())

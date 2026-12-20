@@ -261,8 +261,93 @@ internal static class Program
             return 1;
         }
 
+        // Verify strict multi-storey facade slicing across 4 levels with custom slab soffit.
+        double[] elevs = { -3.2, 0.0, 3.6, 7.2 };
+        double[] soffits = { double.NaN, -0.40, 3.20, 6.80 }; // 40 cm thick transfer slabs
+        double[] cuts = LumenLevelSlicer.BuildCutPlanes(elevs, soffits);
+        if (cuts.Length != 3 || Math.Abs(cuts[0] - (-0.42)) > 0.02 || Math.Abs(cuts[1] - 3.18) > 0.02)
+        {
+            Console.Error.WriteLine($"FAIL: Unexpected slab-soffit cut planes: [{string.Join(", ", cuts)}]");
+            return 1;
+        }
+        // Single monolithic 14m-tall subdivided facade (> 4,000 tris per band so DecimateQem runs!)
+        // spanning [-3.2, 10.8] under Floor_01: verifies DecimateQem preserves FloorTag!
+        var monoGlb = new GlbWriter();
+        int mMat = monoGlb.AddMaterial(new GlbWriter.MaterialSpec { Name = "ConcreteWall", RoughnessFactor = 0.85f });
+        var mPos = new System.Collections.Generic.List<float>();
+        var mNorm = new System.Collections.Generic.List<float>();
+        var mUv = new System.Collections.Generic.List<float>();
+        var mIdx = new System.Collections.Generic.List<int>();
+        int cols = 60, rows = 80; // 60 * 80 * 2 = 9,600 tris (~2,400..4,500 tris per band; trigger QEM!)
+        for (int r = 0; r <= rows; r++)
+        {
+            float y = -3.2f + (14.0f * r / rows);
+            for (int c = 0; c <= cols; c++)
+            {
+                float x = 10.0f * c / cols;
+                mPos.Add(x); mPos.Add(y); mPos.Add(0f);
+                mNorm.Add(0f); mNorm.Add(0f); mNorm.Add(1f);
+                mUv.Add(c / (float)cols); mUv.Add(r / (float)rows);
+            }
+        }
+        for (int r = 0; r < rows; r++)
+        {
+            for (int c = 0; c < cols; c++)
+            {
+                int i0 = r * (cols + 1) + c;
+                int i1 = i0 + 1;
+                int i2 = i0 + cols + 1;
+                int i3 = i2 + 1;
+                mIdx.Add(i0); mIdx.Add(i1); mIdx.Add(i3);
+                mIdx.Add(i0); mIdx.Add(i3); mIdx.Add(i2);
+            }
+        }
+        int monoMesh = monoGlb.AddMesh("MonoFacade", new[]
+        {
+            new GlbWriter.PrimitiveData
+            {
+                MaterialIndex = mMat,
+                Positions = mPos.ToArray(),
+                Normals = mNorm.ToArray(),
+                Uvs = mUv.ToArray(),
+                Indices = mIdx.ToArray(),
+            }
+        });
+        monoGlb.AddNode("Floor_01", monoMesh, null);
+        monoGlb.RootExtras = new System.Collections.Generic.Dictionary<string, object>
+        {
+            ["lumenLevels"] = new[]
+            {
+                new System.Collections.Generic.Dictionary<string, object> { ["index"] = 1, ["tag"] = "Floor_01", ["name"] = "Parking", ["elevation"] = -3.2 },
+                new System.Collections.Generic.Dictionary<string, object> { ["index"] = 2, ["tag"] = "Floor_02", ["name"] = "L1", ["elevation"] = 0.0 },
+                new System.Collections.Generic.Dictionary<string, object> { ["index"] = 3, ["tag"] = "Floor_03", ["name"] = "L2", ["elevation"] = 3.6 },
+                new System.Collections.Generic.Dictionary<string, object> { ["index"] = 4, ["tag"] = "Floor_04", ["name"] = "L3", ["elevation"] = 7.2 },
+            },
+        };
+        using var monoMs = new MemoryStream();
+        monoGlb.WriteToStream(monoMs);
+        var monoParsed = LumenGeometryOptimizer.ParseGlb(monoMs.ToArray());
+        // Force QEM (overrideQemRatio = 0.50f) to verify DecimateQem preserves FloorTag!
+        byte[] slicedOpt = LumenGeometryOptimizer.OptimizeChunk(
+            monoParsed, monoParsed.Nodes, overrideQemRatio: 0.50f, preserveFloorGroups: true);
+        var slicedParsed = LumenGeometryOptimizer.ParseGlb(slicedOpt);
+        for (int f = 1; f <= 4; f++)
+        {
+            var fn = slicedParsed.Nodes.Find(n => n.Name == $"Floor_{f:D2}");
+            if (fn == null)
+            {
+                Console.Error.WriteLine($"FAIL: Monolithic facade did not slice into Floor_{f:D2}!");
+                return 1;
+            }
+            if (f < 4 && fn.MaxY > elevs[f] - 0.15)
+            {
+                Console.Error.WriteLine($"FAIL: Floor_{f:D2} leaked past upper floor cut (maxY={fn.MaxY}, upperElev={elevs[f]})");
+                return 1;
+            }
+        }
+
         Console.WriteLine(
-            $"PASS: GlbWriter + .lumenpkg + floor/glass/color/instancing verified (pkg={bakeResult.PackageSizeBytes}B, " +
+            $"PASS: GlbWriter + .lumenpkg + floor/glass/color/instancing/level-slicing verified (pkg={bakeResult.PackageSizeBytes}B, " +
             $"hlod={bakeResult.HlodSectors}, floors={bakeResult.InteriorChunks}, ltex={bakeResult.LtexCount}, {bakeResult.ElapsedMs}ms).");
         return 0;
     }

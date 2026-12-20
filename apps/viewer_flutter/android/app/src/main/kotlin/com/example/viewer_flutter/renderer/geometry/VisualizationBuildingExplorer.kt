@@ -151,7 +151,13 @@ internal class VisualizationBuildingExplorer(
         )
       }
     } else {
-      discovered.sortBy { it.centerY }
+      val allNumberedUnique = discovered.all { it.number >= 0 } &&
+        discovered.map { it.number }.toSet().size == discovered.size
+      if (allNumberedUnique) {
+        discovered.sortWith(compareBy<FloorNode> { it.number }.thenBy { it.centerY })
+      } else {
+        discovered.sortBy { it.centerY }
+      }
     }
     floors = discovered.mapIndexed { idx, node ->
       if (node.entity != 0) entityToFloorIndex[node.entity] = idx

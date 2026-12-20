@@ -23,18 +23,25 @@ internal enum class OpticalSurface {
   companion object {
     private val words = Regex("[\\p{L}]+")
     private val water = setOf("water", "seawater", "poolwater", "oceanwater", "riverwater", "lakewater", "wasser", "suv", "вода")
-    private val glass = setOf("glass", "glassreal", "glazing", "glazedglass", "windowglass", "window", "verre", "shisha", "oyna", "стекло")
+    private val glass = setOf("glass", "glassreal", "glazing", "glazedglass", "windowglass", "verre", "shisha", "oyna", "стекло")
     private val accessories = setOf(
-      "frame", "trim", "seal", "gasket", "decal", "handle", "fiberglass", "fiber", "fibre", "paint",
+      "frame", "trim", "seal", "gasket", "decal", "handle", "fiberglass", "fiber", "fibre", "paint", "painted",
       "sill", "mullion", "casing", "shutter", "blind", "curtain", "curtains", "wood", "wooden",
-      "aluminum", "aluminium", "steel", "metal", "plastic", "pvc", "wall", "brick",
+      "aluminum", "aluminium", "steel", "metal", "plastic", "pvc", "wall", "brick", "wool",
+      "concrete", "gfrc", "tile", "ceramic", "porcelain", "stone", "block", "panel", "board",
+      "plaster", "stucco", "gypsum", "insulation", "membrane", "roof", "door", "floor", "rail",
+      "balustrade", "bar", "pipe", "waterproof", "waterproofing", "heater", "closet", "drain",
+      "tank", "supply", "waste", "vent", "sprinkler", "plumbing", "back", "box", "stud", "lath",
+      "glazed", "exterior", "interior", "jamb", "head", "devor", "beton", "gisht", "tosh",
     )
 
     fun fromMaterialName(name: String): OpticalSurface? {
       val tokens = words.findAll(name.lowercase(Locale.ROOT)).map { it.value }.toSet()
       if (tokens.any { it in accessories }) return null
       if (tokens.any { it in water }) return WATER
-      if (tokens.none { it in glass }) return null
+      // Match bare "window" only when it has no solid/substrate word and no non-glass qualifier.
+      val isGlassToken = tokens.any { it in glass } || (tokens.size == 1 && "window" in tokens)
+      if (!isGlassToken) return null
       return when {
         "frosted" in tokens || "etched" in tokens || "matte" in tokens -> FROSTED_GLASS
         "blue" in tokens || "black" in tokens || "tinted" in tokens || "coated" in tokens -> TINTED_GLASS

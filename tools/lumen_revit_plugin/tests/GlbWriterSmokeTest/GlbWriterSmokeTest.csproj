@@ -10,6 +10,7 @@
     <Compile Include="..\..\LumenRevitExporter\GlbWriter.cs" Link="GlbWriter.cs" />
     <Compile Include="..\..\LumenRevitExporter\LumenLtexEncoder.cs" Link="LumenLtexEncoder.cs" />
     <Compile Include="..\..\LumenRevitExporter\LumenGeometryOptimizer.cs" Link="LumenGeometryOptimizer.cs" />
+    <Compile Include="..\..\LumenRevitExporter\LumenLevelSlicer.cs" Link="LumenLevelSlicer.cs" />
     <Compile Include="..\..\LumenRevitExporter\LumenPreBakeEngine.cs" Link="LumenPreBakeEngine.cs" />
   </ItemGroup>
 </Project>

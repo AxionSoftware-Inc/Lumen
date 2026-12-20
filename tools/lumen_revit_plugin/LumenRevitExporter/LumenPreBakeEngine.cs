@@ -167,7 +167,11 @@ namespace LumenRevitExporter
             float spanZ = Math.Max(0.1f, sMaxZ - sMinZ);
             float spanXZ = Math.Max(spanX, spanZ);
 
-            bool enableHlod = options.IsExterior && options.EnableStreamingSplit &&
+            // Preserve per-floor `Floor_NN` sliced Revit buildings so Exploded View never loses its floor nodes!
+            int floorNodeCount = shellNodes.Count(n =>
+                System.Text.RegularExpressions.Regex.IsMatch(n.Name ?? string.Empty, @"^Floor_\d+$", System.Text.RegularExpressions.RegexOptions.IgnoreCase));
+            bool isSingleFloorSlicedBuilding = floorNodeCount >= 2 && spanXZ < 200f;
+            bool enableHlod = options.IsExterior && options.EnableStreamingSplit && !isSingleFloorSlicedBuilding &&
                 ((spanXZ >= 72f && (shellTrisRaw >= 220_000 || shellNodes.Count >= 350)) ||
                  (spanXZ >= 24f && shellTrisRaw >= 2_200_000));
 
@@ -673,15 +677,25 @@ namespace LumenRevitExporter
                     {
                         for (int k = 0; k < 4; k++) bc[k] = bca[k]!.GetValue<float>();
                     }
+                    float[]? em = null;
+                    var efa = m["emissiveFactor"]?.AsArray();
+                    if (efa != null && efa.Count >= 3)
+                    {
+                        float er = efa[0]?.GetValue<float>() ?? 0f;
+                        float eg = efa[1]?.GetValue<float>() ?? 0f;
+                        float eb = efa[2]?.GetValue<float>() ?? 0f;
+                        if (er > 0.001f || eg > 0.001f || eb > 0.001f) em = new[] { er, eg, eb };
+                    }
                     int created = outGlb.AddMaterial(new GlbWriter.MaterialSpec
                     {
                         Name = m["name"]?.GetValue<string>() ?? $"Mat_{mIdx}",
                         BaseColorFactor = bc,
                         MetallicFactor = pbr?["metallicFactor"]?.GetValue<float>() ?? 0f,
-                        RoughnessFactor = pbr?["roughnessFactor"]?.GetValue<float>() ?? 0.65f,
+                        RoughnessFactor = pbr?["roughnessFactor"]?.GetValue<float>() ?? 0.75f,
                         BaseColorTextureIndex = CopyTex(pbr?["baseColorTexture"]),
                         OcclusionRoughnessMetallicTextureIndex = CopyTex(pbr?["metallicRoughnessTexture"]),
                         NormalTextureIndex = CopyTex(m["normalTexture"]),
+                        EmissiveFactor = em,
                         AlphaMode = m["alphaMode"]?.GetValue<string>() ?? "OPAQUE",
                         DoubleSided = m["doubleSided"]?.GetValue<bool>() ?? false,
                     });

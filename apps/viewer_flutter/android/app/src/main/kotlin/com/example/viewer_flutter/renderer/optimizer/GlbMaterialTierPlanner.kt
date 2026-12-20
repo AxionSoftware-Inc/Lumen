@@ -54,13 +54,20 @@ internal object GlbMaterialTierPlanner {
     val hasAnyTexture: Boolean
       get() = baseColorTex >= 0 || normalTex >= 0 || mrTex >= 0 || occlusionTex >= 0 || emissiveTex >= 0
     val isGlassOrTransparent: Boolean
-      get() = alphaMode == "BLEND" || hasTransmission || a < 0.97f ||
-        name.contains("glass", ignoreCase = true) || name.contains("oyna", ignoreCase = true)
+      get() {
+        if (alphaMode == "BLEND" || hasTransmission || a < 0.97f) return true
+        val words = wordRegex.findAll(name.lowercase(Locale.ROOT)).map { it.value }.toSet()
+        if (words.any { it in glassExcludeWords }) return false
+        return words.any { it in glassWords }
+      }
     val isAlphaMask: Boolean
       get() = alphaMode == "MASK"
     val isWater: Boolean
-      get() = name.contains("water", ignoreCase = true) || name.contains("seawater", ignoreCase = true) ||
-        name.contains("poolwater", ignoreCase = true) || name.contains("ocean", ignoreCase = true)
+      get() {
+        val words = wordRegex.findAll(name.lowercase(Locale.ROOT)).map { it.value }.toSet()
+        if (words.any { it in waterExcludeWords }) return false
+        return words.any { it in waterWords }
+      }
     val isEmissiveOnly: Boolean
       get() = emissiveStrength > 0.05f && baseColorTex < 0 && emissiveTex < 0 && !isGlassOrTransparent && !isWater
   }
@@ -168,8 +175,12 @@ internal object GlbMaterialTierPlanner {
       if (!pm.hasAnyTexture) {
         untexturedIds.add(matId)
       } else {
-        val rBucket = (pm.roughness * 4f).roundToInt()
-        val mBucket = if (pm.metallic > 0.45f) 1 else 0
+        val rBucket = (pm.roughness * 5f).roundToInt()
+        val mBucket = when {
+          pm.metallic < 0.15f -> 0
+          pm.metallic < 0.55f -> 1
+          else -> 2
+        }
         val dsTag = if (pm.doubleSided) 1 else 0
         val cutoffTag = if (pm.isAlphaMask) "|ac${(pm.alphaCutoff * 100f).roundToInt()}" else ""
         val gKey = "TEX|${pm.baseColorTex}|uv${pm.baseColorTexCoord}|${pm.normalTex}|${pm.mrTex}|o${pm.occlusionTex}|${pm.emissiveTex}|${pm.alphaMode}$cutoffTag|$rBucket|$mBucket|ds$dsTag|xf${pm.uvTransformTag}"
@@ -211,9 +222,9 @@ internal object GlbMaterialTierPlanner {
           "TIER_MASK" -> Triple("Lumen_Unified_Mask", makeTierMaterialJson("Lumen_Unified_Mask", 0.85f, 0.0f, "MASK", true), true)
           "TIER_GLASS" -> Triple("Lumen_Unified_Glass", makeTierMaterialJson("Lumen_Unified_Glass", 0.08f, 0.05f, "BLEND", true), true)
           "TIER_EMISSIVE" -> Triple("Lumen_Unified_Emissive", makeTierMaterialJson("Lumen_Unified_Emissive", 0.35f, 0.0f, "OPAQUE", isDs, emissive = true), isDs)
-          "TIER_METAL" -> Triple(if (isDs) "Lumen_Unified_Metal_DS" else "Lumen_Unified_Metal", makeTierMaterialJson(if (isDs) "Lumen_Unified_Metal_DS" else "Lumen_Unified_Metal", 0.26f, 0.88f, "OPAQUE", isDs), isDs)
-          "TIER_SATIN" -> Triple(if (isDs) "Lumen_Unified_Satin_DS" else "Lumen_Unified_Satin", makeTierMaterialJson(if (isDs) "Lumen_Unified_Satin_DS" else "Lumen_Unified_Satin", 0.38f, 0.08f, "OPAQUE", isDs), isDs)
-          else -> Triple(if (isDs) "Lumen_Unified_Matte_DS" else "Lumen_Unified_Matte", makeTierMaterialJson(if (isDs) "Lumen_Unified_Matte_DS" else "Lumen_Unified_Matte", 0.85f, 0.0f, "OPAQUE", isDs), isDs)
+          "TIER_METAL" -> Triple(if (isDs) "Lumen_Unified_Metal_DS" else "Lumen_Unified_Metal", makeTierMaterialJson(if (isDs) "Lumen_Unified_Metal_DS" else "Lumen_Unified_Metal", 0.28f, 0.88f, "OPAQUE", isDs), isDs)
+          "TIER_SATIN" -> Triple(if (isDs) "Lumen_Unified_Satin_DS" else "Lumen_Unified_Satin", makeTierMaterialJson(if (isDs) "Lumen_Unified_Satin_DS" else "Lumen_Unified_Satin", 0.44f, 0.0f, "OPAQUE", isDs), isDs)
+          else -> Triple(if (isDs) "Lumen_Unified_Matte_DS" else "Lumen_Unified_Matte", makeTierMaterialJson(if (isDs) "Lumen_Unified_Matte_DS" else "Lumen_Unified_Matte", 0.86f, 0.0f, "OPAQUE", isDs), isDs)
         }
         OutputBucket(
           key = tierKey,
@@ -362,6 +373,10 @@ internal object GlbMaterialTierPlanner {
   }
 
   private val wordRegex = Regex("[\\p{L}]+")
+  private val glassWords = setOf("glass", "glazing", "windowglass", "shisha", "oyna", "стекло")
+  private val glassExcludeWords = setOf("fiber", "fibre", "fiberglass", "wool", "brick", "tile", "block", "concrete", "gfrc", "glazed", "ceramic", "frame", "mullion", "sill", "trim")
+  private val waterWords = setOf("water", "seawater", "poolwater", "oceanwater", "riverwater", "lakewater", "ocean", "suv", "вода")
+  private val waterExcludeWords = setOf("waterproof", "waterproofing", "heater", "closet", "drain", "tank", "pipe", "supply", "waste", "vent", "sprinkler", "plumbing")
   private val grassWords = setOf("grass", "grasss", "lawn", "turf", "foliage", "leaf", "leaves", "tree", "hedge", "shrub")
   private val sandWords = setOf("sand", "soil", "dirt", "earth", "gravel")
   private val metalSemanticWords = setOf("steel", "stainless", "chrome", "aluminum", "aluminium", "brass", "copper", "bronze", "iron")
@@ -402,13 +417,6 @@ internal object GlbMaterialTierPlanner {
     val g = cf?.optDouble(1, 1.0)?.toFloat() ?: 1f
     val b = cf?.optDouble(2, 1.0)?.toFloat() ?: 1f
     val a = cf?.optDouble(3, 1.0)?.toFloat() ?: 1f
-    val metallic = pbr?.optDouble("metallicFactor", 1.0)?.toFloat() ?: 0f
-    val roughness = pbr?.optDouble("roughnessFactor", 1.0)?.toFloat() ?: 0.8f
-    val alphaMode = m.optString("alphaMode", "OPAQUE")
-    val doubleSided = m.optBoolean("doubleSided", false)
-    val transExt = m.optJSONObject("extensions")?.optJSONObject("KHR_materials_transmission")
-    val hasTransmission = (transExt?.optDouble("transmissionFactor", 0.0) ?: 0.0) > 0.02
-
     val bcTexObj = pbr?.optJSONObject("baseColorTexture")
     val baseColorTex = bcTexObj?.optInt("index", -1) ?: -1
     val baseColorTexCoord = bcTexObj?.optInt("texCoord", 0) ?: 0
@@ -416,6 +424,19 @@ internal object GlbMaterialTierPlanner {
     val normalTex = normTexObj?.optInt("index", -1) ?: -1
     val mrTexObj = pbr?.optJSONObject("metallicRoughnessTexture")
     val mrTex = mrTexObj?.optInt("index", -1) ?: -1
+    // Per glTF spec metallicFactor defaults to 1.0, which breaks legacy/non-PBR exporters without MR maps
+    // by turning plain walls into chrome. Default omitted metallicFactor to 0.0 when no MR map exists.
+    val metallic = when {
+      pbr == null -> 0f
+      pbr.has("metallicFactor") -> pbr.optDouble("metallicFactor", 0.0).toFloat().coerceIn(0f, 1f)
+      mrTex >= 0 -> 1f
+      else -> 0f
+    }
+    val roughness = pbr?.optDouble("roughnessFactor", 0.85)?.toFloat()?.coerceIn(0f, 1f) ?: 0.85f
+    val alphaMode = m.optString("alphaMode", "OPAQUE")
+    val doubleSided = m.optBoolean("doubleSided", false)
+    val transExt = m.optJSONObject("extensions")?.optJSONObject("KHR_materials_transmission")
+    val hasTransmission = (transExt?.optDouble("transmissionFactor", 0.0) ?: 0.0) > 0.02
     val occTexObj = m.optJSONObject("occlusionTexture")
     val occlusionTex = occTexObj?.optInt("index", -1) ?: -1
     val emTexObj = m.optJSONObject("emissiveTexture")
