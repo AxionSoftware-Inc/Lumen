@@ -46,7 +46,31 @@ namespace LumenRevitExporter
                 ShouldStopOnError = false,
             };
 
-            exporter.Export(view3d);
+            // Force Fine detail level during export (rolled back immediately so the .rvt stays untouched)
+            // because Revit hides door panels, window frames/sashes, handles, mullions, and railings in Coarse/Medium views.
+            bool tempFineDetail = !doc.IsReadOnly && !doc.IsModifiable && view3d.DetailLevel != ViewDetailLevel.Fine;
+            if (tempFineDetail)
+            {
+                using var tx = new Transaction(doc, "Lumen Export Fine Detail");
+                try
+                {
+                    tx.Start();
+                    view3d.DetailLevel = ViewDetailLevel.Fine;
+                    doc.Regenerate();
+                    exporter.Export(view3d);
+                }
+                finally
+                {
+                    if (tx.GetStatus() == TransactionStatus.Started)
+                    {
+                        tx.RollBack();
+                    }
+                }
+            }
+            else
+            {
+                exporter.Export(view3d);
+            }
 
             if (options.ExportLumenPackage ||
                 outputGlbPath.EndsWith(".lumenpkg", StringComparison.OrdinalIgnoreCase))
@@ -83,7 +107,7 @@ namespace LumenRevitExporter
             var sb = new StringBuilder();
             sb.AppendLine($"Fayl: {filePath} ({sizeMb:F2} MB)");
             sb.AppendLine($"Qavatlar aniqlandi: {stats.FloorsDetected}");
-            sb.AppendLine($"Elementlar: {stats.ElementsExported:N0}");
+            sb.AppendLine($"Elementlar: {stats.ElementsExported:N0} (Eshik/Deraza/Vitraj: {stats.DoorsWindowsExported:N0})");
             sb.AppendLine($"Uchburchaklar (Tris): {stats.TrianglesExported:N0}");
             sb.AppendLine($"Mesh / GPU Instancing: {stats.MeshCount:N0} ta mesh ({stats.UniqueSymbolsInstanced:N0} unikal Family -> {stats.InstancedNodesCount:N0} ta instance node)");
             sb.AppendLine($"Interyer streaming nodelari: {stats.InteriorNodesCount:N0}");
@@ -97,7 +121,7 @@ namespace LumenRevitExporter
         }
     }
 
-    [Transaction(TransactionMode.ReadOnly)]
+    [Transaction(TransactionMode.Manual)]
     public sealed class ExportLumenGlbCommand : IExternalCommand
     {
         public Result Execute(ExternalCommandData commandData, ref string message, ElementSet elements)
@@ -153,7 +177,7 @@ namespace LumenRevitExporter
         }
     }
 
-    [Transaction(TransactionMode.ReadOnly)]
+    [Transaction(TransactionMode.Manual)]
     public sealed class PushToTabletCommand : IExternalCommand
     {
         public Result Execute(ExternalCommandData commandData, ref string message, ElementSet elements)

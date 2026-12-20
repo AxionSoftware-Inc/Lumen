@@ -39,6 +39,7 @@ namespace LumenRevitExporter
 
         public sealed class BucketGeometry
         {
+            public string FloorTag = string.Empty;
             public string Name = "Batch";
             public int MaterialIndex;
             public int Priority;
@@ -123,6 +124,7 @@ namespace LumenRevitExporter
             float? overrideQemRatio = null,
             float? overrideMaxError = null,
             string? nodeNamePrefix = null,
+            bool preserveFloorGroups = false,
             OptimizeStats? outStats = null)
         {
             if (subsetNodes.Count == 0) return Array.Empty<byte>();
@@ -144,6 +146,14 @@ namespace LumenRevitExporter
                 foreach (var n in subsetNodes)
                 {
                     if (Matrix3Det(n.WorldMatrix) < 0.0 || n.TriCount < MinTrisForInstancing)
+                    {
+                        staticNodes.Add(n);
+                        continue;
+                    }
+                    // Never instance world-baked identity-transform meshes (e.g. Revit handrails,
+                    // top rails, curtain segments exported with Identity matrix and offset vertices),
+                    // otherwise unrelated elements on different floors collapse onto one location!
+                    if (IsIdentityTransform(n.WorldMatrix) && !IsMeshCenteredNearOrigin(parsed, n.MeshIndex))
                     {
                         staticNodes.Add(n);
                         continue;
@@ -193,12 +203,15 @@ namespace LumenRevitExporter
                 staticNodes.AddRange(subsetNodes);
             }
 
-            // Group static nodes into consolidated material buckets (capped cleanly at maxStaticBuckets)
-            var bucketsMap = new Dictionary<int, BucketAccum>();
+            // Group static nodes by (FloorTag, MaterialBucketKey) when preserveFloorGroups is true so
+            // Revit levels (`Floor_01`, `Floor_02`, ...) survive optimization and Exploded View works cleanly.
+            var bucketsMap = new Dictionary<(string FloorTag, int MatKey), BucketAccum>();
+            var matRepresentative = new Dictionary<int, int>();
             int totalInputTris = 0;
             foreach (var n in staticNodes)
             {
                 totalInputTris += n.TriCount;
+                string floorTag = preserveFloorGroups ? ExtractFloorTagOrDefault(n.Name) : string.Empty;
                 var mesh = meshes[n.MeshIndex];
                 var prims = mesh?["primitives"]?.AsArray();
                 if (prims == null) continue;
@@ -206,28 +219,40 @@ namespace LumenRevitExporter
                 {
                     if (primNode == null || (primNode["mode"]?.GetValue<int>() ?? 4) != 4) continue;
                     int origMatIdx = primNode["material"]?.GetValue<int>() ?? -1;
-                    int bucketMatIdx = MapConsolidationMaterial(origMatIdx, materials, maxStaticBuckets);
-                    if (!bucketsMap.TryGetValue(bucketMatIdx, out var acc))
+                    int bucketMatIdx = MapConsolidationMaterial(origMatIdx, materials, maxStaticBuckets, matRepresentative);
+                    var bKey = (floorTag, bucketMatIdx);
+                    if (!bucketsMap.TryGetValue(bKey, out var acc))
                     {
-                        string mName = origMatIdx >= 0 && materials != null && origMatIdx < materials.Count
-                            ? materials[origMatIdx]?["name"]?.GetValue<string>() ?? $"Mat_{origMatIdx}"
+                        int repMat = matRepresentative.TryGetValue(bucketMatIdx, out int rm) ? rm : origMatIdx;
+                        string mName = repMat >= 0 && materials != null && repMat < materials.Count
+                            ? materials[repMat]?["name"]?.GetValue<string>() ?? $"Mat_{repMat}"
                             : "Default";
-                        bool ds = origMatIdx >= 0 && materials != null && origMatIdx < materials.Count
-                            && (materials[origMatIdx]?["doubleSided"]?.GetValue<bool>() ?? false);
+                        string alphaMode = repMat >= 0 && materials != null && repMat < materials.Count
+                            ? materials[repMat]?["alphaMode"]?.GetValue<string>() ?? "OPAQUE"
+                            : "OPAQUE";
+                        bool ds = repMat >= 0 && materials != null && repMat < materials.Count
+                            && (materials[repMat]?["doubleSided"]?.GetValue<bool>() ?? false);
+                        bool protectFromQem = alphaMode != "OPAQUE" ||
+                            mName.Contains("glass", StringComparison.OrdinalIgnoreCase) ||
+                            mName.Contains("glaz", StringComparison.OrdinalIgnoreCase) ||
+                            mName.Contains("oyna", StringComparison.OrdinalIgnoreCase);
                         acc = new BucketAccum
                         {
+                            FloorTag = floorTag,
                             Name = mName,
-                            OrigMatIdx = origMatIdx,
-                            Priority = origMatIdx >= 0 ? origMatIdx : 0,
+                            OrigMatIdx = repMat,
+                            Priority = repMat >= 0 ? repMat : 0,
                             DoubleSided = ds,
+                            SkipQem = protectFromQem,
                         };
-                        bucketsMap[bucketMatIdx] = acc;
+                        bucketsMap[bKey] = acc;
                     }
                     AppendTransformedPrimitive(parsed, primNode, n.WorldMatrix, acc);
                 }
             }
 
-            // Optimize each static bucket (weld + QEM) in parallel across CPU cores, then Z-fight across buckets
+            // Optimize each static bucket (weld + QEM) in parallel across CPU cores, then Z-fight across buckets.
+            // Skip QEM on glass/transparent/masked buckets so thin door/window panes never collapse.
             var bucketsArr = bucketsMap.Values.Where(a => a.Indices.Count >= 3).ToArray();
             var finalizedSlots = new BucketGeometry?[bucketsArr.Length];
             float qemRatio = overrideQemRatio ?? (totalInputTris >= 2_000_000 ? 0.30f : (totalInputTris >= 600_000 ? 0.42f : 0.65f));
@@ -236,7 +261,7 @@ namespace LumenRevitExporter
             System.Threading.Tasks.Parallel.For(0, bucketsArr.Length, i =>
             {
                 var bucket = BuildWeldedBucket(bucketsArr[i]);
-                if (bucket.TriCount >= 1800 && (overrideQemRatio.HasValue || bucket.TriCount >= 4000))
+                if (!bucketsArr[i].SkipQem && bucket.TriCount >= 1800 && (overrideQemRatio.HasValue || bucket.TriCount >= 4000))
                 {
                     bucket = DecimateQem(bucket, qemRatio, qemErr);
                 }
@@ -248,6 +273,13 @@ namespace LumenRevitExporter
 
             // Pack resulting meshes + instanced meshes into a clean binary GLB
             var outGlb = new GlbWriter();
+            if (parsed.Root["extras"]?["lumenLevels"] is JsonNode levelsNode)
+            {
+                outGlb.RootExtras = new Dictionary<string, object>
+                {
+                    ["lumenLevels"] = JsonSerializer.Deserialize<object>(levelsNode.ToJsonString())!,
+                };
+            }
             var copiedMaterials = new Dictionary<int, int>();
             var copiedTextures = new Dictionary<int, int>();
 
@@ -307,25 +339,60 @@ namespace LumenRevitExporter
             }
 
             int outputTris = 0;
-            for (int i = 0; i < finalizedBuckets.Count; i++)
+            if (preserveFloorGroups)
             {
-                var b = finalizedBuckets[i];
-                if (b.Indices.Length < 3) continue;
-                int outMat = EnsureOutMaterial(b.MaterialIndex);
-                outputTris += b.TriCount;
-                string nodeName = nodeNamePrefix != null ? $"{nodeNamePrefix}_{i}_{b.Name}" : $"LumenBatch_{i}_{b.Name}";
-                int meshIdx = outGlb.AddMesh(nodeName, new[]
+                // Emit ONE multi-primitive node per floor (`Floor_01`, `Floor_02`, ...) so Lumen's
+                // BuildingExplorer explodes and isolates each real Revit level cleanly.
+                var byFloor = finalizedBuckets
+                    .Where(b => b.Indices.Length >= 3)
+                    .GroupBy(b => string.IsNullOrEmpty(b.FloorTag) ? "Floor_01" : b.FloorTag)
+                    .OrderBy(g => g.Key, StringComparer.Ordinal);
+                foreach (var fg in byFloor)
                 {
-                    new GlbWriter.PrimitiveData
+                    var primsList = new List<GlbWriter.PrimitiveData>();
+                    foreach (var b in fg)
                     {
-                        MaterialIndex = outMat,
-                        Positions = b.Positions,
-                        Normals = b.Normals,
-                        Uvs = b.Uvs,
-                        Indices = b.Indices,
+                        int outMat = EnsureOutMaterial(b.MaterialIndex);
+                        outputTris += b.TriCount;
+                        primsList.Add(new GlbWriter.PrimitiveData
+                        {
+                            MaterialIndex = outMat,
+                            Positions = b.Positions,
+                            Normals = b.Normals,
+                            Uvs = b.Uvs,
+                            Indices = b.Indices,
+                        });
                     }
-                });
-                outGlb.AddNode(nodeName, meshIdx, null);
+                    if (primsList.Count > 0)
+                    {
+                        string nodeName = nodeNamePrefix != null ? $"{nodeNamePrefix}_{fg.Key}" : fg.Key;
+                        int meshIdx = outGlb.AddMesh(nodeName, primsList);
+                        outGlb.AddNode(nodeName, meshIdx, null);
+                    }
+                }
+            }
+            else
+            {
+                for (int i = 0; i < finalizedBuckets.Count; i++)
+                {
+                    var b = finalizedBuckets[i];
+                    if (b.Indices.Length < 3) continue;
+                    int outMat = EnsureOutMaterial(b.MaterialIndex);
+                    outputTris += b.TriCount;
+                    string nodeName = nodeNamePrefix != null ? $"{nodeNamePrefix}_{i}_{b.Name}" : $"LumenBatch_{i}_{b.Name}";
+                    int meshIdx = outGlb.AddMesh(nodeName, new[]
+                    {
+                        new GlbWriter.PrimitiveData
+                        {
+                            MaterialIndex = outMat,
+                            Positions = b.Positions,
+                            Normals = b.Normals,
+                            Uvs = b.Uvs,
+                            Indices = b.Indices,
+                        }
+                    });
+                    outGlb.AddNode(nodeName, meshIdx, null);
+                }
             }
 
             // Emit canonical instanced groups (1 shared mesh + N transform nodes)
@@ -401,7 +468,7 @@ namespace LumenRevitExporter
                 for (int i = 0; i + 2 < b.Indices.Length; i += 3)
                 {
                     int i0 = b.Indices[i], i1 = b.Indices[i + 1], i2 = b.Indices[i + 2];
-                    long key = ComputeTriangleHashKey(b.Positions, i0, i1, i2);
+                    long key = ComputeTriangleHashKey(b.Positions, b.Normals, i0, i1, i2);
                     if (seenTris.Add(key))
                     {
                         kept.Add(i0); kept.Add(i1); kept.Add(i2);
@@ -445,7 +512,7 @@ namespace LumenRevitExporter
             }
         }
 
-        private static long ComputeTriangleHashKey(float[] pos, int a, int b, int c)
+        private static long ComputeTriangleHashKey(float[] pos, float[] norm, int a, int b, int c)
         {
             long h0 = PackCoord(pos, a);
             long h1 = PackCoord(pos, b);
@@ -453,12 +520,20 @@ namespace LumenRevitExporter
             if (h0 > h1) (h0, h1) = (h1, h0);
             if (h1 > h2) (h1, h2) = (h2, h1);
             if (h0 > h1) (h0, h1) = (h1, h0);
+            // Include quantized normal direction so opposite-facing front/back faces of thin
+            // single-pane door/window glass are never deleted as duplicate triangles.
+            long nx = norm.Length > a * 3 + 2 ? (long)MathF.Round(norm[a * 3] * 4f) : 0L;
+            long ny = norm.Length > a * 3 + 2 ? (long)MathF.Round(norm[a * 3 + 1] * 4f) : 0L;
+            long nz = norm.Length > a * 3 + 2 ? (long)MathF.Round(norm[a * 3 + 2] * 4f) : 0L;
             unchecked
             {
                 long h = 1469598103934665603L;
                 h = (h ^ h0) * 1099511628211L;
                 h = (h ^ h1) * 1099511628211L;
                 h = (h ^ h2) * 1099511628211L;
+                h = (h ^ nx) * 1099511628211L;
+                h = (h ^ ny) * 1099511628211L;
+                h = (h ^ nz) * 1099511628211L;
                 return h;
             }
         }
@@ -709,10 +784,12 @@ namespace LumenRevitExporter
         // ------------------------ Helpers ------------------------
         private sealed class BucketAccum
         {
+            public string FloorTag = string.Empty;
             public string Name = "Batch";
             public int OrigMatIdx;
             public int Priority;
             public bool DoubleSided;
+            public bool SkipQem;
             public readonly List<float> Pos = new();
             public readonly List<float> Norm = new();
             public readonly List<float> Uv = new();
@@ -794,6 +871,7 @@ namespace LumenRevitExporter
 
         private static BucketGeometry BuildWeldedBucket(BucketAccum acc) => new BucketGeometry
         {
+            FloorTag = acc.FloorTag,
             Name = acc.Name,
             MaterialIndex = acc.OrigMatIdx,
             Priority = acc.Priority,
@@ -804,27 +882,181 @@ namespace LumenRevitExporter
             Indices = acc.Indices.ToArray(),
         };
 
-        private static int MapConsolidationMaterial(int origMatIdx, JsonArray? materials, int maxStaticBuckets)
+        /// <summary>
+        /// Groups materials by physical PBR similarity (alphaMode, doubleSided, texture presence,
+        /// metalness, roughness) instead of random modulo so glass/doors/windows never merge onto brick/concrete.
+        /// </summary>
+        private static int MapConsolidationMaterial(
+            int origMatIdx,
+            JsonArray? materials,
+            int maxStaticBuckets,
+            Dictionary<int, int> repByKey)
         {
-            if (origMatIdx < 0 || materials == null || origMatIdx >= materials.Count) return -1;
-            if (materials.Count <= maxStaticBuckets) return origMatIdx;
-            return origMatIdx % maxStaticBuckets;
+            if (origMatIdx < 0 || materials == null || origMatIdx >= materials.Count)
+            {
+                repByKey.TryAdd(-1, -1);
+                return -1;
+            }
+            if (materials.Count <= maxStaticBuckets)
+            {
+                repByKey.TryAdd(origMatIdx, origMatIdx);
+                return origMatIdx;
+            }
+            var m = materials[origMatIdx];
+            var pbr = m?["pbrMetallicRoughness"];
+            string alphaMode = m?["alphaMode"]?.GetValue<string>() ?? "OPAQUE";
+            bool ds = m?["doubleSided"]?.GetValue<bool>() ?? false;
+            bool hasTex = pbr?["baseColorTexture"] != null || m?["normalTexture"] != null;
+            float metal = pbr?["metallicFactor"]?.GetValue<float>() ?? 0f;
+            float rough = pbr?["roughnessFactor"]?.GetValue<float>() ?? 0.65f;
+
+            // Keep textured, BLEND (glass), and MASK (cutout) materials strictly isolated from opaque walls.
+            int alphaCode = alphaMode switch { "BLEND" => 2, "MASK" => 1, _ => 0 };
+            if (alphaCode > 0 || hasTex)
+            {
+                int exactKey = 1_000_000 + origMatIdx;
+                repByKey.TryAdd(exactKey, origMatIdx);
+                return exactKey;
+            }
+            int metalBit = metal >= 0.45f ? 1 : 0;
+            int roughBin = rough <= 0.35f ? 0 : (rough <= 0.70f ? 1 : 2);
+            int dsBit = ds ? 1 : 0;
+            // Include quantized RGB color so saturated accent materials (e.g. yellow Parking Stripe)
+            // never overwrite neutral gray/black/white steel, aluminum, frames, or railings!
+            var bcArr = pbr?["baseColorFactor"]?.AsArray();
+            float r = bcArr != null && bcArr.Count >= 3 ? Math.Clamp(bcArr[0]?.GetValue<float>() ?? 0.8f, 0f, 1f) : 0.8f;
+            float g = bcArr != null && bcArr.Count >= 3 ? Math.Clamp(bcArr[1]?.GetValue<float>() ?? 0.8f, 0f, 1f) : 0.8f;
+            float b = bcArr != null && bcArr.Count >= 3 ? Math.Clamp(bcArr[2]?.GetValue<float>() ?? 0.8f, 0f, 1f) : 0.8f;
+            float maxC = Math.Max(r, Math.Max(g, b));
+            float minC = Math.Min(r, Math.Min(g, b));
+            float sat = maxC > 0.02f ? (maxC - minC) / maxC : 0f;
+            if (sat >= 0.35f)
+            {
+                // Keep vivid accent colors (e.g. yellow parking stripes, orange cladding, signs) isolated.
+                int exactAccent = 1_500_000 + origMatIdx;
+                repByKey.TryAdd(exactAccent, origMatIdx);
+                return exactAccent;
+            }
+            int rBin = (int)MathF.Round(r * 5f);
+            int gBin = (int)MathF.Round(g * 5f);
+            int bBin = (int)MathF.Round(b * 5f);
+            int colorCode = (rBin << 6) | (gBin << 3) | bBin;
+            int tierKey = 2_000_000 + (alphaCode << 16) + (metalBit << 15) + (roughBin << 13) + (dsBit << 12) + colorCode;
+            repByKey.TryAdd(tierKey, origMatIdx);
+            return tierKey;
+        }
+
+        private static string ExtractFloorTagOrDefault(string nodeName)
+        {
+            if (string.IsNullOrWhiteSpace(nodeName)) return "Floor_01";
+            var m1 = System.Text.RegularExpressions.Regex.Match(nodeName, @"(?i)^floor_(\d{1,3})\b");
+            if (m1.Success && int.TryParse(m1.Groups[1].Value, out int f1)) return $"Floor_{f1:D2}";
+            var m2 = System.Text.RegularExpressions.Regex.Match(nodeName, @"(?i)^f(\d{1,3})_");
+            if (m2.Success && int.TryParse(m2.Groups[1].Value, out int f2)) return $"Floor_{f2:D2}";
+            return "Floor_01";
+        }
+
+        private static bool IsIdentityTransform(double[] m)
+        {
+            const double eps = 1e-3;
+            return Math.Abs(m[0] - 1.0) < eps && Math.Abs(m[5] - 1.0) < eps && Math.Abs(m[10] - 1.0) < eps &&
+                   Math.Abs(m[12]) < eps && Math.Abs(m[13]) < eps && Math.Abs(m[14]) < eps &&
+                   Math.Abs(m[1]) < eps && Math.Abs(m[2]) < eps && Math.Abs(m[4]) < eps &&
+                   Math.Abs(m[6]) < eps && Math.Abs(m[8]) < eps && Math.Abs(m[9]) < eps;
+        }
+
+        private static bool IsMeshCenteredNearOrigin(ParsedGlb parsed, int meshIdx)
+        {
+            var prims = parsed.Root["meshes"]?[meshIdx]?["primitives"]?.AsArray();
+            if (prims == null || prims.Count == 0) return false;
+            float mnX = float.PositiveInfinity, mnY = float.PositiveInfinity, mnZ = float.PositiveInfinity;
+            float mxX = float.NegativeInfinity, mxY = float.NegativeInfinity, mxZ = float.NegativeInfinity;
+            foreach (var prim in prims)
+            {
+                int posAcc = prim?["attributes"]?["POSITION"]?.GetValue<int>() ?? -1;
+                var acc = posAcc >= 0 ? parsed.Root["accessors"]?[posAcc] : null;
+                var min = acc?["min"]?.AsArray();
+                var max = acc?["max"]?.AsArray();
+                if (min == null || max == null || min.Count < 3 || max.Count < 3) return false;
+                mnX = Math.Min(mnX, min[0]!.GetValue<float>());
+                mnY = Math.Min(mnY, min[1]!.GetValue<float>());
+                mnZ = Math.Min(mnZ, min[2]!.GetValue<float>());
+                mxX = Math.Max(mxX, max[0]!.GetValue<float>());
+                mxY = Math.Max(mxY, max[1]!.GetValue<float>());
+                mxZ = Math.Max(mxZ, max[2]!.GetValue<float>());
+            }
+            if (!float.IsFinite(mnX)) return false;
+            float cx = (mnX + mxX) * 0.5f;
+            float cy = (mnY + mxY) * 0.5f;
+            float cz = (mnZ + mxZ) * 0.5f;
+            // True canonical FamilySymbol instances live near local origin (allow vertical origin at floor y=0).
+            return Math.Abs(cx) < 1.5f && Math.Abs(cz) < 1.5f && Math.Abs(mnY) < 1.5f;
         }
 
         private static string ComputeMeshSignature(ParsedGlb parsed, int meshIdx, int tris)
         {
             var mesh = parsed.Root["meshes"]?[meshIdx];
-            var prim = mesh?["primitives"]?[0];
-            int posAcc = prim?["attributes"]?["POSITION"]?.GetValue<int>() ?? -1;
-            int mat = prim?["material"]?.GetValue<int>() ?? -1;
-            var acc = parsed.Root["accessors"]?[posAcc];
-            var min = acc?["min"]?.AsArray();
-            var max = acc?["max"]?.AsArray();
-            if (min == null || max == null) return $"m_{meshIdx}";
-            float sx = (max[0]!.GetValue<float>() - min[0]!.GetValue<float>());
-            float sy = (max[1]!.GetValue<float>() - min[1]!.GetValue<float>());
-            float sz = (max[2]!.GetValue<float>() - min[2]!.GetValue<float>());
-            return $"{tris}_{mat}_{(int)(sx * 200)}_{(int)(sy * 200)}_{(int)(sz * 200)}";
+            var prims = mesh?["primitives"]?.AsArray();
+            var accessors = parsed.Root["accessors"]?.AsArray();
+            var bufferViews = parsed.Root["bufferViews"]?.AsArray();
+            if (prims == null || prims.Count == 0 || accessors == null || bufferViews == null) return $"m_{meshIdx}";
+            var sb = new StringBuilder(192);
+            sb.Append(tris).Append('|').Append(prims.Count);
+            foreach (var prim in prims)
+            {
+                if (prim == null) continue;
+                int posAcc = prim["attributes"]?["POSITION"]?.GetValue<int>() ?? -1;
+                int idxAcc = prim["indices"]?.GetValue<int>() ?? -1;
+                int mat = prim["material"]?.GetValue<int>() ?? -1;
+                var acc = posAcc >= 0 ? accessors[posAcc] : null;
+                int vCnt = acc?["count"]?.GetValue<int>() ?? 0;
+                var min = acc?["min"]?.AsArray();
+                var max = acc?["max"]?.AsArray();
+                sb.Append('|').Append(mat).Append(':').Append(vCnt);
+                if (min != null && max != null && min.Count >= 3 && max.Count >= 3)
+                {
+                    float mnX = min[0]!.GetValue<float>(), mnY = min[1]!.GetValue<float>(), mnZ = min[2]!.GetValue<float>();
+                    float mxX = max[0]!.GetValue<float>(), mxY = max[1]!.GetValue<float>(), mxZ = max[2]!.GetValue<float>();
+                    // Include BOTH quantized min origin AND size so offset/shifted symbols never collide!
+                    sb.Append('@').Append((int)MathF.Round(mnX * 200f))
+                      .Append(',').Append((int)MathF.Round(mnY * 200f))
+                      .Append(',').Append((int)MathF.Round(mnZ * 200f))
+                      .Append(':').Append((int)MathF.Round((mxX - mnX) * 200f))
+                      .Append('x').Append((int)MathF.Round((mxY - mnY) * 200f))
+                      .Append('x').Append((int)MathF.Round((mxZ - mnZ) * 200f));
+                }
+                else
+                {
+                    return $"m_{meshIdx}";
+                }
+                // Strided hash of actual local vertices so mirrored/different shapes of the same box never collide.
+                if (posAcc >= 0 && vCnt > 0)
+                {
+                    float[] pts = ReadVecAccessor(parsed.Bin, accessors, bufferViews, posAcc, 3);
+                    ulong h = 14695981039346656037UL;
+                    int step = Math.Max(1, vCnt / 32);
+                    for (int v = 0; v < vCnt; v += step)
+                    {
+                        unchecked
+                        {
+                            h ^= (uint)(int)MathF.Round(pts[v * 3] * 500f); h *= 1099511628211UL;
+                            h ^= (uint)(int)MathF.Round(pts[v * 3 + 1] * 500f); h *= 1099511628211UL;
+                            h ^= (uint)(int)MathF.Round(pts[v * 3 + 2] * 500f); h *= 1099511628211UL;
+                        }
+                    }
+                    if (idxAcc >= 0)
+                    {
+                        int[] ind = ReadIndexAccessor(parsed.Bin, accessors, bufferViews, idxAcc);
+                        int iStep = Math.Max(1, ind.Length / 32);
+                        for (int k = 0; k < ind.Length; k += iStep)
+                        {
+                            unchecked { h ^= (uint)ind[k]; h *= 1099511628211UL; }
+                        }
+                    }
+                    sb.Append('#').Append(h.ToString("X"));
+                }
+            }
+            return sb.ToString();
         }
 
         private static List<NodeInstance> CollectNodeInstances(ParsedGlb parsed)

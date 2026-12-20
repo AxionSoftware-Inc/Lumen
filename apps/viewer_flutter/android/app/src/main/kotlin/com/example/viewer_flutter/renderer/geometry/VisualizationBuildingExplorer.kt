@@ -4,7 +4,9 @@ import com.google.android.filament.Box
 import com.google.android.filament.Engine
 import com.google.android.filament.gltfio.FilamentAsset
 import kotlin.math.abs
+import kotlin.math.cos
 import kotlin.math.max
+import kotlin.math.sin
 import com.example.viewer_flutter.renderer.viewport.VisualizationCameraPose
 
 /**
@@ -21,6 +23,7 @@ internal class VisualizationBuildingExplorer(
   data class FloorNode(
     val index: Int,
     val streamFloorIndex: Int = index,
+    val number: Int = -1,
     val name: String,
     val label: String,
     val entity: Int,
@@ -35,7 +38,13 @@ internal class VisualizationBuildingExplorer(
     val anchorZ: Float,
   )
 
+  /** Per-floor instanced fixtures (`F07_Doors_*`, `F07_Railings_*`) that must travel with their floor. */
+  private class Attached(val entity: Int, val base: FloatArray)
+
+  private val attachedByFloor = HashMap<Int, MutableList<Attached>>()
+
   private val floors: List<FloorNode>
+  private val streamIndexByFloor: IntArray
   private val entityToFloorIndex = mutableMapOf<Int, Int>()
   private val floorStep: Float
   private val workingTransform = FloatArray(16)
@@ -48,7 +57,7 @@ internal class VisualizationBuildingExplorer(
   var selectedFloorIndex: Int? = null
     private set
   val selectedStreamFloorIndex: Int?
-    get() = selectedFloorIndex?.let { floors.getOrNull(it)?.streamFloorIndex }
+    get() = selectedFloorIndex?.let { streamIndexByFloor.getOrNull(it) }
   private var lastFrameNanos: Long = 0L
 
   // Per-floor animated Y offset and visibility.
@@ -100,6 +109,7 @@ internal class VisualizationBuildingExplorer(
       discovered.add(
         FloorNode(
           index = discovered.size,
+          number = FLOOR_NUMBER.find(name)?.groupValues?.get(1)?.toIntOrNull() ?: -1,
           name = name,
           label = "${discovered.size + 1}-qavat",
           entity = entity,
@@ -147,21 +157,52 @@ internal class VisualizationBuildingExplorer(
       if (node.entity != 0) entityToFloorIndex[node.entity] = idx
       node.copy(index = idx, label = "${idx + 1}-qavat")
     }
+
+    // Revit packages: interior chunks are keyed by the real floor NUMBER (1-based, may skip numbers),
+    // not by the sorted array position. Map them explicitly so furniture follows the right floor.
+    val numbers = floors.map { it.number }.filter { it >= 0 }.toSet()
+    val useNumbers = numbers.isNotEmpty() && streamingChunks.isNotEmpty() &&
+      streamingChunks.all { it.floorIndex in numbers } && streamingChunks.none { it.floorIndex == 0 }
+    streamIndexByFloor = IntArray(floors.size) { i ->
+      if (useNumbers && floors[i].number >= 0) floors[i].number else floors[i].streamFloorIndex
+    }
+
+    // Attach `F<nn>_*` instanced nodes (doors, windows, railings, fixtures) to their floor.
+    val numberToIndex = floors.withIndex().filter { it.value.number >= 0 }.associate { it.value.number to it.index }
+    if (numberToIndex.isNotEmpty()) {
+      for (entity in asset.entities) {
+        if (entity in entityToFloorIndex) continue
+        val nm = asset.getName(entity).orEmpty()
+        val m = FIXTURE_PREFIX.find(nm) ?: continue
+        val floorIdx = numberToIndex[m.groupValues[1].toIntOrNull() ?: continue] ?: continue
+        val ri = rm.getInstance(entity)
+        val ti = tm.getInstance(entity)
+        if (ri == 0 || ti == 0) continue
+        val base = FloatArray(16)
+        tm.getTransform(ti, base)
+        attachedByFloor.getOrPut(floorIdx) { mutableListOf() }.add(Attached(entity, base))
+        entityToFloorIndex[entity] = floorIdx
+      }
+    }
     supportsExplode = floors.any { it.entity != 0 }
     currentOffsets = FloatArray(floors.size)
     targetOffsets = FloatArray(floors.size)
 
     val avgHeight = if (floors.size >= 2) {
-      ((floors.last().centerY - floors.first().centerY) / (floors.size - 1)).coerceAtLeast(2.0f)
+      ((floors.last().centerY - floors.first().centerY) / (floors.size - 1)).coerceAtLeast(2.2f)
     } else {
       3.5f
     }
-    floorStep = avgHeight * 0.72f
+    floorStep = max(avgHeight * 1.15f, 3.8f)
   }
 
   fun floorForEntity(entity: Int): Int? = entityToFloorIndex[entity]
 
-  fun offsetForFloor(index: Int): Float = currentOffsets.getOrNull(index) ?: 0f
+  /** [streamFloorIndex] is the interior-chunk floor key; returns the Y offset of the matching floor. */
+  fun offsetForFloor(streamFloorIndex: Int): Float {
+    val i = streamIndexByFloor.indexOf(streamFloorIndex)
+    return if (i >= 0) currentOffsets[i] else 0f
+  }
 
   fun setExplode(amount: Float) {
     targetExplode = amount.coerceIn(0f, 1f)
@@ -176,22 +217,33 @@ internal class VisualizationBuildingExplorer(
   private fun recomputeTargets() {
     val sel = selectedFloorIndex
     val rm = engine.renderableManager
+    val isExploded = targetExplode > 0.05f
     for (i in floors.indices) {
       val entity = floors[i].entity
-      val visible = sel == null || i <= sel
+      // In Exploded View keep every floor visible and widen the gap around the selected floor;
+      // in cutaway mode (explode == 0) hide floors above the selected floor to expose its plan.
+      val visible = sel == null || isExploded || i <= sel
       if (entity != 0) {
         val instance = rm.getInstance(entity)
         if (instance != 0) rm.setLayerMask(instance, 0xff, if (visible) 1 else 0)
         onFloorVisibilityChanged(entity, visible)
       }
+      attachedByFloor[i]?.forEach { att ->
+        val ai = rm.getInstance(att.entity)
+        if (ai != 0) rm.setLayerMask(ai, 0xff, if (visible) 1 else 0)
+        onFloorVisibilityChanged(att.entity, visible)
+      }
       val explodeOffset = i * floorStep * targetExplode
       if (sel == null) {
         targetOffsets[i] = explodeOffset
       } else if (i <= sel) {
-        targetOffsets[i] = explodeOffset * 0.35f
+        targetOffsets[i] = explodeOffset
+      } else if (isExploded) {
+        // Extra breathing room above the selected floor in Exploded View.
+        targetOffsets[i] = explodeOffset + floorStep * 1.35f
       } else {
-        // Lift & hide upper floors above the selected floor so interior/plan is exposed.
-        targetOffsets[i] = explodeOffset + floorStep * 6.0f
+        // Lift & hide upper floors above the selected floor in cutaway mode.
+        targetOffsets[i] = explodeOffset + floorStep * 4.5f
       }
     }
   }
@@ -227,22 +279,68 @@ internal class VisualizationBuildingExplorer(
           tm.setTransform(ti, workingTransform)
         }
       }
+      attachedByFloor[i]?.forEach { att ->
+        val ti = tm.getInstance(att.entity)
+        if (ti != 0) {
+          System.arraycopy(att.base, 0, workingTransform, 0, 16)
+          workingTransform[13] += currentOffsets[i]
+          tm.setTransform(ti, workingTransform)
+        }
+      }
     }
     return moving
   }
 
-  /** Returns an elevated camera pose framing the selected floor from an archviz 3/4 angle. */
-  fun focusPoseForFloor(index: Int, currentYaw: Double): VisualizationCameraPose? {
+  /**
+   * Returns an exterior 3/4 orbit eye pose framed around the selected floor center
+   * (never places the camera eye inside the floor geometry).
+   */
+  fun focusPoseForFloor(index: Int, currentYaw: Double, currentDistance: Double? = null): VisualizationCameraPose? {
     val node = floors.getOrNull(index) ?: return null
     val span = max(node.halfX, node.halfZ).toDouble().coerceAtLeast(4.0)
-    val y = (node.centerY + targetOffsets[index]).toDouble()
+    val targetX = node.centerX.toDouble()
+    val targetY = (node.centerY + targetOffsets[index]).toDouble()
+    val targetZ = node.centerZ.toDouble()
+    val pitch = if (targetExplode > 0.05f) 0.36 else 0.48
+    val minDist = span * 2.15
+    val dist = if (currentDistance != null && currentDistance.isFinite()) {
+      currentDistance.coerceIn(minDist, span * 4.5)
+    } else {
+      minDist.coerceAtLeast(14.0)
+    }
+    val flat = dist * cos(pitch)
     return VisualizationCameraPose(
-      x = node.centerX.toDouble(),
-      y = y + node.halfY * 0.4,
-      z = node.centerZ.toDouble(),
+      x = targetX + flat * cos(currentYaw),
+      y = targetY + dist * sin(pitch),
+      z = targetZ + flat * sin(currentYaw),
       yaw = currentYaw,
-      pitch = 0.48,
-      focusDistance = span * 2.6,
+      pitch = pitch,
+      focusDistance = dist,
+      walk = false,
+    )
+  }
+
+  /** Returns an exterior overview eye pose framing the full exploded floor stack. */
+  fun explodedOverviewPose(currentYaw: Double): VisualizationCameraPose? {
+    if (floors.size < 2) return null
+    val lowY = floors.first().centerY - floors.first().halfY + targetOffsets.first()
+    val highY = floors.last().centerY + floors.last().halfY + targetOffsets.last()
+    val targetX = floors.map { it.centerX }.average()
+    val targetZ = floors.map { it.centerZ }.average()
+    val targetY = (lowY + highY) * 0.5
+    val halfStackY = max((highY - lowY) * 0.5, 4.0)
+    val maxHoriz = floors.maxOf { max(it.halfX, it.halfZ) }.toDouble().coerceAtLeast(6.0)
+    val dist = max(maxHoriz * 2.35, halfStackY * 2.65)
+    val pitch = 0.28
+    val flat = dist * cos(pitch)
+    return VisualizationCameraPose(
+      x = targetX + flat * cos(currentYaw),
+      y = targetY + dist * sin(pitch),
+      z = targetZ + flat * sin(currentYaw),
+      yaw = currentYaw,
+      pitch = pitch,
+      focusDistance = dist,
+      walk = false,
     )
   }
 
@@ -279,5 +377,10 @@ internal class VisualizationBuildingExplorer(
       focusDistance = 1.0,
       walk = true,
     )
+  }
+
+  companion object {
+    private val FLOOR_NUMBER = Regex("^(?:floor|level|qavat|etaj)[_ ](\\d+)", RegexOption.IGNORE_CASE)
+    private val FIXTURE_PREFIX = Regex("^F(\\d{1,3})_", RegexOption.IGNORE_CASE)
   }
 }

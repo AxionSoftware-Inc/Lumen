@@ -55,10 +55,11 @@ namespace LumenRevitExporter
         private static readonly string[] ShellProtectedKeywords =
         {
             "wall", "devor", "facade", "fasad", "roof", "tom", "slab", "plita",
-            "storey", "ifcwall", "ifcslab", "ifcroof", "ifcwindow", "curtain",
-            "mullion", "window", "oyna", "glaz", "glass", "shisha", "stair",
-            "ramp", "door", "eshik", "balcony", "column", "beam", "railing",
-            "ground", "terrain", "site", "road", "paving", "planting"
+            "storey", "ifcwall", "ifcslab", "ifcroof", "ifcwindow", "ifcdoor", "curtain",
+            "mullion", "window", "oyna", "glaz", "glass", "shisha", "stair", "zina",
+            "ramp", "door", "eshik", "balcony", "column", "beam", "railing", "baluster",
+            "handle", "hardware", "hinge", "sash", "frame", "trim", "molding", "skylight",
+            "threshold", "sill", "ground", "terrain", "site", "road", "paving", "planting"
         };
 
         private sealed class PreparedGlbAsset
@@ -100,25 +101,55 @@ namespace LumenRevitExporter
                 shellNodes.AddRange(parsed.Nodes);
             }
 
-            // Group interior props by floor band
+            // Group interior props by exact Revit floor tag (`F01_` / `Floor_01_`) when available,
+            // falling back to vertical height bands only for untagged models.
             var floorChunksSpec = new List<(int FloorIdx, float MinY, float MaxY, List<LumenGeometryOptimizer.NodeInstance> Nodes)>();
             if (interiorNodes.Count > 0)
             {
-                float gMinY = interiorNodes.Min(n => n.MinY);
-                float gMaxY = interiorNodes.Max(n => n.MaxY);
-                float height = Math.Max(3.2f, gMaxY - gMinY);
-                int floorCount = Math.Clamp((int)(height / 3.2f), 2, 16);
-                float step = height / floorCount;
                 var byFloor = new Dictionary<int, List<LumenGeometryOptimizer.NodeInstance>>();
+                int taggedCount = 0;
                 foreach (var n in interiorNodes)
                 {
-                    int fIdx = Math.Clamp((int)((n.Cy - gMinY) / step), 0, floorCount - 1);
-                    if (!byFloor.TryGetValue(fIdx, out var list))
+                    if (TryParseFloorNumber(n.Name, out int fNum))
                     {
-                        list = new List<LumenGeometryOptimizer.NodeInstance>();
-                        byFloor[fIdx] = list;
+                        taggedCount++;
+                        if (!byFloor.TryGetValue(fNum, out var list))
+                        {
+                            list = new List<LumenGeometryOptimizer.NodeInstance>();
+                            byFloor[fNum] = list;
+                        }
+                        list.Add(n);
                     }
-                    list.Add(n);
+                }
+                if (taggedCount < interiorNodes.Count / 2)
+                {
+                    byFloor.Clear();
+                    float gMinY = interiorNodes.Min(n => n.MinY);
+                    float gMaxY = interiorNodes.Max(n => n.MaxY);
+                    float height = Math.Max(3.2f, gMaxY - gMinY);
+                    int floorCount = Math.Clamp((int)(height / 3.2f), 2, 16);
+                    float step = height / floorCount;
+                    foreach (var n in interiorNodes)
+                    {
+                        int fIdx = Math.Clamp((int)((n.Cy - gMinY) / step), 0, floorCount - 1) + 1;
+                        if (!byFloor.TryGetValue(fIdx, out var list))
+                        {
+                            list = new List<LumenGeometryOptimizer.NodeInstance>();
+                            byFloor[fIdx] = list;
+                        }
+                        list.Add(n);
+                    }
+                }
+                else
+                {
+                    // Assign any untagged stragglers to nearest elevation floor band.
+                    var existing = byFloor.Select(kv => (Floor: kv.Key, AvgY: kv.Value.Average(x => x.Cy))).ToList();
+                    foreach (var n in interiorNodes)
+                    {
+                        if (TryParseFloorNumber(n.Name, out _)) continue;
+                        int nearest = existing.OrderBy(e => Math.Abs(e.AvgY - n.Cy)).First().Floor;
+                        byFloor[nearest].Add(n);
+                    }
                 }
                 foreach (var kv in byFloor.OrderBy(k => k.Key))
                 {
@@ -203,7 +234,9 @@ namespace LumenRevitExporter
                 if (baseGlobalNodes.Count > 0)
                 {
                     var st = new LumenGeometryOptimizer.OptimizeStats();
-                    byte[] baseBytes = LumenGeometryOptimizer.OptimizeChunk(parsed, baseGlobalNodes, maxStaticBuckets: 18, enableHybridInstancing: true, outStats: st);
+                    byte[] baseBytes = LumenGeometryOptimizer.OptimizeChunk(
+                        parsed, baseGlobalNodes, maxStaticBuckets: 18, enableHybridInstancing: true,
+                        preserveFloorGroups: true, outStats: st);
                     if (baseBytes.Length > 0) { partGlbs.Add((-1, baseBytes)); outShellTris += st.OutputTris; }
                 }
 
@@ -231,7 +264,9 @@ namespace LumenRevitExporter
             else
             {
                 var st = new LumenGeometryOptimizer.OptimizeStats();
-                shellOptBytes = LumenGeometryOptimizer.OptimizeChunk(parsed, shellNodes, maxStaticBuckets: 28, enableHybridInstancing: true, outStats: st);
+                shellOptBytes = LumenGeometryOptimizer.OptimizeChunk(
+                    parsed, shellNodes, maxStaticBuckets: 28, enableHybridInstancing: true,
+                    preserveFloorGroups: true, outStats: st);
                 outShellTris = st.OutputTris;
             }
 
@@ -326,6 +361,10 @@ namespace LumenRevitExporter
                     ["ltexCount"] = ltexCache.Count,
                 },
             };
+            if (parsed.Root["extras"]?["lumenLevels"] is JsonNode levelsNode)
+            {
+                manifest["levels"] = JsonSerializer.Deserialize<object>(levelsNode.ToJsonString())!;
+            }
 
             string? dir = Path.GetDirectoryName(outputLumenPkgPath);
             if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
@@ -583,6 +622,13 @@ namespace LumenRevitExporter
             foreach (byte[] part in parts)
             {
                 var p = LumenGeometryOptimizer.ParseGlb(part);
+                if (outGlb.RootExtras == null && p.Root["extras"]?["lumenLevels"] is JsonNode levelsNode)
+                {
+                    outGlb.RootExtras = new Dictionary<string, object>
+                    {
+                        ["lumenLevels"] = JsonSerializer.Deserialize<object>(levelsNode.ToJsonString())!,
+                    };
+                }
                 var materials = p.Root["materials"]?.AsArray();
                 var textures = p.Root["textures"]?.AsArray();
                 var images = p.Root["images"]?.AsArray();
@@ -722,6 +768,17 @@ namespace LumenRevitExporter
                 outI[i] = ct == 5121 ? bin[src] : (ct == 5123 ? BitConverter.ToUInt16(bin, src) : (int)BitConverter.ToUInt32(bin, src));
             }
             return outI;
+        }
+
+        private static bool TryParseFloorNumber(string nodeName, out int floorNumber)
+        {
+            floorNumber = 0;
+            if (string.IsNullOrWhiteSpace(nodeName)) return false;
+            var m1 = System.Text.RegularExpressions.Regex.Match(nodeName, @"(?i)^floor_(\d{1,3})\b");
+            if (m1.Success && int.TryParse(m1.Groups[1].Value, out floorNumber) && floorNumber > 0) return true;
+            var m2 = System.Text.RegularExpressions.Regex.Match(nodeName, @"(?i)^f(\d{1,3})_");
+            if (m2.Success && int.TryParse(m2.Groups[1].Value, out floorNumber) && floorNumber > 0) return true;
+            return false;
         }
 
         private static bool IsInteriorPropNode(LumenGeometryOptimizer.NodeInstance n)

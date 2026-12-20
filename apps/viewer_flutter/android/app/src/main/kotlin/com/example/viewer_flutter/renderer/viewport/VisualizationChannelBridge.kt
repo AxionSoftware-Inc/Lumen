@@ -256,7 +256,18 @@ internal class VisualizationChannelBridge(
         }
         "setExplode" -> {
           val amount = (call.arguments as? Number)?.toFloat() ?: 0f
-          host.sample?.buildingExplorer?.setExplode(amount)
+          val explorer = host.sample?.buildingExplorer
+          val prev = explorer?.targetExplode ?: 0f
+          explorer?.setExplode(amount)
+          if (explorer != null && host.cameraRig.walking == null) {
+            if (prev < 0.05f && amount >= 0.35f) {
+              explorer.explodedOverviewPose(host.cameraRig.orbit.yaw)?.let {
+                host.cameraRig.beginFlight(listOf(it), durationNs = 900_000_000.0)
+              }
+            } else if (prev >= 0.35f && amount < 0.05f && explorer.selectedFloorIndex == null) {
+              host.cameraRig.flyToOverview()
+            }
+          }
           host.waterReflection?.invalidate()
           host.onSettleAndRender(4)
           result.success(null)
@@ -265,12 +276,21 @@ internal class VisualizationChannelBridge(
           val index = (call.arguments as? Number)?.toInt()
           val explorer = host.sample?.buildingExplorer
           explorer?.selectFloor(index)
+          if (host.cameraRig.walking != null) host.cameraRig.setWalk(false)
           if (index != null) {
-            explorer?.focusPoseForFloor(index, host.cameraRig.orbit.yaw)?.let {
-              host.cameraRig.beginFlight(listOf(it))
+            explorer?.focusPoseForFloor(
+              index = index,
+              currentYaw = host.cameraRig.orbit.yaw,
+              currentDistance = host.cameraRig.orbit.distance,
+            )?.let {
+              host.cameraRig.beginFlight(listOf(it), durationNs = 850_000_000.0)
             }
           } else {
-            if (!host.cameraRig.flyToOverview()) {
+            if (explorer != null && explorer.targetExplode > 0.05f) {
+              explorer.explodedOverviewPose(host.cameraRig.orbit.yaw)?.let {
+                host.cameraRig.beginFlight(listOf(it), durationNs = 850_000_000.0)
+              }
+            } else if (!host.cameraRig.flyToOverview()) {
               host.cameraRig.beginFlight(listOf(host.cameraRig.orbitPose()))
             }
           }

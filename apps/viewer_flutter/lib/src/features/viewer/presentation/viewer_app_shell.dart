@@ -604,6 +604,16 @@ class _VisualizationSamplePageState extends State<_VisualizationSamplePage> {
     } catch (_) {}
   }
 
+  DateTime _lastExplodePush = DateTime.fromMillisecondsSinceEpoch(0);
+  void _onFloorExplodeChanged(double amount) {
+    setState(() => _floorExplode = amount);
+    final now = DateTime.now();
+    if (now.difference(_lastExplodePush).inMilliseconds >= 45) {
+      _lastExplodePush = now;
+      unawaited(_navChannel?.invokeMethod<void>('setExplode', amount));
+    }
+  }
+
   Future<void> _selectFloor(int? index) async {
     setState(() => _selectedFloor = index);
     try {
@@ -929,15 +939,31 @@ class _VisualizationSamplePageState extends State<_VisualizationSamplePage> {
                   label: 'Qavatlarni ajratish',
                   display: '${(_floorExplode * 100).round()}%',
                   value: _floorExplode,
-                  onChanged: (value) => setState(() => _floorExplode = value),
+                  onChanged: _onFloorExplodeChanged,
                   onChangeEnd: (value) => unawaited(_setFloorExplode(value)),
                 ),
-                if (_selectedFloor != null)
+                const SizedBox(height: 8),
+                OutlinedButton.icon(
+                  onPressed: () =>
+                      unawaited(_setFloorExplode(_floorExplode >= 0.5 ? 0.0 : 1.0)),
+                  icon: Icon(
+                    _floorExplode >= 0.5
+                        ? Icons.layers_clear_outlined
+                        : Icons.layers_outlined,
+                    size: 16,
+                  ),
+                  label: Text(_floorExplode >= 0.5
+                      ? 'Qavatlarni yig‘ish'
+                      : 'Exploded view (yoyish)'),
+                ),
+                if (_selectedFloor != null) ...[
+                  const SizedBox(height: 6),
                   FilledButton.icon(
                     onPressed: () => unawaited(_enterSelectedFloor()),
                     icon: const Icon(Icons.meeting_room_outlined, size: 16),
                     label: const Text('Ichkariga kirish'),
                   ),
+                ],
               ],
             ],
           ),

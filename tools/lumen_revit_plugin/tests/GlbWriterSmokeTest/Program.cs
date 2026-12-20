@@ -103,6 +103,14 @@ internal static class Program
             });
         }
 
+        glb.RootExtras = new System.Collections.Generic.Dictionary<string, object>
+        {
+            ["lumenLevels"] = new[]
+            {
+                new System.Collections.Generic.Dictionary<string, object> { ["index"] = 1, ["tag"] = "Floor_01", ["name"] = "Level 1", ["elevation"] = 0.0 },
+                new System.Collections.Generic.Dictionary<string, object> { ["index"] = 2, ["tag"] = "Floor_02", ["name"] = "Level 2", ["elevation"] = 3.5 },
+            },
+        };
         using var ms = new MemoryStream();
         glb.WriteToStream(ms);
         byte[] bytes = ms.ToArray();
@@ -118,10 +126,20 @@ internal static class Program
 
         using (var zip = ZipFile.OpenRead(pkgPath))
         {
-            if (zip.GetEntry("manifest.json") == null || zip.GetEntry("shell.opt.glb") == null)
+            var manifestEntry = zip.GetEntry("manifest.json");
+            if (manifestEntry == null || zip.GetEntry("shell.opt.glb") == null)
             {
                 Console.Error.WriteLine("FAIL: Missing manifest.json or shell.opt.glb in .lumenpkg");
                 return 1;
+            }
+            using (var msReader = new StreamReader(manifestEntry.Open(), Encoding.UTF8))
+            {
+                string manifestText = msReader.ReadToEnd();
+                if (!manifestText.Contains("\"levels\"") || !manifestText.Contains("Floor_01") || !manifestText.Contains("Floor_02"))
+                {
+                    Console.Error.WriteLine($"FAIL: manifest.json missing Revit levels metadata: {manifestText}");
+                    return 1;
+                }
             }
             foreach (var entry in zip.Entries)
             {
@@ -137,8 +155,114 @@ internal static class Program
         }
         File.Delete(pkgPath);
 
+        // 2. Verify non-HLOD multi-floor building keeps Floor_01 / Floor_02 intact and preserves BLEND glass material.
+        var bldg = new GlbWriter();
+        int mBrick = bldg.AddMaterial(new GlbWriter.MaterialSpec { Name = "Brick", BaseColorFactor = new[] { 0.6f, 0.3f, 0.2f, 1f }, RoughnessFactor = 0.85f });
+        int mGlass = bldg.AddMaterial(new GlbWriter.MaterialSpec { Name = "WindowGlass", BaseColorFactor = new[] { 0.8f, 0.9f, 1f, 0.35f }, RoughnessFactor = 0.05f, AlphaMode = "BLEND", DoubleSided = true });
+        for (int i = 0; i < 30; i++)
+        {
+            bldg.AddMaterial(new GlbWriter.MaterialSpec { Name = $"Paint_{i}", BaseColorFactor = new[] { i / 30f, 0.5f, 0.5f, 1f }, RoughnessFactor = 0.7f });
+        }
+        int f1Wall = bldg.AddMesh("W1", new[] { new GlbWriter.PrimitiveData { MaterialIndex = mBrick, Positions = new float[] { 0, 0, 0, 4, 0, 0, 4, 3, 0, 0, 3, 0 }, Normals = new float[] { 0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1 }, Indices = new[] { 0, 1, 2, 0, 2, 3 } } });
+        int f2Wall = bldg.AddMesh("W2", new[] { new GlbWriter.PrimitiveData { MaterialIndex = mBrick, Positions = new float[] { 0, 3.5f, 0, 4, 3.5f, 0, 4, 6.5f, 0, 0, 6.5f, 0 }, Normals = new float[] { 0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1 }, Indices = new[] { 0, 1, 2, 0, 2, 3 } } });
+        int win = bldg.AddMesh("Win", new[] { new GlbWriter.PrimitiveData { MaterialIndex = mGlass, Positions = new float[] { 1, 1, 0, 2, 1, 0, 2, 2, 0, 1, 2, 0 }, Normals = new float[] { 0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1 }, Indices = new[] { 0, 1, 2, 0, 2, 3 } } });
+        bldg.AddNode("Floor_01", f1Wall);
+        bldg.AddNode("Floor_01_Win", win);
+        bldg.AddNode("Floor_02", f2Wall);
+        bldg.RootExtras = new System.Collections.Generic.Dictionary<string, object>
+        {
+            ["lumenLevels"] = new[]
+            {
+                new System.Collections.Generic.Dictionary<string, object> { ["index"] = 1, ["tag"] = "Floor_01", ["name"] = "Level 1", ["elevation"] = 0.0 },
+                new System.Collections.Generic.Dictionary<string, object> { ["index"] = 2, ["tag"] = "Floor_02", ["name"] = "Level 2", ["elevation"] = 3.5 },
+            },
+        };
+        using var msB = new MemoryStream();
+        bldg.WriteToStream(msB);
+        var parsedB = LumenGeometryOptimizer.ParseGlb(msB.ToArray());
+        byte[] optB = LumenGeometryOptimizer.OptimizeChunk(parsedB, parsedB.Nodes, maxStaticBuckets: 10, enableHybridInstancing: true, preserveFloorGroups: true);
+        var parsedOpt = LumenGeometryOptimizer.ParseGlb(optB);
+        var outNames = new System.Collections.Generic.HashSet<string>(parsedOpt.Nodes.ConvertAll(n => n.Name));
+        if (!outNames.Contains("Floor_01") || !outNames.Contains("Floor_02"))
+        {
+            Console.Error.WriteLine($"FAIL: Expected Floor_01 and Floor_02 preserved, got: {string.Join(", ", outNames)}");
+            return 1;
+        }
+        bool sawBlend = false;
+        foreach (var mat in parsedOpt.Root["materials"]!.AsArray())
+        {
+            if (mat?["alphaMode"]?.GetValue<string>() == "BLEND") sawBlend = true;
+        }
+        if (!sawBlend)
+        {
+            Console.Error.WriteLine("FAIL: BLEND glass material was lost/folded into opaque material!");
+            return 1;
+        }
+
+        // 3. Verify optimizer NEVER merges saturated Parking Stripe onto neutral Steel frames
+        //    and NEVER collapses world-baked Identity-matrix handrails on different floors.
+        var trTest = new GlbWriter();
+        int mSteel = trTest.AddMaterial(new GlbWriter.MaterialSpec { Name = "Steel Dark Gray", BaseColorFactor = new[] { 0.1f, 0.1f, 0.1f, 1f }, RoughnessFactor = 0.55f, MetallicFactor = 0.0f });
+        int mYellow = trTest.AddMaterial(new GlbWriter.MaterialSpec { Name = "Parking Stripe", BaseColorFactor = new[] { 0.85f, 0.45f, 0.02f, 1f }, RoughnessFactor = 0.55f, MetallicFactor = 0.0f });
+        for (int i = 0; i < 30; i++)
+        {
+            trTest.AddMaterial(new GlbWriter.MaterialSpec { Name = $"Extra_{i}", BaseColorFactor = new[] { 0.5f, 0.5f, 0.5f, 1f }, RoughnessFactor = 0.6f });
+        }
+        // Build two 240-tri rails with identical size at different Y (y=6 vs y=14) with Identity matrices
+        float[] MakeBoxPos(float ox, float oy, float oz)
+        {
+            var pts = new System.Collections.Generic.List<float>(240 * 3);
+            for (int t = 0; t < 240; t++)
+            {
+                float x = (t % 20) * 0.1f;
+                float y = (t / 20) * 0.08f;
+                pts.Add(ox + x); pts.Add(oy + y); pts.Add(oz);
+                pts.Add(ox + x + 0.08f); pts.Add(oy + y); pts.Add(oz);
+                pts.Add(ox + x); pts.Add(oy + y + 0.06f); pts.Add(oz + 0.02f);
+            }
+            return pts.ToArray();
+        }
+        int[] MakeIdx(int tris) { var a = new int[tris * 3]; for (int i = 0; i < a.Length; i++) a[i] = i; return a; }
+        float[] MakeNorm(int tris) { var a = new float[tris * 9]; for (int i = 2; i < a.Length; i += 3) a[i] = 1f; return a; }
+
+        int mYellowMesh = trTest.AddMesh("Stripe", new[] { new GlbWriter.PrimitiveData { MaterialIndex = mYellow, Positions = MakeBoxPos(0, 0, 0), Normals = MakeNorm(240), Indices = MakeIdx(240) } });
+        int mSteelMeshA = trTest.AddMesh("RailA", new[] { new GlbWriter.PrimitiveData { MaterialIndex = mSteel, Positions = MakeBoxPos(0, 6f, 0), Normals = MakeNorm(240), Indices = MakeIdx(240) } });
+        int mSteelMeshB = trTest.AddMesh("RailB", new[] { new GlbWriter.PrimitiveData { MaterialIndex = mSteel, Positions = MakeBoxPos(0, 14f, 0), Normals = MakeNorm(240), Indices = MakeIdx(240) } });
+        trTest.AddNode("Floor_01_Stripe", mYellowMesh);
+        for (int i = 0; i < 6; i++)
+        {
+            trTest.AddNode($"F07_Rail_{i}", mSteelMeshA);
+            trTest.AddNode($"F10_Rail_{i}", mSteelMeshB);
+        }
+        using var msT = new MemoryStream();
+        trTest.WriteToStream(msT);
+        var parsedT = LumenGeometryOptimizer.ParseGlb(msT.ToArray());
+        byte[] optT = LumenGeometryOptimizer.OptimizeChunk(parsedT, parsedT.Nodes, maxStaticBuckets: 10, enableHybridInstancing: true, preserveFloorGroups: true);
+        var parsedTOpt = LumenGeometryOptimizer.ParseGlb(optT);
+        bool sawYellow = false, sawDarkSteel = false;
+        foreach (var mat in parsedTOpt.Root["materials"]!.AsArray())
+        {
+            var bc = mat?["pbrMetallicRoughness"]?["baseColorFactor"]?.AsArray();
+            if (bc == null || bc.Count < 3) continue;
+            float r = bc[0]!.GetValue<float>(), g = bc[1]!.GetValue<float>(), b = bc[2]!.GetValue<float>();
+            if (r > 0.7f && g > 0.3f && b < 0.1f) sawYellow = true;
+            if (r < 0.25f && g < 0.25f && b < 0.25f) sawDarkSteel = true;
+        }
+        if (!sawYellow || !sawDarkSteel)
+        {
+            Console.Error.WriteLine($"FAIL: Accent color bled into neutral steel (sawYellow={sawYellow}, sawDarkSteel={sawDarkSteel})");
+            return 1;
+        }
+        // Verify Floor_10 vertices still exist around y=14 (not collapsed to y=6!)
+        var f10Node = parsedTOpt.Nodes.Find(n => n.Name == "Floor_10");
+        if (f10Node == null || f10Node.MinY < 13.5f)
+        {
+            Console.Error.WriteLine($"FAIL: Identity-baked F10 handrail collapsed onto another floor (node={f10Node?.Name}, minY={f10Node?.MinY})");
+            return 1;
+        }
+
         Console.WriteLine(
-            $"PASS: GlbWriter + .lumenpkg pre-bake verified (pkg={bakeResult.PackageSizeBytes}B, " +
+            $"PASS: GlbWriter + .lumenpkg + floor/glass/color/instancing verified (pkg={bakeResult.PackageSizeBytes}B, " +
             $"hlod={bakeResult.HlodSectors}, floors={bakeResult.InteriorChunks}, ltex={bakeResult.LtexCount}, {bakeResult.ElapsedMs}ms).");
         return 0;
     }

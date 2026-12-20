@@ -87,6 +87,8 @@ namespace LumenRevitExporter
         private readonly List<GlbNode> _nodes = new();
         private readonly Dictionary<string, int> _imageByHash = new();
 
+        public Dictionary<string, object>? RootExtras { get; set; }
+
         public int ImageCount => _images.Count;
         public int MeshCount => _meshes.Count;
         public int NodeCount => _nodes.Count;
@@ -321,6 +323,10 @@ namespace LumenRevitExporter
                 ["bufferViews"] = _bufferViews,
                 ["buffers"] = new[] { new Dictionary<string, int> { ["byteLength"] = binBytes.Length } },
             };
+            if (RootExtras != null && RootExtras.Count > 0)
+            {
+                root["extras"] = RootExtras;
+            }
             if (_textures.Count > 0)
             {
                 root["samplers"] = new[]
