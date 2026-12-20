@@ -99,6 +99,9 @@ internal class TexturedGltfAsset private constructor(
   private val sharedTexPool = GlbCompressedTexturePipeline.SharedTexturePool(engine)
   private var shellBoundTextures: GlbCompressedTexturePipeline.BoundTextures? = null
   private val shadowProxy = ShadowProxyController(engine, scene)
+  private val baseRootTransform = FloatArray(16).apply { this[0] = 1f; this[5] = 1f; this[10] = 1f; this[15] = 1f }
+  private var baseRootCaptured = false
+  private var userTransformOffset = floatArrayOf(0f, 0f, 0f, 0f) // tx, ty, tz, rotYDeg
   private var disposed = false
 
   /** Advances uploads on the render thread; image decoding runs asynchronously. */
@@ -280,6 +283,10 @@ internal class TexturedGltfAsset private constructor(
           onSectorReady = { onStreamingChunkReady?.invoke() },
         )
       }
+      captureBaseRootIfNeeded()
+      if (userTransformOffset.any { it != 0f }) {
+        applyUserTransformInternal()
+      }
     }
   }
 
@@ -400,6 +407,69 @@ internal class TexturedGltfAsset private constructor(
     val result = WaterPlaneDetector.refresh(engine, asset, isExterior, waterEntities)
     hasAnimatedWater = result.hasAnimatedWater
     waterPlane = result.waterPlane
+  }
+
+  private fun captureBaseRootIfNeeded() {
+    if (baseRootCaptured) return
+    val tm = engine.transformManager
+    val ti = tm.getInstance(asset.root)
+    if (ti != 0) {
+      tm.getTransform(ti, baseRootTransform)
+    }
+    baseRootCaptured = true
+  }
+
+  /** Repositions and rotates the entire model around its own XZ center. */
+  fun setUserTransform(tx: Float, ty: Float, tz: Float, rotYDeg: Float) {
+    userTransformOffset[0] = tx
+    userTransformOffset[1] = ty
+    userTransformOffset[2] = tz
+    userTransformOffset[3] = rotYDeg
+    if (!disposed && resources == null) {
+      applyUserTransformInternal()
+    }
+  }
+
+  fun getUserTransform(): FloatArray = userTransformOffset.copyOf()
+
+  private fun applyUserTransformInternal() {
+    captureBaseRootIfNeeded()
+    val tx = userTransformOffset[0]
+    val ty = userTransformOffset[1]
+    val tz = userTransformOffset[2]
+    val rotRad = Math.toRadians(userTransformOffset[3].toDouble())
+    val c = kotlin.math.cos(rotRad).toFloat()
+    val s = kotlin.math.sin(rotRad).toFloat()
+    val pivotX = asset.boundingBox.center[0]
+    val pivotZ = asset.boundingBox.center[2]
+    // M = T(pivotX + tx, ty, pivotZ + tz) * R_y(rotRad) * T(-pivotX, 0, -pivotZ)
+    val dx = pivotX + tx - (c * pivotX + s * pivotZ)
+    val dz = pivotZ + tz - (-s * pivotX + c * pivotZ)
+    val delta = floatArrayOf(
+      c, 0f, -s, 0f,
+      0f, 1f, 0f, 0f,
+      s, 0f, c, 0f,
+      dx, ty, dz, 1f,
+    )
+    val out = FloatArray(16)
+    for (col in 0..3) {
+      val c4 = col * 4
+      val b0 = baseRootTransform[c4]; val b1 = baseRootTransform[c4 + 1]
+      val b2 = baseRootTransform[c4 + 2]; val b3 = baseRootTransform[c4 + 3]
+      out[c4] = delta[0] * b0 + delta[4] * b1 + delta[8] * b2 + delta[12] * b3
+      out[c4 + 1] = delta[1] * b0 + delta[5] * b1 + delta[9] * b2 + delta[13] * b3
+      out[c4 + 2] = delta[2] * b0 + delta[6] * b1 + delta[10] * b2 + delta[14] * b3
+      out[c4 + 3] = delta[3] * b0 + delta[7] * b1 + delta[11] * b2 + delta[15] * b3
+    }
+    val tm = engine.transformManager
+    var ti = tm.getInstance(asset.root)
+    if (ti == 0) {
+      tm.create(asset.root)
+      ti = tm.getInstance(asset.root)
+    }
+    if (ti != 0) tm.setTransform(ti, out)
+    streamingController?.setModelTransform(delta, tx, ty, tz)
+    hlodController?.setModelTransform(delta)
   }
 
   fun setClayMode(enabled: Boolean) {

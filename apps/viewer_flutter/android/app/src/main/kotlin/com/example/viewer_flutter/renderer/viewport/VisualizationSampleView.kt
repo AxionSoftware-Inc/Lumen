@@ -14,6 +14,7 @@ import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.widget.TextView
 import com.example.viewer_flutter.renderer.city.VisualizationBackgroundCity
+import com.example.viewer_flutter.renderer.environment.GroundLevelDetector
 import com.example.viewer_flutter.renderer.environment.PROCEDURAL_SKY_LAYER
 import com.example.viewer_flutter.renderer.environment.VisualizationEnvironment
 import com.example.viewer_flutter.renderer.environment.VisualizationWaterReflection
@@ -120,6 +121,17 @@ internal class VisualizationSampleView(
   private var rawSceneBounds: com.google.android.filament.Box? = null
   override var waterReflection: VisualizationWaterReflection? = null
   override var mediaExporter: VisualizationMediaExporter? = null
+  private val teleportMarker: VisualizationTeleportMarker by lazy {
+    VisualizationTeleportMarker(engine, scene)
+  }
+  private var modelOffsetX = 0f
+  private var modelOffsetY = 0f
+  private var modelOffsetZ = 0f
+  private var modelRotYDeg = 0f
+  private var modelMoveRangeXZ = 60f
+  private var modelMoveRangeY = 20f
+  private val modelTransformKey: String
+    get() = projectKey?.let { "lumen-xform:$it" } ?: filePath?.let { "lumen-xform:$it" } ?: "lumen-xform:${assetPath ?: sceneId}"
 
   private val isCity = isExterior && filePath == null &&
     (sceneId == "city" || assetPath?.endsWith("/city.glb", ignoreCase = true) == true)
@@ -168,6 +180,7 @@ internal class VisualizationSampleView(
       },
       onFlightEndedRestoreSsr = { lightingDirector.setScreenSpaceReflections(true) },
       onCancelInteractionResolution = { setInteractionResolution(false) },
+      onTeleportFinished = { teleportMarker.beginFadeOut() },
     )
   }
   override val touchController: VisualizationViewportTouchController by lazy {
@@ -199,6 +212,28 @@ internal class VisualizationSampleView(
         requestRender()
       },
       onMaterialPicked = { selection -> channelBridge.publishMaterialSelection(selection) },
+      onTeleportRequested = { tx, my, tz, radius ->
+        teleportMarker.show(tx, my, tz, radius)
+        requestRender()
+      },
+      onModelDragDelta = { dx, dz ->
+        val maxStep = modelMoveRangeXZ * 0.35f
+        val safeDx = dx.coerceIn(-maxStep, maxStep)
+        val safeDz = dz.coerceIn(-maxStep, maxStep)
+        setModelTransform(
+          modelOffsetX + safeDx,
+          modelOffsetY,
+          modelOffsetZ + safeDz,
+          modelRotYDeg,
+          persist = false,
+        )
+      },
+      onModelDragFinished = {
+        persistModelTransform()
+        channelBridge.publishModelTransform(getModelTransform())
+        settleFrames = maxOf(settleFrames, 4)
+        requestRender()
+      },
     )
   }
   private val channelBridge: VisualizationChannelBridge
@@ -372,6 +407,9 @@ internal class VisualizationSampleView(
           if (!isDisposed && !LumenMaterialCache.hasUrgentWaiter()) {
             VisualizationOptics.prewarmShaders(featureLevel, includeWater = isExterior)
           }
+          if (!isDisposed && !LumenMaterialCache.hasUrgentWaiter()) {
+            VisualizationTeleportMarker.prewarmShaders(featureLevel)
+          }
           if (isExterior) {
             if (!isDisposed && !LumenMaterialCache.hasUrgentWaiter()) {
               ViewportMaterial.prewarmShaders(featureLevel)
@@ -443,7 +481,19 @@ internal class VisualizationSampleView(
         val loadedAsset = sample!!
         val bounds = lightingDirector.computeRoomBoundsIfInterior(loadedAsset, rawBounds)
         lightingDirector.configureAoForBounds(bounds.halfExtent)
-        initUnifiedEnvironment(rawBounds)
+        val groundPlacement = GroundLevelDetector.detect(
+          engine = engine,
+          asset = loadedAsset.filamentAsset,
+          rawBounds = rawBounds,
+          manifestLevels = opt.levels,
+          glbBuffer = opt.buffer,
+          isExterior = isExterior,
+        )
+        Log.i(
+          "LumenSample",
+          "GroundLevelDetector: groundY=${groundPlacement.groundY} hasBasement=${groundPlacement.hasBasement} src=${groundPlacement.source} cutout=${groundPlacement.cutoutRect}",
+        )
+        initUnifiedEnvironment(rawBounds, groundPlacement)
         val windowAngle = if (!isExterior) {
           lightingDirector.setupInteriorLighting(loadedAsset, bounds.center, bounds.halfExtent, initialIblIntensity)
         } else {
@@ -460,6 +510,11 @@ internal class VisualizationSampleView(
           groundY = exteriorEnvironment?.groundY,
           bookmarkKey = bookmarkKey,
         )
+        val rawHalf = rawBounds.halfExtent
+        val maxSpan = maxOf(rawHalf[0], rawHalf[2], 1f)
+        modelMoveRangeXZ = (maxSpan * 3.5f).coerceIn(30f, 300f)
+        modelMoveRangeY = (maxOf(rawHalf[1], 1f) * 2.5f).coerceIn(12f, 120f)
+        restoreModelTransform()
         lightingDirector.createSun()
         lightingDirector.setScreenSpaceReflections(true)
         Log.i(
@@ -506,7 +561,10 @@ internal class VisualizationSampleView(
     else -> readAsset("flutter_assets/assets/visualization/interior.glb")
   }
 
-  private fun initUnifiedEnvironment(rawBounds: com.google.android.filament.Box) {
+  private fun initUnifiedEnvironment(
+    rawBounds: com.google.android.filament.Box,
+    groundPlacement: GroundLevelDetector.GroundPlacement? = null,
+  ) {
     rawSceneBounds = rawBounds
     // Load the photorealistic sky, sun disc, and ground; procedural background cities remain
     // off by default and are lazy-built only if the user toggles them on.
@@ -514,6 +572,7 @@ internal class VisualizationSampleView(
       engine, scene, rawBounds,
       castEntourageShadows = isExterior,
       includeEntourage = isExterior,
+      groundPlacement = groundPlacement,
     )
     try {
       environment.load()
@@ -547,6 +606,66 @@ internal class VisualizationSampleView(
 
   override fun configureBackgroundCity(heightScale: Float, roadsEnabled: Boolean, streetLightIntensity: Float) {
     backgroundCity?.configure(heightScale, roadsEnabled, streetLightIntensity)
+  }
+
+  override fun getModelTransform(): Map<String, Any> = mapOf(
+    "x" to modelOffsetX.toDouble(),
+    "y" to modelOffsetY.toDouble(),
+    "z" to modelOffsetZ.toDouble(),
+    "rotY" to modelRotYDeg.toDouble(),
+    "rangeXZ" to modelMoveRangeXZ.toDouble(),
+    "rangeY" to modelMoveRangeY.toDouble(),
+  )
+
+  override fun setModelTransform(
+    x: Float,
+    y: Float,
+    z: Float,
+    rotYDeg: Float,
+    persist: Boolean,
+  ): Map<String, Any> {
+    modelOffsetX = x.coerceIn(-modelMoveRangeXZ, modelMoveRangeXZ)
+    modelOffsetY = y.coerceIn(-modelMoveRangeY, modelMoveRangeY)
+    modelOffsetZ = z.coerceIn(-modelMoveRangeXZ, modelMoveRangeXZ)
+    var normRot = rotYDeg % 360f
+    if (normRot > 180f) normRot -= 360f
+    if (normRot < -180f) normRot += 360f
+    modelRotYDeg = normRot
+    sample?.setUserTransform(modelOffsetX, modelOffsetY, modelOffsetZ, modelRotYDeg)
+    exteriorEnvironment?.setCutoutOffset(modelOffsetX, modelOffsetZ)
+    cameraRig.updateModelOffset(modelOffsetX.toDouble(), modelOffsetY.toDouble(), modelOffsetZ.toDouble())
+    waterReflection?.invalidate()
+    if (persist) persistModelTransform()
+    settleFrames = maxOf(settleFrames, 2)
+    requestRender()
+    return getModelTransform()
+  }
+
+  override fun resetModelTransform(): Map<String, Any> {
+    return setModelTransform(0f, 0f, 0f, 0f, persist = true)
+  }
+
+  override fun snapModelToGround(): Map<String, Any> {
+    return setModelTransform(modelOffsetX, 0f, modelOffsetZ, modelRotYDeg, persist = true)
+  }
+
+  private fun persistModelTransform() {
+    val prefs = context.getSharedPreferences("visualization_model_transforms", Context.MODE_PRIVATE)
+    prefs.edit()
+      .putString(modelTransformKey, "$modelOffsetX,$modelOffsetY,$modelOffsetZ,$modelRotYDeg")
+      .apply()
+  }
+
+  private fun restoreModelTransform() {
+    val prefs = context.getSharedPreferences("visualization_model_transforms", Context.MODE_PRIVATE)
+    val raw = prefs.getString(modelTransformKey, null) ?: return
+    val parts = raw.split(",")
+    if (parts.size != 4) return
+    val tx = parts[0].toFloatOrNull()?.takeIf { it.isFinite() } ?: 0f
+    val ty = parts[1].toFloatOrNull()?.takeIf { it.isFinite() } ?: 0f
+    val tz = parts[2].toFloatOrNull()?.takeIf { it.isFinite() } ?: 0f
+    val ry = parts[3].toFloatOrNull()?.takeIf { it.isFinite() } ?: 0f
+    setModelTransform(tx, ty, tz, ry, persist = false)
   }
 
   override fun applyMaterialChange(id: Int, preset: String?, finish: MaterialFinish?): Map<String, Any>? {
@@ -790,17 +909,22 @@ internal class VisualizationSampleView(
     applyCamera()
     val lightingAnimating = lightingDirector.stepFrameAnimations(frameTimeNanos, asset, backgroundCity)
     val floorsAnimating = asset?.buildingExplorer?.update(frameTimeNanos) == true
+    val markerAnimating = teleportMarker.update(frameTimeNanos)
     val pose = cameraRig.currentPose()
+    val walkActive = cameraRig.walking != null
     val interiorBusy = asset?.streamingController?.update(
       pose = pose,
-      walkMode = cameraRig.walking != null,
+      walkMode = walkActive,
       selectedFloorIndex = asset.buildingExplorer?.selectedStreamFloorIndex,
       explodeAmount = asset.buildingExplorer?.currentExplode ?: 0f,
       deferMutations = interactionResolution,
     ) { floorIdx -> asset.buildingExplorer?.offsetForFloor(floorIdx) ?: 0f } == true
-    val insideInterior = asset?.streamingController?.isCameraInsideInterior == true
+    val insideInterior = asset?.streamingController?.isCameraInsideInterior == true ||
+      (walkActive && asset?.buildingExplorer?.selectedFloorIndex != null)
+    asset?.buildingExplorer?.setWalkIsolation(insideInterior && walkActive)
     val hlodBusy = asset?.hlodController?.update(pose, insideInterior, deferMutations = interactionResolution) == true
     exteriorEnvironment?.setInteriorOccupancy(insideInterior)
+    backgroundCity?.setVisible(!insideInterior)
     val streamingBusy = interiorBusy || hlodBusy
     if (floorsAnimating) waterReflection?.invalidate()
 
@@ -833,7 +957,7 @@ internal class VisualizationSampleView(
         settleFrames--
         requestRender()
       }
-      if (lightingAnimating || floorsAnimating || streamingBusy || cameraRig.isAnimating) {
+      if (lightingAnimating || floorsAnimating || markerAnimating || streamingBusy || cameraRig.isAnimating) {
         requestRender()
       }
     } else {
@@ -854,6 +978,7 @@ internal class VisualizationSampleView(
     waterReflection?.destroy()
     backgroundCity?.destroy()
     exteriorEnvironment?.destroy()
+    teleportMarker.destroy()
     sample?.destroy()
     lightingDirector.destroyPostAsset()
     scene.skybox = null

@@ -29,7 +29,8 @@ internal data class VisualizationCameraPose(
 
   fun interpolate(to: VisualizationCameraPose, time: Double): VisualizationCameraPose {
     val t = time.coerceIn(0.0, 1.0)
-    val eased = t * t * (3.0 - 2.0 * t)
+    // Quintic smootherstep for silky VR-style glide start and cushion stop.
+    val eased = t * t * t * (t * (t * 6.0 - 15.0) + 10.0)
     fun mix(a: Double, b: Double) = a + (b - a) * eased
     val turn = atan2(sin(to.yaw - yaw), cos(to.yaw - yaw))
     return VisualizationCameraPose(
@@ -100,6 +101,15 @@ internal class VisualizationCameraBookmarks(
   }
 }
 
-internal fun entranceCamera(x: Double, floor: Double, z: Double, halfZ: Float, exterior: Boolean) =
-  VisualizationCameraPose(x, floor + WALK_EYE_HEIGHT, z + if (exterior) halfZ + 2.4 else 0.0,
-    PI / 2.0, 0.0, 4.0, walk = true)
+internal fun entranceCamera(x: Double, floor: Double, z: Double, halfZ: Float, exterior: Boolean): VisualizationCameraPose {
+  val standOff = if (exterior) (halfZ * 0.42 + 2.8).coerceIn(3.5, 16.0) else 0.0
+  return VisualizationCameraPose(
+    x = x,
+    y = floor + WALK_EYE_HEIGHT,
+    z = z + if (exterior) halfZ + standOff else 0.0,
+    yaw = PI / 2.0,
+    pitch = if (exterior) -0.04 else 0.0,
+    focusDistance = 4.0,
+    walk = true,
+  )
+}

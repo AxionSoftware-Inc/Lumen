@@ -56,10 +56,13 @@ namespace LumenRevitExporter
         {
             "wall", "devor", "facade", "fasad", "roof", "tom", "slab", "plita",
             "storey", "ifcwall", "ifcslab", "ifcroof", "ifcwindow", "ifcdoor", "curtain",
-            "mullion", "window", "oyna", "glaz", "glass", "shisha", "stair", "zina",
-            "ramp", "door", "eshik", "balcony", "column", "beam", "railing", "baluster",
-            "handle", "hardware", "hinge", "sash", "frame", "trim", "molding", "skylight",
-            "threshold", "sill", "ground", "terrain", "site", "road", "paving", "planting"
+            "curtainwall", "mullion", "transom", "window", "oyna", "deraza", "rom", "okno",
+            "fenster", "fenetre", "glaz", "glaze", "glass", "shisha", "pane", "vitraj",
+            "stair", "zina", "ramp", "door", "eshik", "dver", "porta", "balcony", "column",
+            "beam", "railing", "baluster", "balustrade", "handle", "hardware", "hinge",
+            "sash", "frame", "trim", "molding", "casing", "jamb", "skylight", "louver",
+            "louvre", "shutter", "storefront", "shopfront", "threshold", "sill", "ground",
+            "terrain", "site", "road", "paving", "planting", "окно", "дверь", "витраж", "фасад"
         };
 
         private sealed class PreparedGlbAsset
@@ -252,8 +255,8 @@ namespace LumenRevitExporter
                         sec.Nodes,
                         maxStaticBuckets: 6,
                         enableHybridInstancing: false,
-                        overrideQemRatio: 0.20f,
-                        overrideMaxError: 0.018f,
+                        overrideQemRatio: 0.40f,
+                        overrideMaxError: 0.008f,
                         nodeNamePrefix: $"HLOD_Proxy_{sec.SectorId}",
                         outStats: st);
                     if (proxyBytes.Length > 0)
@@ -801,11 +804,13 @@ namespace LumenRevitExporter
         private static bool IsInteriorPropNode(LumenGeometryOptimizer.NodeInstance n)
         {
             string lower = n.Name.ToLowerInvariant();
-            if (lower.Contains("_int_") || lower.Contains("interior_")) return true;
+            // Always protect architectural shell, doors, windows, glazing, mullions, and railings
+            // BEFORE checking `_int_` / `interior_` (so e.g. `Door_Interior_Single` never disappears).
             foreach (string kw in ShellProtectedKeywords)
             {
                 if (lower.Contains(kw)) return false;
             }
+            if (lower.Contains("_int_") || lower.Contains("interior_")) return true;
             foreach (string kw in InteriorKeywords)
             {
                 if (lower.Contains(kw)) return true;

@@ -3,6 +3,7 @@ package com.example.viewer_flutter.renderer.viewport
 import android.content.Context
 import android.os.Handler
 import android.os.Looper
+import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
 import android.view.SurfaceView
 import android.view.ViewConfiguration
@@ -11,6 +12,7 @@ import com.google.android.filament.Camera
 import com.google.android.filament.View
 import kotlin.math.hypot
 import kotlin.math.max
+import kotlin.math.min
 import kotlin.math.tan
 
 /**
@@ -36,9 +38,15 @@ internal class VisualizationViewportTouchController(
   private val onApplyCameraNow: () -> Unit,
   private val onRequestPickRender: () -> Unit,
   private val onMaterialPicked: (Map<String, Any>?) -> Unit,
+  private val onTeleportRequested: (x: Double, y: Double, z: Double, markerRadius: Double) -> Unit = { _, _, _, _ -> },
+  private val onModelDragDelta: (dx: Float, dz: Float) -> Unit = { _, _ -> },
+  private val onModelDragFinished: () -> Unit = {},
 ) {
   var panMode = false
+  var moveMode = false
   private var materialMode = false
+  private var hapticView: android.view.View? = null
+  private var draggingModel = false
   private val pickHandler = Handler(Looper.getMainLooper())
   private var pickGeneration = 0L
   private var tapX = 0f
@@ -56,13 +64,17 @@ internal class VisualizationViewportTouchController(
   private val minimumPinchSpan = 24f * context.resources.displayMetrics.density
 
   fun attachTo(surface: SurfaceView) {
+    hapticView = surface
     surface.setOnTouchListener { _, event ->
-      if (cameraRig.isFlying || isExporting()) return@setOnTouchListener true
+      if (isExporting()) return@setOnTouchListener true
+      // Allow retargeting a walk teleport mid-glide so rapid VR-style taps feel effortless.
+      if (cameraRig.isFlying && cameraRig.walking == null) return@setOnTouchListener true
       when (event.actionMasked) {
         MotionEvent.ACTION_DOWN -> {
           onTouchDown()
           cameraRig.orbit.stopInertia()
           lastMoveTimeNs = 0L
+          draggingModel = false
           if (cameraRig.cancelPresentationIfActive()) {
             onPresentationCancelled()
           }
@@ -76,6 +88,10 @@ internal class VisualizationViewportTouchController(
         MotionEvent.ACTION_POINTER_DOWN -> {
           cameraRig.orbit.stopInertia()
           lastMoveTimeNs = 0L
+          if (draggingModel) {
+            draggingModel = false
+            onModelDragFinished()
+          }
           touchMoved = true
           updateGesture(event, applyMovement = false)
         }
@@ -85,16 +101,21 @@ internal class VisualizationViewportTouchController(
           updateGesture(event, applyMovement = false, skip = event.actionIndex)
         }
         MotionEvent.ACTION_MOVE -> {
-          if (!materialMode || touchMoved) {
+          if (touchMoved) {
             updateGesture(event, applyMovement = true)
           } else if (hypot(event.x - tapX, event.y - tapY) > touchSlop) {
             touchMoved = true
+            // Anchor gesture at the current point so crossing touchSlop never snaps.
             updateGesture(event, applyMovement = false)
           }
         }
         MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+          if (draggingModel) {
+            draggingModel = false
+            onModelDragFinished()
+          }
           val wasOrbitDrag = event.actionMasked == MotionEvent.ACTION_UP &&
-            touchMoved && !panMode && cameraRig.walking == null && lastPointerCount == 1
+            touchMoved && !panMode && !moveMode && cameraRig.walking == null && lastPointerCount == 1
           val timeSinceMoveNs = System.nanoTime() - lastMoveTimeNs
           if (!wasOrbitDrag || lastMoveTimeNs == 0L || timeSinceMoveNs > 90_000_000L) {
             cameraRig.orbit.stopInertia()
@@ -102,14 +123,16 @@ internal class VisualizationViewportTouchController(
           lastMoveTimeNs = 0L
           lastPointerCount = 0
           onScheduleSettle()
-          if (event.actionMasked == MotionEvent.ACTION_UP && !touchMoved) {
+          val tapDurationMs = event.eventTime - event.downTime
+          val isCrispTap = event.actionMasked == MotionEvent.ACTION_UP && !touchMoved && tapDurationMs <= 380L
+          if (isCrispTap) {
             if (materialMode) {
               pickMaterial(event.x.toInt(), event.y.toInt()) { selection ->
                 if (!isDisposed() && materialMode) onMaterialPicked(selection)
               }
             } else if (cameraRig.walking != null) {
               teleportToTap(event.x.toInt(), event.y.toInt())
-            } else {
+            } else if (!moveMode) {
               val nowMs = android.os.SystemClock.uptimeMillis()
               val isDoubleTap = lastTapUpMs != 0L &&
                 (nowMs - lastTapUpMs) <= 280L &&
@@ -179,6 +202,27 @@ internal class VisualizationViewportTouchController(
     onRequestPickRender()
   }
 
+  private fun groundRayHit(
+    model: FloatArray,
+    screenX: Float,
+    screenY: Float,
+    viewportWidth: Int,
+    viewportHeight: Int,
+    planeY: Double,
+    maxDist: Double,
+  ): Pair<Double, Double>? {
+    val fov = tan(Math.toRadians(cameraRig.fovDegrees * 0.5)).toFloat()
+    val horizontal = (2f * (screenX + 0.5f) - viewportWidth) / viewportHeight * fov
+    val vertical = (viewportHeight - 2f * (screenY + 0.5f)) / viewportHeight * fov
+    val rx = model[0] * horizontal + model[4] * vertical - model[8]
+    val ry = model[1] * horizontal + model[5] * vertical - model[9]
+    val rz = model[2] * horizontal + model[6] * vertical - model[10]
+    if (ry >= -0.02f) return null
+    val t = (planeY - model[13].toDouble()) / ry.toDouble()
+    if (!t.isFinite() || t < 0.2 || t > maxDist) return null
+    return (model[12] + rx * t) to (model[14] + rz * t)
+  }
+
   private fun teleportToTap(x: Int, y: Int) {
     val asset = sampleProvider()?.takeUnless { it.isLoading }
     val walk = cameraRig.walking
@@ -199,38 +243,82 @@ internal class VisualizationViewportTouchController(
     }
     val near = camera.near
     val generation = ++pickGeneration
+    val floorY = cameraRig.sceneFloorY
+    val baseDist = cameraRig.baseSceneDistance
+    val maxReach = max(35.0, baseDist * 1.65)
     view.pick(x, viewportHeight - 1 - y, pickHandler) { hit ->
       if (isDisposed() || cameraRig.walking == null || materialMode || generation != pickGeneration || sampleProvider() !== asset) {
         return@pick
       }
-      if (hit.renderable == 0 || hit.depth <= 0f) return@pick
-      val depth = (near / hit.depth).toDouble()
-      val baseDist = cameraRig.baseSceneDistance
-      val maxReach = max(25.0, baseDist * 1.4)
-      if (!depth.isFinite() || depth < 0.35 || depth > maxReach) return@pick
-      val hx = model[12] + ray[0] * depth
-      val hy = model[13] + ray[1] * depth
-      val hz = model[14] + ray[2] * depth
-      // Allow tapping floors, patios, and low steps (ignore high ceilings/sky).
-      if (hy > walk.y + 0.35) return@pick
+      var hx: Double
+      var hy: Double
+      var hz: Double
+      val validMeshHit = hit.renderable != 0 && hit.depth > 0f
+      if (validMeshHit) {
+        val depth = (near / hit.depth).toDouble()
+        if (!depth.isFinite() || depth < 0.35 || depth > maxReach) return@pick
+        hx = model[12] + ray[0] * depth
+        hy = model[13] + ray[1] * depth
+        hz = model[14] + ray[2] * depth
+        // Ignore taps high on walls/ceilings/roofs.
+        if (hy > walk.y + 0.55) return@pick
+        // If user tapped a vertical exterior wall near eye height, step back slightly toward camera
+        // so they land cleanly in front of the facade instead of clipping inside the wall.
+        if (isExterior && cameraRig.interiorNavigator == null && hy > floorY + 0.40) {
+          val dx = model[12] - hx
+          val dz = model[14] - hz
+          val dLen = hypot(dx, dz)
+          if (dLen > 0.8) {
+            val pull = min(1.35, dLen * 0.35)
+            hx += (dx / dLen) * pull
+            hz += (dz / dLen) * pull
+          }
+          hy = floorY
+        }
+      } else {
+        // Fallback: intersect mathematical ground plane so tapping empty ground always works.
+        val groundHit = groundRayHit(model, x.toFloat(), y.toFloat(), viewportWidth, viewportHeight, floorY, maxReach)
+          ?: return@pick
+        hx = groundHit.first
+        hy = floorY
+        hz = groundHit.second
+      }
+
       val nav = cameraRig.interiorNavigator
-      val center = cameraRig.center
+      val bc = cameraRig.movedBuildingCenter()
       val (tx, tz) = if (nav != null) {
         nav.resolveMove(walk.x, walk.z, hx, hz)
       } else {
-        val range = max(25.0, baseDist * 1.3)
-        hx.coerceIn(center[0] - range, center[0] + range) to
-          hz.coerceIn(center[2] - range, center[2] + range)
+        val range = max(45.0, baseDist * 1.6)
+        hx.coerceIn(bc[0] - range, bc[0] + range) to
+          hz.coerceIn(bc[2] - range, bc[2] + range)
       }
       val ty = if (isExterior && nav == null) {
-        max(walk.y - 1.2, hy + WALK_EYE_HEIGHT)
+        max(floorY + WALK_EYE_HEIGHT, hy + WALK_EYE_HEIGHT)
       } else {
         walk.y
       }
+      val markerY = if (isExterior && nav == null) {
+        max(floorY, hy)
+      } else {
+        ty - WALK_EYE_HEIGHT
+      }
       val stepDist = hypot(tx - walk.x, tz - walk.z)
-      val glideNs = ((stepDist / max(4.5, baseDist * 0.16)) * 650_000_000.0)
-        .coerceIn(300_000_000.0, 920_000_000.0)
-      cameraRig.beginFlight(listOf(walk.copy(x = tx, y = ty, z = tz, walk = true)), glideNs)
+      if (stepDist < 0.25) return@pick
+      val markerRadius = if (isExterior) {
+        (baseDist * 0.042).coerceIn(0.62, 1.55)
+      } else {
+        (baseDist * 0.16).coerceIn(0.42, 0.82)
+      }
+      hapticView?.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+      onTeleportRequested(tx, markerY, tz, markerRadius)
+      val glideNs = ((stepDist / max(3.6, baseDist * 0.14)) * 780_000_000.0)
+        .coerceIn(480_000_000.0, 1_120_000_000.0)
+      cameraRig.beginFlight(
+        listOf(walk.copy(x = tx, y = ty, z = tz, walk = true)),
+        glideNs,
+        isTeleport = true,
+      )
     }
     onRequestPickRender()
   }
@@ -296,10 +384,25 @@ internal class VisualizationViewportTouchController(
         val sens = VisualizationOrbitController.ORBIT_SENSITIVITY * cameraRig.orbit.sensitivityMultiplier
         val horizSign = if (cameraRig.orbit.invertHorizontal) 1.0 else -1.0
         if (count == 1) {
-          cameraRig.updateWalkLook((x - lastX) * sens * horizSign, (y - lastY) * sens)
+          cameraRig.updateWalkLook((x - lastX) * sens * horizSign, (y - lastY) * sens * 0.82)
         } else if (count == 2 && span > 0f && lastSpan > 0f) {
           val zoomSign = if (cameraRig.orbit.invertZoom) -1.0 else 1.0
           cameraRig.moveWalkForward((span - lastSpan) * 0.012 * zoomSign)
+        }
+      } else if (moveMode && count == 1 && !materialMode) {
+        onApplyCameraNow()
+        val model = camera.getModelMatrix(FloatArray(16))
+        val maxDist = max(250.0, cameraRig.baseSceneDistance * 8.0)
+        val planeY = cameraRig.sceneFloorY
+        val prevHit = groundRayHit(model, lastX, lastY, viewportWidth, viewportHeight, planeY, maxDist)
+        val curHit = groundRayHit(model, x, y, viewportWidth, viewportHeight, planeY, maxDist)
+        if (prevHit != null && curHit != null) {
+          val dx = (curHit.first - prevHit.first).toFloat()
+          val dz = (curHit.second - prevHit.second).toFloat()
+          if (dx.isFinite() && dz.isFinite()) {
+            draggingModel = true
+            onModelDragDelta(dx, dz)
+          }
         }
       } else if (count == 2 || panMode) {
         cameraRig.orbit.stopInertia()

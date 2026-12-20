@@ -23,6 +23,7 @@ internal class VisualizationCameraRig(
   private val onNavigationStateChanged: (walk: Boolean, flying: Boolean) -> Unit,
   private val onFlightEndedRestoreSsr: () -> Unit,
   private val onCancelInteractionResolution: () -> Unit,
+  private val onTeleportFinished: () -> Unit = {},
 ) {
   private data class Flight(
     val from: VisualizationCameraPose,
@@ -48,6 +49,15 @@ internal class VisualizationCameraRig(
 
   val orbit = VisualizationOrbitController()
   var center = floatArrayOf(0f, 0f, 0f)
+  var sceneHalf = floatArrayOf(1f, 1f, 1f)
+  var sceneFloorY: Double = 0.0
+    private set
+  var modelOffsetX: Double = 0.0
+    private set
+  var modelOffsetY: Double = 0.0
+    private set
+  var modelOffsetZ: Double = 0.0
+    private set
   var baseSceneDistance = 10.0
   var walking: VisualizationCameraPose? = null
     private set
@@ -57,6 +67,7 @@ internal class VisualizationCameraRig(
     private set
   var entrance: VisualizationCameraPose? = null
     private set
+  private var isTeleportFlight = false
 
   var walkRight = 0.0
   var walkForward = 0.0
@@ -131,12 +142,16 @@ internal class VisualizationCameraRig(
       )
     }
     baseSceneDistance = orbit.distance
+    sceneHalf = half.copyOf()
     val floor = groundY?.toDouble() ?: (center[1] - half[1]).toDouble()
+    sceneFloorY = floor
     val overview = orbitPose()
     val entry = if (isExterior) {
-      entranceCamera(center[0].toDouble(), floor, center[2].toDouble(), half[2], false)
+      entranceCamera(center[0].toDouble(), floor, center[2].toDouble(), half[2], true)
     } else {
-      overview.copy(focusDistance = 1.6, walk = false)
+      val ceiling = (center[1] + half[1]).toDouble()
+      val eyeY = (floor + WALK_EYE_HEIGHT).coerceIn(floor + 0.9, max(floor + 0.9, ceiling - 0.35))
+      overview.copy(y = eyeY, pitch = 0.0, focusDistance = 1.6, walk = true)
     }
     entrance = entry
     if (!isExterior) {
@@ -218,16 +233,69 @@ internal class VisualizationCameraRig(
     lastNavigationFrame = 0L
   }
 
+  fun updateModelOffset(ox: Double, oy: Double, oz: Double) {
+    modelOffsetX = ox
+    modelOffsetY = oy
+    modelOffsetZ = oz
+  }
+
+  /** Effective world-space center of the building including user move offset. */
+  fun movedBuildingCenter(): FloatArray = floatArrayOf(
+    (center[0] + modelOffsetX).toFloat(),
+    (center[1] + modelOffsetY).toFloat(),
+    (center[2] + modelOffsetZ).toFloat(),
+  )
+
+  /**
+   * Computes a safe exterior walk spawn pose on the ground OUTSIDE the building footprint,
+   * aligned with the user's current orbit azimuth so pressing Walk naturally drops them
+   * right in front of the side they were viewing (never underneath or inside the model).
+   */
+  private fun computeExteriorWalkSpawn(): VisualizationCameraPose {
+    val bc = movedBuildingCenter()
+    val dirX = kotlin.math.cos(orbit.yaw)
+    val dirZ = kotlin.math.sin(orbit.yaw)
+    // Ray-to-AABB clearance along horizontal orbit direction so even wide rectangular buildings
+    // always place the user well outside the nearest facade.
+    val hx = max(sceneHalf[0], 0.5f).toDouble()
+    val hz = max(sceneHalf[2], 0.5f).toDouble()
+    val tx = if (kotlin.math.abs(dirX) > 1e-4) hx / kotlin.math.abs(dirX) else Double.POSITIVE_INFINITY
+    val tz = if (kotlin.math.abs(dirZ) > 1e-4) hz / kotlin.math.abs(dirZ) else Double.POSITIVE_INFINITY
+    val faceDist = kotlin.math.min(tx, tz).takeIf { it.isFinite() } ?: max(hx, hz)
+    val standOff = (max(hx, hz) * 0.35 + 3.4).coerceIn(3.6, 16.0)
+    val spawnDist = faceDist + standOff
+    val spawnX = bc[0] + dirX * spawnDist
+    val spawnZ = bc[2] + dirZ * spawnDist
+    val floorY = if (isExterior) sceneFloorY else (sceneFloorY + modelOffsetY)
+    val spawnY = floorY + WALK_EYE_HEIGHT
+    // Slight gentle upward pitch for taller buildings so the facade feels monumental.
+    val lookTargetY = bc[1].toDouble().coerceAtLeast(spawnY)
+    val vertDelta = lookTargetY - spawnY
+    val pitch = (-kotlin.math.atan2(vertDelta * 0.28, spawnDist)).coerceIn(-0.22, 0.02)
+    return VisualizationCameraPose(
+      x = spawnX,
+      y = spawnY,
+      z = spawnZ,
+      yaw = orbit.yaw,
+      pitch = pitch,
+      focusDistance = 4.0,
+      walk = true,
+    )
+  }
+
   fun setWalk(enabled: Boolean): Boolean {
     stopFlight()
     orbit.stopInertia()
     lastInertiaFrame = 0L
-    val spawn = entrance
-    if (enabled && spawn != null && walking == null) {
+    if (enabled && walking == null) {
       orbitBeforeWalk = orbitPose()
-      walking = spawn
+      val spawn = if (isExterior) computeExteriorWalkSpawn() else entrance
+      if (spawn != null) {
+        walking = spawn.copy(walk = true)
+      }
     } else if (!enabled && walking != null) {
       walking = null
+      onTeleportFinished()
       orbitBeforeWalk?.let(::setPose)
       orbitBeforeWalk = null
     }
@@ -247,9 +315,14 @@ internal class VisualizationCameraRig(
     return moving
   }
 
-  fun beginFlight(route: List<VisualizationCameraPose>, durationNs: Double = 1_850_000_000.0) {
+  fun beginFlight(
+    route: List<VisualizationCameraPose>,
+    durationNs: Double = 1_850_000_000.0,
+    isTeleport: Boolean = false,
+  ) {
     orbit.stopInertia()
     lastInertiaFrame = 0L
+    isTeleportFlight = isTeleport
     val from = currentPose()
     flightQueue.clear()
     flightQueue.addAll(route.drop(1))
@@ -264,10 +337,17 @@ internal class VisualizationCameraRig(
   fun stopFlight() {
     if (flight == null) return
     val pose = currentPose()
+    val wasTeleport = isTeleportFlight
+    isTeleportFlight = false
     flight = null
     flightPose = null
     flightQueue.clear()
-    setPose(pose.copy(walk = false))
+    if (wasTeleport) {
+      onTeleportFinished()
+      setPose(pose.copy(walk = true))
+    } else {
+      setPose(pose.copy(walk = false))
+    }
     onNavigationStateChanged(walking != null, false)
     markDirty()
   }
@@ -306,6 +386,7 @@ internal class VisualizationCameraRig(
     if (enabled) {
       stopFlight()
       walking = null
+      onTeleportFinished()
       onNavigationStateChanged(false, false)
     }
   }
@@ -327,8 +408,11 @@ internal class VisualizationCameraRig(
         val next = flightQueue.removeFirstOrNull()
         flight = next?.let { Flight(motion.to, it, durationNs = motion.durationNs) }
         if (next == null) {
+          val wasTeleport = isTeleportFlight
+          isTeleportFlight = false
           setPose(motion.to)
           flightPose = null
+          if (wasTeleport) onTeleportFinished()
           onFlightEndedRestoreSsr()
           onNavigationStateChanged(walking != null, false)
         }
@@ -339,17 +423,24 @@ internal class VisualizationCameraRig(
       if (walkRight == 0.0 && walkForward == 0.0) return
       val delta = if (lastNavigationFrame == 0L) 0.0 else ((time - lastNavigationFrame) * 1e-9).coerceIn(0.0, 0.05)
       lastNavigationFrame = time
-      val walkSpeed = (baseSceneDistance * 0.16).coerceIn(4.2, 16.0)
+      val walkSpeed = if (isExterior) {
+        (baseSceneDistance * 0.06).coerceIn(2.6, 4.2)
+      } else {
+        (baseSceneDistance * 0.16).coerceIn(2.4, 4.5)
+      }
       val next = walk.moved(walkRight, walkForward, delta, walkSpeed)
       val nav = interiorNavigator
       if (nav != null) {
         val (safeX, safeZ) = nav.resolveMove(walk.x, walk.z, next.x, next.z)
         walking = next.copy(x = safeX, z = safeZ)
       } else {
-        val range = max(25.0, baseSceneDistance * 1.3)
+        val bc = movedBuildingCenter()
+        val range = max(45.0, baseSceneDistance * 1.6)
+        val minEyeY = if (isExterior) sceneFloorY + WALK_EYE_HEIGHT else next.y
         walking = next.copy(
-          x = next.x.coerceIn(center[0] - range, center[0] + range),
-          z = next.z.coerceIn(center[2] - range, center[2] + range),
+          x = next.x.coerceIn(bc[0] - range, bc[0] + range),
+          y = max(next.y, minEyeY),
+          z = next.z.coerceIn(bc[2] - range, bc[2] + range),
         )
       }
     } else if (!presentationMode && orbit.isCoasting) {
@@ -413,7 +504,11 @@ internal class VisualizationCameraRig(
         (pose.focusDistance * 0.04).coerceIn(0.06, 0.18)
       }
       val farPlane = if (isExterior) {
-        max(max(450.0, pose.focusDistance * 6.0), kotlin.math.min(baseSceneDistance * 2.6, 5500.0))
+        if (pose.walk) {
+          max(2200.0, baseSceneDistance * 10.0).coerceAtMost(10000.0)
+        } else {
+          max(max(2800.0, pose.focusDistance * 12.0), kotlin.math.min(baseSceneDistance * 10.0, 14000.0))
+        }
       } else {
         max(max(420.0, pose.focusDistance * 24.0), baseSceneDistance * 6.0)
       }

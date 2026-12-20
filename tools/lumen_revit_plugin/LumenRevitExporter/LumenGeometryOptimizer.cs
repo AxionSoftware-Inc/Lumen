@@ -260,9 +260,7 @@ namespace LumenRevitExporter
                             bool ds = repMat >= 0 && materials != null && repMat < materials.Count
                                 && (materials[repMat]?["doubleSided"]?.GetValue<bool>() ?? false);
                             bool protectFromQem = alphaMode != "OPAQUE" ||
-                                mName.Contains("glass", StringComparison.OrdinalIgnoreCase) ||
-                                mName.Contains("glaz", StringComparison.OrdinalIgnoreCase) ||
-                                mName.Contains("oyna", StringComparison.OrdinalIgnoreCase);
+                                IsProtectedArchitecturalMaterial(mName);
                             existingAcc = new BucketAccum
                             {
                                 FloorTag = fTag,
@@ -311,8 +309,8 @@ namespace LumenRevitExporter
             // Skip QEM on glass/transparent/masked buckets so thin door/window panes never collapse.
             var bucketsArr = bucketsMap.Values.Where(a => a.Indices.Count >= 3).ToArray();
             var finalizedSlots = new BucketGeometry?[bucketsArr.Length];
-            float qemRatio = overrideQemRatio ?? (totalInputTris >= 2_000_000 ? 0.30f : (totalInputTris >= 600_000 ? 0.42f : 0.65f));
-            float qemErr = overrideMaxError ?? (totalInputTris >= 2_000_000 ? 0.010f : 0.005f);
+            float qemRatio = overrideQemRatio ?? (totalInputTris >= 2_000_000 ? 0.50f : (totalInputTris >= 600_000 ? 0.62f : 0.80f));
+            float qemErr = overrideMaxError ?? (totalInputTris >= 2_000_000 ? 0.004f : (totalInputTris >= 600_000 ? 0.003f : 0.002f));
 
             System.Threading.Tasks.Parallel.For(0, bucketsArr.Length, i =>
             {
@@ -479,7 +477,14 @@ namespace LumenRevitExporter
                     AppendTransformedPrimitive(parsed, primNode, IdentityMatrix(), acc);
                     if (acc.Indices.Count < 3) continue;
                     var wb = BuildWeldedBucket(acc);
-                    if (wb.TriCount >= 350) wb = DecimateQem(wb, 0.55f, 0.004f);
+                    string matAlpha = origMat >= 0 && materials != null && origMat < materials.Count
+                        ? materials[origMat]?["alphaMode"]?.GetValue<string>() ?? "OPAQUE"
+                        : "OPAQUE";
+                    string matName = origMat >= 0 && materials != null && origMat < materials.Count
+                        ? materials[origMat]?["name"]?.GetValue<string>() ?? string.Empty
+                        : string.Empty;
+                    bool protectInst = matAlpha != "OPAQUE" || IsProtectedArchitecturalMaterial(matName);
+                    if (!protectInst && wb.TriCount >= 1200) wb = DecimateQem(wb, 0.78f, 0.002f);
                     canonPrims.Add(new GlbWriter.PrimitiveData
                     {
                         MaterialIndex = outMat,
@@ -1167,11 +1172,26 @@ namespace LumenRevitExporter
             return "Floor_01";
         }
 
+        private static bool IsProtectedArchitecturalMaterial(string matName)
+        {
+            if (string.IsNullOrWhiteSpace(matName)) return false;
+            string l = matName.ToLowerInvariant();
+            return l.Contains("glass") || l.Contains("glaz") || l.Contains("oyna") || l.Contains("shisha") ||
+                l.Contains("door") || l.Contains("eshik") || l.Contains("dver") ||
+                l.Contains("window") || l.Contains("deraza") || l.Contains("okno") || l.Contains("rom") ||
+                l.Contains("frame") || l.Contains("sash") || l.Contains("mullion") || l.Contains("curtain") ||
+                l.Contains("handle") || l.Contains("hinge") || l.Contains("rail") || l.Contains("balust") ||
+                l.Contains("vitraj") || l.Contains("стекло") || l.Contains("окно") || l.Contains("дверь");
+        }
+
         private static bool IsProtectedFromLevelSlicing(string nodeName)
         {
             if (string.IsNullOrWhiteSpace(nodeName)) return false;
             string l = nodeName.ToLowerInvariant();
             return l.Contains("_interior_") || l.Contains("_doors_") || l.Contains("_windows_") ||
+                l.Contains("_door") || l.Contains("_window") || l.Contains("_eshik") || l.Contains("_deraza") ||
+                l.Contains("_curtain") || l.Contains("_mullion") || l.Contains("_railing") || l.Contains("_balust") ||
+                l.Contains("_glass") || l.Contains("_glaz") || l.Contains("_vitraj") ||
                 l.Contains("_furniture_") || l.Contains("_lighting_") || l.Contains("_plumbing_") ||
                 l.Contains("_appliances_") || l.Contains("_casework_");
         }

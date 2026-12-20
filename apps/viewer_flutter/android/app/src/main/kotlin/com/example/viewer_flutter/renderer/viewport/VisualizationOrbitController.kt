@@ -207,9 +207,9 @@ internal class VisualizationOrbitController {
   }
 
   companion object {
-    internal const val ORBIT_SENSITIVITY = 0.0032
-    private const val MAX_INERTIA_RAD_PER_SEC = 4.5
-    private const val INERTIA_DAMPING = 7.5
+    internal const val ORBIT_SENSITIVITY = 0.0021
+    private const val MAX_INERTIA_RAD_PER_SEC = 3.2
+    private const val INERTIA_DAMPING = 8.2
     private const val INERTIA_STOP_EPS = 1e-3
   }
 }

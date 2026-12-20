@@ -48,6 +48,10 @@ internal class VisualizationChannelBridge(
     fun onRequestRender()
     fun setBackgroundCityEnabled(enabled: Boolean)
     fun configureBackgroundCity(heightScale: Float, roadsEnabled: Boolean, streetLightIntensity: Float)
+    fun getModelTransform(): Map<String, Any>
+    fun setModelTransform(x: Float, y: Float, z: Float, rotYDeg: Float, persist: Boolean = true): Map<String, Any>
+    fun resetModelTransform(): Map<String, Any>
+    fun snapModelToGround(): Map<String, Any>
   }
 
   private val lightingChannel: MethodChannel? = messenger?.let {
@@ -219,7 +223,9 @@ internal class VisualizationChannelBridge(
       }
       when (call.method) {
         "setWalk" -> {
-          val active = host.cameraRig.setWalk(call.arguments == true)
+          val enabling = call.arguments == true
+          if (enabling) host.touchController.moveMode = false
+          val active = host.cameraRig.setWalk(enabling)
           host.touchController.resetPointers()
           result.success(active)
         }
@@ -416,6 +422,29 @@ internal class VisualizationChannelBridge(
           publishPresentation(host.cameraRig.presentationMode)
           result.success(host.cameraRig.presentationMode)
         }
+        "setMoveMode" -> {
+          host.touchController.moveMode = call.arguments == true
+          host.touchController.resetPointers()
+          result.success(host.touchController.moveMode)
+        }
+        "getModelTransform" -> {
+          result.success(host.getModelTransform())
+        }
+        "setModelTransform" -> {
+          val args = call.arguments as? Map<*, *>
+          val x = (args?.get("x") as? Number)?.toFloat()?.takeIf { it.isFinite() } ?: 0f
+          val y = (args?.get("y") as? Number)?.toFloat()?.takeIf { it.isFinite() } ?: 0f
+          val z = (args?.get("z") as? Number)?.toFloat()?.takeIf { it.isFinite() } ?: 0f
+          val rotY = (args?.get("rotY") as? Number)?.toFloat()?.takeIf { it.isFinite() } ?: 0f
+          val persist = args?.get("persist") as? Boolean ?: true
+          result.success(host.setModelTransform(x, y, z, rotY, persist))
+        }
+        "resetModelTransform" -> {
+          result.success(host.resetModelTransform())
+        }
+        "snapModelToGround" -> {
+          result.success(host.snapModelToGround())
+        }
         else -> result.notImplemented()
       }
     }
@@ -431,6 +460,10 @@ internal class VisualizationChannelBridge(
 
   fun publishPresentation(enabled: Boolean) {
     navigationChannel?.invokeMethod("presentation", enabled)
+  }
+
+  fun publishModelTransform(transform: Map<String, Any>) {
+    navigationChannel?.invokeMethod("modelTransform", transform)
   }
 
   fun dispose() {

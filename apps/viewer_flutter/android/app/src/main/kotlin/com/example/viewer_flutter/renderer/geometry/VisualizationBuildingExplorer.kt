@@ -45,9 +45,12 @@ internal class VisualizationBuildingExplorer(
 
   private val floors: List<FloorNode>
   private val streamIndexByFloor: IntArray
+  private val chunkByFloor: Array<InteriorStreamingController.FloorChunkMetadata?>
   private val entityToFloorIndex = mutableMapOf<Int, Int>()
   private val floorStep: Float
+  private val maxExplodeOffsets: FloatArray
   private val workingTransform = FloatArray(16)
+  private var walkIsolationActive: Boolean = false
 
   val supportsExplode: Boolean
   var targetExplode: Float = 0f
@@ -105,6 +108,9 @@ internal class VisualizationBuildingExplorer(
       val wx = base[0] * c[0] + base[4] * c[1] + base[8] * c[2] + base[12]
       val wy = base[1] * c[0] + base[5] * c[1] + base[9] * c[2] + base[13]
       val wz = base[2] * c[0] + base[6] * c[1] + base[10] * c[2] + base[14]
+      val whx = abs(base[0]) * h[0] + abs(base[4]) * h[1] + abs(base[8]) * h[2]
+      val why = abs(base[1]) * h[0] + abs(base[5]) * h[1] + abs(base[9]) * h[2]
+      val whz = abs(base[2]) * h[0] + abs(base[6]) * h[1] + abs(base[10]) * h[2]
       val anchor = floorAnchors[name]
       discovered.add(
         FloorNode(
@@ -117,9 +123,9 @@ internal class VisualizationBuildingExplorer(
           centerX = wx,
           centerY = wy,
           centerZ = wz,
-          halfX = max(h[0], 0.5f),
-          halfY = max(h[1], 0.5f),
-          halfZ = max(h[2], 0.5f),
+          halfX = max(whx, 0.5f),
+          halfY = max(why, 0.5f),
+          halfZ = max(whz, 0.5f),
           anchorX = anchor?.getOrNull(0) ?: wx,
           anchorZ = anchor?.getOrNull(1) ?: wz,
         ),
@@ -172,6 +178,8 @@ internal class VisualizationBuildingExplorer(
     streamIndexByFloor = IntArray(floors.size) { i ->
       if (useNumbers && floors[i].number >= 0) floors[i].number else floors[i].streamFloorIndex
     }
+    val chunkMap = streamingChunks.associateBy { it.floorIndex }
+    chunkByFloor = Array(floors.size) { i -> chunkMap[streamIndexByFloor[i]] }
 
     // Attach `F<nn>_*` instanced nodes (doors, windows, railings, fixtures) to their floor.
     val numberToIndex = floors.withIndex().filter { it.value.number >= 0 }.associate { it.value.number to it.index }
@@ -194,12 +202,22 @@ internal class VisualizationBuildingExplorer(
     currentOffsets = FloatArray(floors.size)
     targetOffsets = FloatArray(floors.size)
 
-    val avgHeight = if (floors.size >= 2) {
-      ((floors.last().centerY - floors.first().centerY) / (floors.size - 1)).coerceAtLeast(2.2f)
+    val heights = floors.map { it.halfY * 2f }.sorted()
+    val medianHeight = if (heights.isNotEmpty()) {
+      heights[heights.size / 2].coerceIn(2.6f, 9.0f)
     } else {
-      3.5f
+      3.8f
     }
-    floorStep = max(avgHeight * 1.15f, 3.8f)
+    // Guarantee a uniform, unmistakable air gap between every consecutive floor pair,
+    // accounting for actual world-space [minY..maxY] bounds and any overlapping walls/mezzanines.
+    val desiredGap = max(medianHeight * 1.25f, 5.5f)
+    maxExplodeOffsets = FloatArray(floors.size)
+    for (i in 1 until floors.size) {
+      val prevTop = floors[i - 1].centerY + floors[i - 1].halfY + maxExplodeOffsets[i - 1]
+      val currBottom = floors[i].centerY - floors[i].halfY
+      maxExplodeOffsets[i] = max(prevTop + desiredGap - currBottom, maxExplodeOffsets[i - 1] + desiredGap)
+    }
+    floorStep = desiredGap
   }
 
   fun floorForEntity(entity: Int): Int? = entityToFloorIndex[entity]
@@ -217,18 +235,38 @@ internal class VisualizationBuildingExplorer(
 
   fun selectFloor(index: Int?) {
     selectedFloorIndex = index?.takeIf { it in floors.indices }
+    if (selectedFloorIndex == null) walkIsolationActive = false
+    recomputeTargets()
+  }
+
+  /**
+   * When walking inside a selected floor, hides all lower floors and floors above the immediate
+   * ceiling slab (and hides other floors' attached doors/railings/fixtures) for maximum GPU FPS.
+   */
+  fun setWalkIsolation(active: Boolean) {
+    if (walkIsolationActive == active) return
+    walkIsolationActive = active
     recomputeTargets()
   }
 
   private fun recomputeTargets() {
     val sel = selectedFloorIndex
     val rm = engine.renderableManager
-    val isExploded = targetExplode > 0.05f
+    val isExploded = targetExplode > 0.05f && !walkIsolationActive
     for (i in floors.indices) {
       val entity = floors[i].entity
-      // In Exploded View keep every floor visible and widen the gap around the selected floor;
-      // in cutaway mode (explode == 0) hide floors above the selected floor to expose its plan.
-      val visible = sel == null || isExploded || i <= sel
+      val visible = when {
+        sel == null -> true
+        walkIsolationActive -> i == sel || i == sel + 1
+        isExploded -> true
+        else -> i <= sel
+      }
+      val fixtureVisible = when {
+        sel == null -> true
+        walkIsolationActive -> i == sel
+        isExploded -> true
+        else -> i <= sel
+      }
       if (entity != 0) {
         val instance = rm.getInstance(entity)
         if (instance != 0) rm.setLayerMask(instance, 0xff, if (visible) 1 else 0)
@@ -236,17 +274,20 @@ internal class VisualizationBuildingExplorer(
       }
       attachedByFloor[i]?.forEach { att ->
         val ai = rm.getInstance(att.entity)
-        if (ai != 0) rm.setLayerMask(ai, 0xff, if (visible) 1 else 0)
-        onFloorVisibilityChanged(att.entity, visible)
+        if (ai != 0) rm.setLayerMask(ai, 0xff, if (fixtureVisible) 1 else 0)
+        onFloorVisibilityChanged(att.entity, fixtureVisible)
       }
-      val explodeOffset = i * floorStep * targetExplode
+      val explodeOffset = maxExplodeOffsets[i] * (if (walkIsolationActive) 0f else targetExplode)
       if (sel == null) {
         targetOffsets[i] = explodeOffset
+      } else if (walkIsolationActive) {
+        // Keep active floor and its ceiling slab anchored at their exact real elevations.
+        targetOffsets[i] = 0f
       } else if (i <= sel) {
         targetOffsets[i] = explodeOffset
       } else if (isExploded) {
         // Extra breathing room above the selected floor in Exploded View.
-        targetOffsets[i] = explodeOffset + floorStep * 1.35f
+        targetOffsets[i] = explodeOffset + floorStep * 1.1f
       } else {
         // Lift & hide upper floors above the selected floor in cutaway mode.
         targetOffsets[i] = explodeOffset + floorStep * 4.5f
@@ -336,8 +377,8 @@ internal class VisualizationBuildingExplorer(
     val targetY = (lowY + highY) * 0.5
     val halfStackY = max((highY - lowY) * 0.5, 4.0)
     val maxHoriz = floors.maxOf { max(it.halfX, it.halfZ) }.toDouble().coerceAtLeast(6.0)
-    val dist = max(maxHoriz * 2.35, halfStackY * 2.65)
-    val pitch = 0.28
+    val dist = max(maxHoriz * 2.65, halfStackY * 3.15)
+    val pitch = 0.24
     val flat = dist * cos(pitch)
     return VisualizationCameraPose(
       x = targetX + flat * cos(currentYaw),
@@ -350,34 +391,46 @@ internal class VisualizationBuildingExplorer(
     )
   }
 
-  /** Returns an approach pose just outside the floor's main tower looking inward. */
+  /** Returns an approach pose just outside the floor's real interior chunk looking inward. */
   fun approachPoseForFloor(index: Int, currentYaw: Double): VisualizationCameraPose? {
     val node = floors.getOrNull(index) ?: return null
-    val floorBottomY = (node.centerY - node.halfY + targetOffsets[index]).toDouble()
-    val eyeY = floorBottomY + kotlin.math.min(1.65, node.halfY * 1.15)
-    val cosY = kotlin.math.cos(currentYaw)
-    val sinY = kotlin.math.sin(currentYaw)
-    val approachDist = kotlin.math.min(max(node.halfX, node.halfZ).toDouble() * 0.45, 32.0).coerceAtLeast(4.0)
+    val chunk = chunkByFloor.getOrNull(index)
+    val anchorX = (chunk?.centerX ?: node.anchorX).toDouble()
+    val anchorZ = (chunk?.centerZ ?: node.anchorZ).toDouble()
+    val slabBottomY = (chunk?.minY ?: (node.centerY - node.halfY)).toDouble() + targetOffsets[index]
+    val maxY = (chunk?.maxY ?: (node.centerY + node.halfY)).toDouble() + targetOffsets[index]
+    val eyeY = (slabBottomY + 1.65).coerceAtMost(maxY - 0.35).coerceAtLeast(slabBottomY + 0.85)
+    val cosY = cos(currentYaw)
+    val sinY = sin(currentYaw)
+    val span = max(chunk?.halfX ?: node.halfX, chunk?.halfZ ?: node.halfZ).toDouble()
+    val approachDist = kotlin.math.min(span * 0.55, 16.0).coerceAtLeast(4.0)
     return VisualizationCameraPose(
-      x = node.anchorX.toDouble() + cosY * approachDist,
-      y = eyeY + node.halfY * 0.25,
-      z = node.anchorZ.toDouble() + sinY * approachDist,
+      x = anchorX + cosY * approachDist,
+      y = eyeY + 0.45,
+      z = anchorZ + sinY * approachDist,
       yaw = currentYaw,
-      pitch = 0.06,
+      pitch = 0.04,
       focusDistance = 2.5,
       walk = false,
     )
   }
 
-  /** Returns a first-person walk pose inside the selected floor at human eye height. */
+  /**
+   * Returns a first-person walk pose inside the selected floor's actual interior slab
+   * at human eye height (1.65m above the real floor chunk bottom).
+   */
   fun walkPoseForFloor(index: Int, currentYaw: Double): VisualizationCameraPose? {
     val node = floors.getOrNull(index) ?: return null
-    val floorBottomY = (node.centerY - node.halfY + targetOffsets[index]).toDouble()
-    val eyeY = floorBottomY + kotlin.math.min(1.65, node.halfY * 1.15)
+    val chunk = chunkByFloor.getOrNull(index)
+    val anchorX = (chunk?.centerX ?: node.anchorX).toDouble()
+    val anchorZ = (chunk?.centerZ ?: node.anchorZ).toDouble()
+    val slabBottomY = (chunk?.minY ?: (node.centerY - node.halfY)).toDouble() + targetOffsets[index]
+    val maxY = (chunk?.maxY ?: (node.centerY + node.halfY)).toDouble() + targetOffsets[index]
+    val eyeY = (slabBottomY + 1.65).coerceAtMost(maxY - 0.35).coerceAtLeast(slabBottomY + 0.85)
     return VisualizationCameraPose(
-      x = node.anchorX.toDouble(),
+      x = anchorX,
       y = eyeY,
-      z = node.anchorZ.toDouble(),
+      z = anchorZ,
       yaw = currentYaw,
       pitch = 0.0,
       focusDistance = 1.0,

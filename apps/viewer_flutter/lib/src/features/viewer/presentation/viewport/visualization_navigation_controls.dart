@@ -16,6 +16,8 @@ class VisualizationNavigationControls extends StatefulWidget {
     this.onExportProgress,
     this.onExportCooling,
     this.onPresentationChanged,
+    this.onWalkChanged,
+    this.onModelTransformChanged,
     super.key,
   });
 
@@ -29,6 +31,8 @@ class VisualizationNavigationControls extends StatefulWidget {
   final ValueChanged<double>? onExportProgress;
   final ValueChanged<bool>? onExportCooling;
   final ValueChanged<bool>? onPresentationChanged;
+  final ValueChanged<bool>? onWalkChanged;
+  final ValueChanged<Map<Object?, Object?>>? onModelTransformChanged;
 
   @override
   State<VisualizationNavigationControls> createState() =>
@@ -64,12 +68,19 @@ class _VisualizationNavigationControlsState
         widget.onPresentationChanged?.call(call.arguments == true);
         return;
       }
+      if (call.method == 'modelTransform') {
+        final map = call.arguments as Map<Object?, Object?>?;
+        if (map != null) widget.onModelTransformChanged?.call(map);
+        return;
+      }
       if (call.method != 'state') return;
       final state = call.arguments as Map<Object?, Object?>;
+      final nextWalk = state['walk'] == true;
       setState(() {
-        _walking = state['walk'] == true;
+        _walking = nextWalk;
         _flying = state['flying'] == true;
       });
+      widget.onWalkChanged?.call(nextWalk);
       if (_rooms.isEmpty) unawaited(_loadRooms());
     });
     Future.delayed(const Duration(milliseconds: 600), () {

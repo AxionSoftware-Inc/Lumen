@@ -361,8 +361,22 @@ namespace LumenRevitExporter
 
             bool isInterior = IsInteriorCategory(bic);
             bool isFloorSlab = bic == BuiltInCategory.OST_Floors;
-            bool protectFromSlicing = isInterior || bic is BuiltInCategory.OST_Doors or BuiltInCategory.OST_Windows;
+            bool parentProtected = _elementStack.Count > 0 && _elementStack.Peek().ProtectFromSlicing;
             string catTag = FormatCategoryTag(bic, elem.Category?.Name);
+            string catLower = catTag.ToLowerInvariant();
+            bool isOpeningOrDetail = bic is BuiltInCategory.OST_Doors
+                or BuiltInCategory.OST_Windows
+                or BuiltInCategory.OST_CurtainWallPanels
+                or BuiltInCategory.OST_CurtainWallMullions
+                or BuiltInCategory.OST_StairsRailing
+                || catLower.Contains("door") || catLower.Contains("window")
+                || catLower.Contains("eshik") || catLower.Contains("deraza")
+                || catLower.Contains("curtain") || catLower.Contains("mullion")
+                || catLower.Contains("glass") || catLower.Contains("glaz")
+                || catLower.Contains("vitraj") || catLower.Contains("railing")
+                || catLower.Contains("baluster");
+            if (isOpeningOrDetail) isInterior = false;
+            bool protectFromSlicing = parentProtected || isInterior || isOpeningOrDetail;
             string floorTag = ResolveFloorTag(doc, elem);
 
             if (bic is BuiltInCategory.OST_Doors or BuiltInCategory.OST_Windows or BuiltInCategory.OST_CurtainWallPanels or BuiltInCategory.OST_CurtainWallMullions)

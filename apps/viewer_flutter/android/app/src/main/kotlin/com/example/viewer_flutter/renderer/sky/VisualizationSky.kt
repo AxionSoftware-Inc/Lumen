@@ -357,12 +357,13 @@ private const val PROCEDURAL_SKY_SHADER = """
     highp float sunGap = max(0.0, 1.0 - alignment);
     float skyGradient = 1.0 - exp2(-elevation * mix(7.5, 3.8, haze));
     float phase = 0.84 + 0.16 * alignment * alignment;
-    // Preserve the exact horizon color used by the ground fog.
+    // Preserve the exact horizon color used by Filament's ground fog at ray.y == 0
+    // so the infinite ground plain melts seamlessly into the sky with zero seam.
     float3 sky = mix(materialParams.horizon, materialParams.zenith * phase, skyGradient);
-    float above = smoothstep(0.0, 0.035, ray.y);
+    float above = smoothstep(0.0, 0.085, ray.y);
     float sunsetCone = 1.0 / (1.0 + 12.0 * sunGap * sunGap);
-    sky += materialParams.sunset * glow * sunsetCone * exp2(-6.0 * elevation) * above;
-    float duskBand = smoothstep(0.012, 0.075, elevation) * (1.0 - smoothstep(0.09, 0.29, elevation));
+    sky += materialParams.sunset * glow * sunsetCone * exp2(-5.5 * elevation) * above;
+    float duskBand = smoothstep(0.015, 0.085, elevation) * (1.0 - smoothstep(0.10, 0.32, elevation));
     sky += float3(0.20, 0.085, 0.135) * glow * duskBand * smoothstep(0.1, 0.85, -alignment);
 
     // Mie forward-scattering halo + realistic glowing solar disc and corona.
@@ -401,7 +402,7 @@ private const val PROCEDURAL_SKY_SHADER = """
       float base = texture(materialParams_cloudNoise, lowPlane).r;
       float threshold = mix(0.73, 0.32, cloudCover);
       float body = smoothstep(threshold, threshold + 0.17, base);
-      float perspective = smoothstep(0.015, mix(0.14, 0.25, haze), ray.y);
+      float perspective = smoothstep(0.02, mix(0.20, 0.34, haze), ray.y);
       float opacity = body * perspective * coverage * 0.97;
       if (opacity > 0.002) {
         float towardSun = texture(materialParams_cloudNoise,

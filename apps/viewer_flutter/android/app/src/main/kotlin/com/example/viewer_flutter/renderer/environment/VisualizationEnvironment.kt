@@ -25,14 +25,17 @@ internal class VisualizationEnvironment(
   bounds: Box,
   private val castEntourageShadows: Boolean = true,
   private val includeEntourage: Boolean = true,
+  groundPlacement: GroundLevelDetector.GroundPlacement? = null,
 ) {
   private val skyModule = VisualizationSky(engine, scene)
   private val center = bounds.center
   private val half = bounds.halfExtent
   private val siteSize = maxOf(half[0], half[2], 1f)
   private val lightScale = (siteSize / 16f).coerceIn(1f, 18f)
-  val groundY = center[1] - half[1] - (siteSize * 0.0006f).coerceIn(0.008f, 0.08f)
-  private val extent = maxOf(siteSize * 140f, 3000f)
+  val groundY = groundPlacement?.groundY ?: (center[1] - half[1] - (siteSize * 0.0002f).coerceIn(0.002f, 0.015f))
+  val hasBasement = groundPlacement?.hasBasement == true
+  private val baseCutoutRect: GroundLevelDetector.CutoutRect? = groundPlacement?.cutoutRect
+  private val extent = maxOf(siteSize * 200f, 12000f)
   private val roadEdge = half[2] + 3.6f
   private val foliageModule = VisualizationFoliage(engine, scene, center, half, groundY, roadEdge, castEntourageShadows)
   private val renderables = mutableListOf<Int>()
@@ -50,6 +53,8 @@ internal class VisualizationEnvironment(
   private var lightStrength = 0f
   private var lastAtmosphereStrength = 0f
   private var ground: MaterialInstance? = null
+  private var groundEntity: Int = 0
+  private var lastSurface: String = "site"
   private var scattering: MaterialInstance? = null
   private val scatteringEntities = mutableListOf<Int>()
 
@@ -59,18 +64,28 @@ internal class VisualizationEnvironment(
     skyModule.load()
 
     if (includeEntourage) {
-      ground = material("LumenSiteGround", MaterialBuilder.Shading.LIT, "ground|uv0|${GROUND_SHADER.length}|v1") {
+      ground = material("LumenSiteGround", MaterialBuilder.Shading.LIT, "ground|uv0|cut|${GROUND_SHADER.length}|v2") {
         require(MaterialBuilder.VertexAttribute.UV0)
         uniformParameter(MaterialBuilder.UniformType.FLOAT2, "footprint")
         uniformParameter(MaterialBuilder.UniformType.FLOAT, "roadEdge")
         uniformParameter(MaterialBuilder.UniformType.FLOAT, "surface")
         uniformParameter(MaterialBuilder.UniformType.FLOAT3, "grassTint")
+        uniformParameter(MaterialBuilder.UniformType.FLOAT, "cutoutEnabled")
+        uniformParameter(MaterialBuilder.UniformType.FLOAT4, "cutoutRect")
         material(GROUND_SHADER)
       }.apply {
         setParameter("footprint", half[0], half[2])
         setParameter("roadEdge", roadEdge)
+        val r = baseCutoutRect
+        if (hasBasement && r != null) {
+          setParameter("cutoutEnabled", 1f)
+          setParameter("cutoutRect", r.minX - center[0], r.minZ - center[2], r.maxX - center[0], r.maxZ - center[2])
+        } else {
+          setParameter("cutoutEnabled", 0f)
+          setParameter("cutoutRect", 0f, 0f, 0f, 0f)
+        }
       }
-      quad(floatArrayOf(
+      groundEntity = quad(floatArrayOf(
         center[0] - extent, groundY, center[2] - extent, -extent, -extent,
         center[0] + extent, groundY, center[2] - extent,  extent, -extent,
         center[0] + extent, groundY, center[2] + extent,  extent,  extent,
@@ -85,11 +100,25 @@ internal class VisualizationEnvironment(
     }
   }
 
+  /** Shifts the basement ground-plane cutout hole whenever the user moves the building horizontally. */
+  fun setCutoutOffset(offsetX: Float, offsetZ: Float) {
+    val r = baseCutoutRect ?: return
+    if (!hasBasement) return
+    ground?.setParameter(
+      "cutoutRect",
+      r.minX - center[0] + offsetX,
+      r.minZ - center[2] + offsetZ,
+      r.maxX - center[0] + offsetX,
+      r.maxZ - center[2] + offsetZ,
+    )
+  }
+
   fun setInteriorBackdrop(mode: String) {
     skyModule.setBackdropMode(mode)
   }
 
   fun setSurface(surface: String) {
+    lastSurface = surface
     ground?.setParameter("surface", when (surface) {
       "plaza" -> 3f
       "grass" -> 1f
@@ -98,7 +127,7 @@ internal class VisualizationEnvironment(
     })
     if (!includeEntourage) return
     val manager = engine.renderableManager
-    foliageModule.setVisible(surface != "sand")
+    foliageModule.setVisible(!interiorOccupancy && surface != "sand")
     streetVisible = surface == "site"
     val entityMask = if (streetVisible && !interiorOccupancy) 1 else 0
     for (entity in cars + lampMeshes) {
@@ -114,6 +143,13 @@ internal class VisualizationEnvironment(
     val entityMask = if (streetVisible && !interiorOccupancy) 1 else 0
     for (entity in cars + lampMeshes) {
       manager.setLayerMask(manager.getInstance(entity), 0xff, entityMask)
+    }
+    // Hide heavy exterior foliage and props while inside an interior floor, but keep
+    // the ground plane visible so buildings never appear to float over empty sky.
+    foliageModule.setVisible(!interiorOccupancy && lastSurface != "sand")
+    if (groundEntity != 0) {
+      val gi = manager.getInstance(groundEntity)
+      if (gi != 0) manager.setLayerMask(gi, 0xff, 1)
     }
     updateStreetLights(lightStrength)
     val scatterMask = if (!interiorOccupancy && lastAtmosphereStrength > 0.001f) 1 else 0
@@ -186,7 +222,7 @@ internal class VisualizationEnvironment(
   }
 
   fun updateCamera(pose: VisualizationCameraPose, aspect: Double, yShift: Double = 0.0) {
-    if (includeEntourage) foliageModule.updateCamera(pose)
+    if (includeEntourage && !interiorOccupancy) foliageModule.updateCamera(pose)
     skyModule.updateCamera(pose.yaw, pose.pitch, aspect, yShift)
   }
 
@@ -253,7 +289,7 @@ internal class VisualizationEnvironment(
     return mat.createInstance().also(instances::add)
   }
 
-  private fun quad(data: FloatArray, box: Box, material: MaterialInstance, groundPlane: Boolean) {
+  private fun quad(data: FloatArray, box: Box, material: MaterialInstance, groundPlane: Boolean): Int {
     val stride = if (groundPlane) 36 else 20
     val bytes = ByteBuffer.allocateDirect(4 * stride).order(ByteOrder.nativeOrder())
     for (offset in data.indices step 5) {
@@ -273,7 +309,7 @@ internal class VisualizationEnvironment(
     val vb = builder.build(engine).also { it.setBufferAt(engine, 0, bytes); vertices.add(it) }
     val faces = if (groundPlane) shortArrayOf(0, 2, 1, 0, 3, 2) else shortArrayOf(0, 1, 2, 0, 2, 3)
     val ib = indexBuffer(faces)
-    addRenderable(vb, ib, material, box, isSky = !groundPlane)
+    return addRenderable(vb, ib, material, box, isSky = !groundPlane)
   }
 
   private fun indexBuffer(faces: ShortArray): IndexBuffer {
@@ -428,6 +464,13 @@ private const val GROUND_SHADER = SURFACE_RELIEF_SHADER + """
   }
   void material(inout MaterialInputs material) {
     highp float2 p = getUV0();
+    // Punch a clean opening in the site ground plane over basement footprints so grass/paving
+    // never slices through underground floors or stairs.
+    if (materialParams.cutoutEnabled > 0.5 &&
+        p.x > materialParams.cutoutRect.x && p.x < materialParams.cutoutRect.z &&
+        p.y > materialParams.cutoutRect.y && p.y < materialParams.cutoutRect.w) {
+      discard;
+    }
     highp float pixel = max(length(dFdx(p)), length(dFdy(p)));
     float broad = noiseAt(p * 0.16);
     float3 grit = surfaceGrain(p, 18.0, pixel);
@@ -473,10 +516,16 @@ private const val GROUND_SHADER = SURFACE_RELIEF_SHADER + """
       slope = mix(slope, stone.yz * 0.042 + grit.yz * 0.018 + tileSeamSlope * 0.095, paved);
       slope = mix(slope, grit.yz * 0.055 + stone.yz * 0.015, asphalt);
     }
-    material.normal = horizontalBump(slope);
+    material.normal = horizontalBump(slope * (1.0 - smoothstep(65.0, 380.0, length(p))));
+    float farBlend = smoothstep(85.0, 520.0, length(p));
+    // Smooth distant ground tone and kill micro-noise/road moire so the plain recedes
+    // seamlessly toward the horizon fog without dark bands or sharp shimmering lines.
+    float3 distantTone = mix(float3(0.056, 0.062, 0.041) * materialParams.grassTint, float3(0.095, 0.100, 0.092), 0.35);
+    color = mix(color, distantTone, farBlend * 0.62);
+    roughness = mix(roughness, 0.96, farBlend);
     prepareMaterial(material);
     material.baseColor = float4(color, 1.0);
     material.roughness = roughness;
-    material.reflectance = 0.32;
+    material.reflectance = mix(0.32, 0.12, farBlend);
   }
 """

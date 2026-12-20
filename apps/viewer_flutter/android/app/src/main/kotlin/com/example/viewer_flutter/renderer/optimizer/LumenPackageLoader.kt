@@ -2,6 +2,7 @@ package com.example.viewer_flutter.renderer.optimizer
 
 import android.content.Context
 import android.util.Log
+import com.example.viewer_flutter.renderer.environment.GroundLevelDetector
 import com.example.viewer_flutter.renderer.geometry.ExteriorHlodStreamingController
 import com.example.viewer_flutter.renderer.geometry.InteriorStreamingController
 import org.json.JSONObject
@@ -30,6 +31,7 @@ internal object LumenPackageLoader {
     cachedTexMap: File,
     cachedStreamMeta: File,
     cachedHlodMeta: File,
+    cachedLevelsMeta: File,
     streamDir: File,
     onProgress: (stage: String, fraction: Float) -> Unit,
   ): VisualizationAutoOptimizer.OptimizedModel? {
@@ -144,6 +146,8 @@ internal object LumenPackageLoader {
           }
         }
 
+        val levels = GroundLevelDetector.parseLevelJsonArray(manifest.optJSONArray("levels"))
+
         VisualizationAutoOptimizer.writeMetadataOnlyAtomically(
           anchorsTarget = cachedAnchors,
           texMapTarget = cachedTexMap,
@@ -153,6 +157,8 @@ internal object LumenPackageLoader {
           bindings = shellBindings,
           chunks = floorChunks,
           hlodSectors = hlodSectors,
+          levelsTarget = cachedLevelsMeta,
+          levels = levels,
         )
 
         val mappedShell = RandomAccessFile(cachedGlb, "r").use { raf ->
@@ -163,7 +169,7 @@ internal object LumenPackageLoader {
         Log.i(
           TAG,
           "LumenPackageLoader instant-opened ${pkgFile.name} in ${ms}ms " +
-            "(shell=${cachedGlb.length() / 1024}KB, hlod=${hlodSectors.size}, floors=${floorChunks.size}, tex=${shellBindings.size})",
+            "(shell=${cachedGlb.length() / 1024}KB, hlod=${hlodSectors.size}, floors=${floorChunks.size}, tex=${shellBindings.size}, levels=${levels.size})",
         )
 
         VisualizationAutoOptimizer.OptimizedModel(
@@ -172,6 +178,7 @@ internal object LumenPackageLoader {
           shellTexBindings = shellBindings,
           streamingChunks = floorChunks,
           hlodSectors = hlodSectors,
+          levels = levels,
           fromCache = false,
           preOptimized = true,
         )

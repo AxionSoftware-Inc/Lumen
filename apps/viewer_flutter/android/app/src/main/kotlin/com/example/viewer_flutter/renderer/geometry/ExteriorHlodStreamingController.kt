@@ -75,10 +75,21 @@ internal class ExteriorHlodStreamingController(
     val asset: FilamentAsset,
     var resources: ResourceLoader?,
     val layout: VisualizationGlbMaterials?,
+    val rootBaseTransform: FloatArray,
     val clayOverride: ClayMaterialOverride = ClayMaterialOverride(engine),
     var boundTextures: GlbCompressedTexturePipeline.BoundTextures? = null,
     var attached: Boolean = false,
   ) {
+    fun applyModelTransform(parent: FloatArray?) {
+      val tm = engine.transformManager
+      val root = asset.root
+      val ti = tm.getInstance(root)
+      if (ti != 0) {
+        val out = if (parent != null) multiplyMat4ColMajor(parent, rootBaseTransform) else rootBaseTransform
+        tm.setTransform(ti, out)
+      }
+    }
+
     fun updateLoad(allowAttach: Boolean): Boolean {
       val rl = resources ?: return false
       rl.asyncUpdateLoad()
@@ -96,6 +107,7 @@ internal class ExteriorHlodStreamingController(
         onApplySectorMaterials?.invoke(asset, layout)
         applyShadowAndClayState()
         asset.releaseSourceData()
+        applyModelTransform(modelMatrix)
         if (!attached) {
           scene.addEntities(asset.entities)
           attached = true
@@ -177,6 +189,16 @@ internal class ExteriorHlodStreamingController(
   private var lastDesired: Set<Int> = emptySet()
   private var clayModeEnabled = false
   private var disposed = false
+  private var modelMatrix: FloatArray? = null
+
+  fun setModelTransform(matrix: FloatArray?) {
+    modelMatrix = matrix?.copyOf()
+    for (sector in loaded.values) {
+      if (sector.resources == null) {
+        sector.applyModelTransform(modelMatrix)
+      }
+    }
+  }
 
   val maxActiveLod0: Int = if (sectors.size <= 4) 2 else 3
   val activeLod0Count: Int get() = loaded.values.count { it.attached }
@@ -258,18 +280,8 @@ internal class ExteriorHlodStreamingController(
     val camY = pose.y.toFloat()
     val camZ = pose.z.toFloat()
     if (cameraInsideInterior) {
-      val containing = sectors.filter { s ->
-        abs(camX - s.centerX) <= s.halfX &&
-          abs(camY - s.centerY) <= s.halfY &&
-          abs(camZ - s.centerZ) <= s.halfZ
-      }
-      val chosen = containing.minByOrNull { s ->
-        val dx = camX - s.centerX
-        val dy = camY - s.centerY
-        val dz = camZ - s.centerZ
-        dx * dx + dy * dy + dz * dz
-      }
-      return chosen?.let { setOf(it.sectorId) } ?: emptySet()
+      // Evict all exterior LOD0 chunks back to lightweight proxies when inside an interior.
+      return emptySet()
     }
     val fwdX = (-cos(pose.yaw)).toFloat()
     val fwdZ = (-sin(pose.yaw)).toFloat()
@@ -375,6 +387,10 @@ internal class ExteriorHlodStreamingController(
           }
           val res = ResourceLoader(engine)
           res.asyncBeginLoad(asset)
+          val tm = engine.transformManager
+          val rootBase = FloatArray(16).apply { this[0] = 1f; this[5] = 1f; this[10] = 1f; this[15] = 1f }
+          val ti = tm.getInstance(asset.root)
+          if (ti != 0) tm.getTransform(ti, rootBase)
           loaded[meta.sectorId] = LoadedHlodSector(
             meta = meta,
             materials = materials,
@@ -383,6 +399,7 @@ internal class ExteriorHlodStreamingController(
             asset = asset,
             resources = res,
             layout = layout,
+            rootBaseTransform = rootBase,
           )
           onSectorReady()
         }.onFailure { err ->
@@ -402,5 +419,18 @@ internal class ExteriorHlodStreamingController(
 
   companion object {
     private const val TAG = "LumenSample"
+
+    private fun multiplyMat4ColMajor(a: FloatArray, b: FloatArray): FloatArray {
+      val out = FloatArray(16)
+      for (col in 0..3) {
+        val c4 = col * 4
+        val b0 = b[c4]; val b1 = b[c4 + 1]; val b2 = b[c4 + 2]; val b3 = b[c4 + 3]
+        out[c4] = a[0] * b0 + a[4] * b1 + a[8] * b2 + a[12] * b3
+        out[c4 + 1] = a[1] * b0 + a[5] * b1 + a[9] * b2 + a[13] * b3
+        out[c4 + 2] = a[2] * b0 + a[6] * b1 + a[10] * b2 + a[14] * b3
+        out[c4 + 3] = a[3] * b0 + a[7] * b1 + a[11] * b2 + a[15] * b3
+      }
+      return out
+    }
   }
 }

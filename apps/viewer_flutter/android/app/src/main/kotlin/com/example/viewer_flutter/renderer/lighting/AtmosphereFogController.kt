@@ -41,7 +41,7 @@ internal object AtmosphereFogController {
     view.fogOptions = View.FogOptions().apply {
       enabled = isExterior
       val fogStart = if (isExterior) {
-        (baseSceneDistance * 0.19).toFloat().coerceIn(3f, 65f)
+        (baseSceneDistance * 0.50).toFloat().coerceIn(12f, 95f)
       } else {
         (baseSceneDistance * 3.4).toFloat().coerceIn(7.8f, 10.5f)
       }
@@ -54,13 +54,15 @@ internal object AtmosphereFogController {
       }
       density = if (horizon != null) {
         val seasonalHaze = when (season) {
-          "winter" -> 1.25
-          "autumn" -> 1.12
+          "winter" -> 1.28
+          "autumn" -> 1.15
           else -> 1.0
         }
         val haze = skyHaze.coerceIn(0f, 1f)
         if (isExterior) {
-          ((0.095 + 0.68 * haze * haze) * seasonalHaze / baseSceneDistance.coerceAtLeast(45.0)).toFloat()
+          // Calibrated so buildings stay razor sharp while ground dissolves to >99% horizon mist
+          // well before the 2.2-14km far clip plane (eliminates the hard cut-off horizon line).
+          ((0.26 + 0.92 * haze * haze) * seasonalHaze / maxOf(baseSceneDistance * 1.15, 85.0)).toFloat()
         } else {
           ((0.065 + 0.65 * haze * haze) * seasonalHaze / 36.0).toFloat()
         }
@@ -71,7 +73,13 @@ internal object AtmosphereFogController {
       }
       color = if (horizon != null) {
         height = groundY
-        heightFalloff = (1.6 / baseSceneDistance.coerceAtLeast(55.0)).toFloat()
+        // Gentle height falloff so high elevated orbit views keep continuous aerial perspective
+        // instead of punching through fog and exposing a dark slab edge at the horizon.
+        heightFalloff = if (isExterior) {
+          (0.24 / baseSceneDistance.coerceAtLeast(90.0)).toFloat().coerceIn(0.0004f, 0.0036f)
+        } else {
+          (1.6 / baseSceneDistance.coerceAtLeast(55.0)).toFloat()
+        }
         inScatteringSize = -1f
         val luminance = (iblIntensity * sensitivity / (100f * 1.2f * 16f * 16f * 125f)).coerceAtLeast(0.01f)
         val exteriorWash = if (isExterior) 1.0f else 1.12f

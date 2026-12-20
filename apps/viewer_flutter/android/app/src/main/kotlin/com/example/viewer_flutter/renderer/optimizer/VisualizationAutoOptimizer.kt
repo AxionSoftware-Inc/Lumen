@@ -1,4 +1,5 @@
 package com.example.viewer_flutter.renderer.optimizer
+import com.example.viewer_flutter.renderer.environment.GroundLevelDetector
 import com.example.viewer_flutter.renderer.geometry.ExteriorHlodStreamingController
 import com.example.viewer_flutter.renderer.geometry.InteriorStreamingController
 
@@ -35,11 +36,12 @@ internal object VisualizationAutoOptimizer {
     val shellTexBindings: List<GlbCompressedTexturePipeline.BoundSlot> = emptyList(),
     val streamingChunks: List<InteriorStreamingController.FloorChunkMetadata> = emptyList(),
     val hlodSectors: List<ExteriorHlodStreamingController.HlodSectorMetadata> = emptyList(),
+    val levels: List<GroundLevelDetector.LevelDatum> = emptyList(),
     val fromCache: Boolean,
     val preOptimized: Boolean,
   )
 
-  private const val CACHE_VERSION = "opt_v29_pbr_fix"
+  private const val CACHE_VERSION = "opt_v30_ground_doors"
   private const val MAX_CACHE_BYTES = 320L * 1024L * 1024L
 
   fun optimizeFromFile(
@@ -58,10 +60,11 @@ internal object VisualizationAutoOptimizer {
     val cachedTexMap = File(cacheDir, "$key.ltexmap.json")
     val cachedStreamMeta = File(cacheDir, "$key.stream.json")
     val cachedHlodMeta = File(cacheDir, "$key.hlod.json")
+    val cachedLevelsMeta = File(cacheDir, "$key.levels.json")
     val streamDir = File(cacheDir, "stream_$key")
 
     // Fast path 1: Already cached in `lumen_opt_cache` (<10ms mmap)
-    readFromCache(cachedGlb, cachedAnchors, cachedTexMap, cachedStreamMeta, cachedHlodMeta, streamDir, key, onProgress)
+    readFromCache(cachedGlb, cachedAnchors, cachedTexMap, cachedStreamMeta, cachedHlodMeta, cachedLevelsMeta, streamDir, key, onProgress)
       ?.let { return it }
 
     // Fast path 2: Pre-baked `.lumenpkg` PC package (no optimization, ~1-2s extract & mmap)
@@ -76,6 +79,7 @@ internal object VisualizationAutoOptimizer {
         cachedTexMap = cachedTexMap,
         cachedStreamMeta = cachedStreamMeta,
         cachedHlodMeta = cachedHlodMeta,
+        cachedLevelsMeta = cachedLevelsMeta,
         streamDir = streamDir,
         onProgress = onProgress,
       )?.let { loaded ->
@@ -139,6 +143,7 @@ internal object VisualizationAutoOptimizer {
     cachedTexMap: File,
     cachedStreamMeta: File,
     cachedHlodMeta: File,
+    cachedLevelsMeta: File,
     streamDir: File,
     key: String,
     onProgress: (stage: String, fraction: Float) -> Unit,
@@ -156,6 +161,7 @@ internal object VisualizationAutoOptimizer {
     val texBindings = readTexBindings(cachedTexMap)
     val streamChunks = readStreamChunks(cachedStreamMeta, streamDir)
     val hlodSectors = readHlodSectors(cachedHlodMeta, streamDir)
+    val levels = readLevels(cachedLevelsMeta)
     val texCacheDir = File(cachedGlb.parentFile, "tex")
     val atlasPagesAvailable = (texBindings + streamChunks.flatMap { it.texBindings } + hlodSectors.flatMap { it.texBindings })
       .filter { it.maxMipLevels != Int.MAX_VALUE }
@@ -164,7 +170,7 @@ internal object VisualizationAutoOptimizer {
     onProgress("Sahna tayyorlanmoqda…", 0.90f)
     Log.i(
       "LumenSample",
-      "AutoOptimizer cache hit ($key): ${cachedGlb.length() / 1024}KB (streamChunks=${streamChunks.size}, hlodSectors=${hlodSectors.size}, compressedTex=${texBindings.size})",
+      "AutoOptimizer cache hit ($key): ${cachedGlb.length() / 1024}KB (streamChunks=${streamChunks.size}, hlodSectors=${hlodSectors.size}, compressedTex=${texBindings.size}, levels=${levels.size})",
     )
     return OptimizedModel(
       buffer = mapped,
@@ -172,6 +178,7 @@ internal object VisualizationAutoOptimizer {
       shellTexBindings = texBindings,
       streamingChunks = streamChunks,
       hlodSectors = hlodSectors,
+      levels = levels,
       fromCache = true,
       preOptimized = true,
     )
@@ -193,10 +200,13 @@ internal object VisualizationAutoOptimizer {
     val cachedTexMap = File(cacheDir, "$key.ltexmap.json")
     val cachedStreamMeta = File(cacheDir, "$key.stream.json")
     val cachedHlodMeta = File(cacheDir, "$key.hlod.json")
+    val cachedLevelsMeta = File(cacheDir, "$key.levels.json")
     val streamDir = File(cacheDir, "stream_$key")
 
-    readFromCache(cachedGlb, cachedAnchors, cachedTexMap, cachedStreamMeta, cachedHlodMeta, streamDir, key, onProgress)
+    readFromCache(cachedGlb, cachedAnchors, cachedTexMap, cachedStreamMeta, cachedHlodMeta, cachedLevelsMeta, streamDir, key, onProgress)
       ?.let { return it }
+
+    val sourceLevels = runCatching { GroundLevelDetector.readGlbLevels(sourceBytes) }.getOrDefault(emptyList())
 
     onProgress("Model tahlil qilinmoqda…", 0.12f)
     // Stage 1: Extract interior furnishings into per-floor streaming chunks BEFORE floor slicing
@@ -381,6 +391,8 @@ internal object VisualizationAutoOptimizer {
           bindings = shellBindings,
           chunks = finalChunks,
           hlodSectors = finalHlodSectors,
+          levels = sourceLevels,
+          levelsTarget = cachedLevelsMeta,
         )
         pruneCacheIfNeeded(cacheDir, keepFile = cachedGlb)
       }.onFailure { error ->
@@ -399,6 +411,7 @@ internal object VisualizationAutoOptimizer {
       shellTexBindings = shellBindings,
       streamingChunks = finalChunks,
       hlodSectors = finalHlodSectors,
+      levels = sourceLevels,
       fromCache = false,
       preOptimized = true,
     )
@@ -457,9 +470,11 @@ internal object VisualizationAutoOptimizer {
     bindings: List<GlbCompressedTexturePipeline.BoundSlot>,
     chunks: List<InteriorStreamingController.FloorChunkMetadata>,
     hlodSectors: List<ExteriorHlodStreamingController.HlodSectorMetadata>,
+    levels: List<GroundLevelDetector.LevelDatum> = emptyList(),
+    levelsTarget: File? = null,
   ) {
     writeBufferAtomically(glbTarget, data)
-    writeMetadataOnlyAtomically(anchorsTarget, texMapTarget, streamTarget, hlodTarget, anchors, bindings, chunks, hlodSectors)
+    writeMetadataOnlyAtomically(anchorsTarget, texMapTarget, streamTarget, hlodTarget, anchors, bindings, chunks, hlodSectors, levelsTarget, levels)
   }
 
   internal fun writeMetadataOnlyAtomically(
@@ -471,7 +486,15 @@ internal object VisualizationAutoOptimizer {
     bindings: List<GlbCompressedTexturePipeline.BoundSlot>,
     chunks: List<InteriorStreamingController.FloorChunkMetadata>,
     hlodSectors: List<ExteriorHlodStreamingController.HlodSectorMetadata>,
+    levelsTarget: File? = null,
+    levels: List<GroundLevelDetector.LevelDatum> = emptyList(),
   ) {
+    if (levelsTarget != null && levels.isNotEmpty()) {
+      val tmp = File(levelsTarget.parentFile, "${levelsTarget.name}.tmp")
+      tmp.writeText(GroundLevelDetector.serializeLevels(levels).toString())
+      if (levelsTarget.exists()) levelsTarget.delete()
+      tmp.renameTo(levelsTarget)
+    }
 
     if (anchors.isNotEmpty()) {
       val root = JSONObject()
@@ -537,6 +560,13 @@ internal object VisualizationAutoOptimizer {
       if (hlodTarget.exists()) hlodTarget.delete()
       tmp.renameTo(hlodTarget)
     }
+  }
+
+  private fun readLevels(file: File): List<GroundLevelDetector.LevelDatum> {
+    if (!file.isFile) return emptyList()
+    return runCatching {
+      GroundLevelDetector.parseLevelJsonArray(JSONArray(file.readText()))
+    }.getOrDefault(emptyList())
   }
 
   private fun readAnchors(file: File): Map<String, FloatArray> {

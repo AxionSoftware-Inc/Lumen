@@ -46,11 +46,13 @@ internal object BuildingStreamingSplitter {
     "floor_", "level_", "qavat_", "etaj_", "storey", "ifcwall", "ifcslab",
     "ifcroof", "ifcwindow", "ifccurtainwall", "ifcdoor", "ifccolumn",
     "ifcbeam", "ifcstair", "ifcbuilding", "ifcsite", "curtain", "mullion",
-    "window", "oyna", "glaz", "glass", "shisha", "stair", "zina", "ramp",
-    "door", "eshik", "panel", "parapet", "sweep", "skylight", "canopy",
-    "signage", "generic", "frame", "ram", "louver", "sunshade",
-    "balcony", "balkon", "terrace", "column", "kolon", "beam", "railing",
+    "window", "oyna", "deraza", "rom", "okno", "glaz", "glaze", "glass", "shisha", "pane",
+    "vitraj", "stair", "zina", "ramp", "door", "eshik", "dver", "panel", "parapet", "sweep",
+    "skylight", "canopy", "signage", "generic", "frame", "ram", "sash", "casing", "jamb",
+    "louver", "louvre", "shutter", "sunshade", "storefront", "shopfront", "balcony", "balkon",
+    "terrace", "column", "kolon", "beam", "railing", "baluster", "balustrade", "handle", "hardware",
     "ground", "terrain", "site", "road", "paving", "grass", "water", "batched_large",
+    "окно", "дверь", "витраж", "фасад",
   )
 
   private val INTERIOR_CONTENT_KEYWORDS = arrayOf(
@@ -243,7 +245,8 @@ internal object BuildingStreamingSplitter {
       val hasChildren = (nodeChildren?.length() ?: 0) > 0
       val combined = "${gn.name} ${gn.matNames}"
       val isExplicitInteriorNode = gn.name.contains("interior_") || gn.name.contains("_interior") || gn.name.contains("_int_")
-      val isNamedShell = !isExplicitInteriorNode && SHELL_PROTECTED_KEYWORDS.any { combined.contains(it) }
+      // ALWAYS protect doors, windows, glass, curtains, railings, and shell elements even if named `Door_Interior`!
+      val isNamedShell = SHELL_PROTECTED_KEYWORDS.any { combined.contains(it) }
       val isNamedInterior = isExplicitInteriorNode || INTERIOR_CONTENT_KEYWORDS.any { containsKeywordToken(combined, it) }
 
       val isPropSize = gn.span < buildingSpan * 0.22f && gn.span < 6.0f

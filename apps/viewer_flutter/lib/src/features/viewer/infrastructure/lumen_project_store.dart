@@ -128,6 +128,16 @@ class LumenProjectStore {
     return _read(directory);
   }
 
+  Future<void> delete(LumenProject project) async {
+    if (!RegExp(r'^project-[A-Za-z0-9_-]+$').hasMatch(project.id)) {
+      throw const FormatException('Loyiha identifikatori noto‘g‘ri.');
+    }
+    final directory = Directory(_join((await _directory()).path, project.id));
+    if (await directory.exists()) {
+      await directory.delete(recursive: true);
+    }
+  }
+
   Future<(String, String)> _copyModel(
     Directory directory,
     XFile source,

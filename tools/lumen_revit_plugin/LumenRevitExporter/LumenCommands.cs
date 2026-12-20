@@ -48,6 +48,7 @@ namespace LumenRevitExporter
 
             // Force Fine detail level during export (rolled back immediately so the .rvt stays untouched)
             // because Revit hides door panels, window frames/sashes, handles, mullions, and railings in Coarse/Medium views.
+            // If a View Template locks DetailLevel, duplicate a temporary unlocked 3D view for export.
             bool tempFineDetail = !doc.IsReadOnly && !doc.IsModifiable && view3d.DetailLevel != ViewDetailLevel.Fine;
             if (tempFineDetail)
             {
@@ -55,9 +56,43 @@ namespace LumenRevitExporter
                 try
                 {
                     tx.Start();
-                    view3d.DetailLevel = ViewDetailLevel.Fine;
+                    View3D exportView = view3d;
+                    try
+                    {
+                        if (view3d.ViewTemplateId != ElementId.InvalidElementId)
+                        {
+                            if (doc.GetElement(view3d.Duplicate(ViewDuplicateOption.Duplicate)) is View3D dup)
+                            {
+                                dup.ViewTemplateId = ElementId.InvalidElementId;
+                                dup.DetailLevel = ViewDetailLevel.Fine;
+                                exportView = dup;
+                            }
+                            else
+                            {
+                                view3d.DetailLevel = ViewDetailLevel.Fine;
+                            }
+                        }
+                        else
+                        {
+                            view3d.DetailLevel = ViewDetailLevel.Fine;
+                        }
+                    }
+                    catch
+                    {
+                        // If modifying template/view fails, still try exporting via a fresh duplicate or original view.
+                        try
+                        {
+                            if (doc.GetElement(view3d.Duplicate(ViewDuplicateOption.Duplicate)) is View3D dup2)
+                            {
+                                dup2.ViewTemplateId = ElementId.InvalidElementId;
+                                dup2.DetailLevel = ViewDetailLevel.Fine;
+                                exportView = dup2;
+                            }
+                        }
+                        catch { }
+                    }
                     doc.Regenerate();
-                    exporter.Export(view3d);
+                    exporter.Export(exportView);
                 }
                 finally
                 {

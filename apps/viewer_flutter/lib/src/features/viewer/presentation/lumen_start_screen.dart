@@ -9,6 +9,7 @@ class LumenStartEntry {
     required this.subtitle,
     required this.category,
     required this.onOpen,
+    this.onDelete,
     this.metadata,
     this.sample = false,
   });
@@ -19,6 +20,7 @@ class LumenStartEntry {
   final String? metadata;
   final bool sample;
   final VoidCallback onOpen;
+  final VoidCallback? onDelete;
 }
 
 class LumenStartScreen extends StatefulWidget {
@@ -322,6 +324,15 @@ class _ProjectCard extends StatelessWidget {
                   ],
                 ),
                 const SizedBox(width: 10),
+                if (entry.onDelete != null) ...[
+                  IconButton(
+                    onPressed: busy ? null : entry.onDelete,
+                    tooltip: 'O‘chirish',
+                    visualDensity: VisualDensity.compact,
+                    icon: Icon(Icons.delete_outline_rounded,
+                        size: 18, color: palette.muted),
+                  ),
+                ],
                 Icon(Icons.arrow_outward_rounded,
                     size: 15, color: palette.muted),
               ],

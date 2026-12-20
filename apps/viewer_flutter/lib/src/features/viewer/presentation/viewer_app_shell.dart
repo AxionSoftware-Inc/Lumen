@@ -120,7 +120,7 @@ class _VisualizationProjectItem {
       };
 }
 
-enum _ViewportInspector { lighting, materials, floors, presentation }
+enum _ViewportInspector { lighting, materials, floors, move, presentation }
 
 class _VisualizationSamplePage extends StatefulWidget {
   const _VisualizationSamplePage({
@@ -228,6 +228,15 @@ class _VisualizationSamplePageState extends State<_VisualizationSamplePage> {
   List<String> _floorLabels = const [];
   int? _selectedFloor;
   double _floorExplode = 0;
+  bool get _moveOpen => _inspector == _ViewportInspector.move;
+  bool _moveDragMode = false;
+  double _modelX = 0.0;
+  double _modelY = 0.0;
+  double _modelZ = 0.0;
+  double _modelRotY = 0.0;
+  double _modelRangeXZ = 60.0;
+  double _modelRangeY = 20.0;
+  DateTime _lastMovePush = DateTime.fromMillisecondsSinceEpoch(0);
 
   @override
   void didUpdateWidget(covariant _VisualizationSamplePage oldWidget) {
@@ -275,6 +284,13 @@ class _VisualizationSamplePageState extends State<_VisualizationSamplePage> {
       _floorLabels = const [];
       _selectedFloor = null;
       _floorExplode = 0.0;
+      _moveDragMode = false;
+      _modelX = 0.0;
+      _modelY = 0.0;
+      _modelZ = 0.0;
+      _modelRotY = 0.0;
+      _modelRangeXZ = 60.0;
+      _modelRangeY = 20.0;
     });
   }
 
@@ -333,6 +349,9 @@ class _VisualizationSamplePageState extends State<_VisualizationSamplePage> {
       if (previous != _inspector) {
         if (opening && !_materialsOpen) await _disablePicking(channel);
         return;
+      }
+      if (opening && _moveDragMode) {
+        unawaited(_setMoveDragMode(false));
       }
       setState(() {
         _inspector = opening ? _ViewportInspector.materials : null;
@@ -495,12 +514,17 @@ class _VisualizationSamplePageState extends State<_VisualizationSamplePage> {
       final channel = _materialChannel;
       if (channel != null) unawaited(_disablePicking(channel));
     }
+    if (_moveOpen && (!opening || inspector != _ViewportInspector.move)) {
+      unawaited(_setMoveDragMode(false));
+    }
     setState(() {
       _inspector = opening ? inspector : null;
       _draggingMaterial = false;
     });
     if (opening && inspector == _ViewportInspector.floors) {
       unawaited(_refreshFloors());
+    } else if (opening && inspector == _ViewportInspector.move) {
+      unawaited(_refreshModelTransform());
     }
   }
 
@@ -634,6 +658,66 @@ class _VisualizationSamplePageState extends State<_VisualizationSamplePage> {
     } catch (_) {}
   }
 
+  void _applyModelTransformMap(Map<Object?, Object?> info) {
+    setState(() {
+      _modelX = (info['x'] as num?)?.toDouble() ?? _modelX;
+      _modelY = (info['y'] as num?)?.toDouble() ?? _modelY;
+      _modelZ = (info['z'] as num?)?.toDouble() ?? _modelZ;
+      _modelRotY = (info['rotY'] as num?)?.toDouble() ?? _modelRotY;
+      final rXZ = (info['rangeXZ'] as num?)?.toDouble();
+      final rY = (info['rangeY'] as num?)?.toDouble();
+      if (rXZ != null && rXZ > 0) _modelRangeXZ = rXZ;
+      if (rY != null && rY > 0) _modelRangeY = rY;
+    });
+  }
+
+  Future<void> _refreshModelTransform() async {
+    final channel = _navChannel;
+    if (channel == null) return;
+    try {
+      final info =
+          await channel.invokeMapMethod<Object?, Object?>('getModelTransform');
+      if (!mounted || channel.name != _navChannel?.name || info == null) return;
+      _applyModelTransformMap(info);
+    } catch (_) {}
+  }
+
+  Future<void> _setMoveDragMode(bool enabled) async {
+    setState(() => _moveDragMode = enabled);
+    try {
+      await _navChannel?.invokeMethod<void>('setMoveMode', enabled);
+    } catch (_) {}
+  }
+
+  void _pushModelTransform({bool persist = false, bool force = false}) {
+    final now = DateTime.now();
+    if (!force && now.difference(_lastMovePush).inMilliseconds < 24) return;
+    _lastMovePush = now;
+    unawaited(_navChannel?.invokeMethod<void>('setModelTransform', <String, Object>{
+      'x': _modelX,
+      'y': _modelY,
+      'z': _modelZ,
+      'rotY': _modelRotY,
+      'persist': persist,
+    }));
+  }
+
+  Future<void> _snapModelToGround() async {
+    try {
+      final info =
+          await _navChannel?.invokeMapMethod<Object?, Object?>('snapModelToGround');
+      if (mounted && info != null) _applyModelTransformMap(info);
+    } catch (_) {}
+  }
+
+  Future<void> _resetModelTransform() async {
+    try {
+      final info = await _navChannel
+          ?.invokeMapMethod<Object?, Object?>('resetModelTransform');
+      if (mounted && info != null) _applyModelTransformMap(info);
+    } catch (_) {}
+  }
+
   Future<void> _togglePanMode() async {
     final active = _activeProject;
     final next = !_panMode;
@@ -731,6 +815,7 @@ class _VisualizationSamplePageState extends State<_VisualizationSamplePage> {
         _presentationMode = active == true;
         if (_presentationMode) {
           _inspector = null;
+          if (_moveDragMode) unawaited(_setMoveDragMode(false));
         }
       });
     } catch (_) {}
@@ -743,6 +828,7 @@ class _VisualizationSamplePageState extends State<_VisualizationSamplePage> {
         (_ViewportInspector.lighting, 'Yoritish', Icons.wb_sunny_outlined),
         (_ViewportInspector.materials, 'Materiallar', Icons.palette_outlined),
         (_ViewportInspector.floors, 'Qavatlar', Icons.stairs_outlined),
+        (_ViewportInspector.move, 'Ko‘chirish', Icons.transform_rounded),
       ])
         ViewportTool(
           label: label,
@@ -795,6 +881,7 @@ class _VisualizationSamplePageState extends State<_VisualizationSamplePage> {
           error: _materialError,
         ),
       _ViewportInspector.floors => _floorsPanel(),
+      _ViewportInspector.move => _movePanel(),
       _ViewportInspector.presentation => VisualizationPresentationPanel(
           resolution: _exportResolution,
           durationSeconds: _exportDuration,
@@ -884,7 +971,18 @@ class _VisualizationSamplePageState extends State<_VisualizationSamplePage> {
                       if (_materialsOpen && channel != null) {
                         unawaited(_disablePicking(channel));
                       }
+                      if (_moveDragMode) {
+                        unawaited(_setMoveDragMode(false));
+                      }
                       setState(() => _inspector = null);
+                    },
+                    onWalkChanged: (walkActive) {
+                      if (walkActive && _moveDragMode && mounted) {
+                        setState(() => _moveDragMode = false);
+                      }
+                    },
+                    onModelTransformChanged: (map) {
+                      if (mounted) _applyModelTransformMap(map);
                     },
                     onExportProgress: (p) {
                       if (mounted) setState(() => _exportProgress = p);
@@ -909,6 +1007,142 @@ class _VisualizationSamplePageState extends State<_VisualizationSamplePage> {
             ]),
           ),
       ],
+    );
+  }
+
+  Widget _movePanel() {
+    String fmt(double v) =>
+        '${v >= 0 ? '+' : ''}${v.toStringAsFixed(1)} m';
+    final hasChange = _modelX.abs() > 0.01 ||
+        _modelY.abs() > 0.01 ||
+        _modelZ.abs() > 0.01 ||
+        _modelRotY.abs() > 0.1;
+    return ViewportPanel(
+      child: Padding(
+        padding: const EdgeInsets.all(14),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            const Text('Modelni ko‘chirish', style: ViewportStyle.title),
+            const SizedBox(height: 10),
+            FilledButton.icon(
+              style: _moveDragMode
+                  ? null
+                  : FilledButton.styleFrom(
+                      backgroundColor: ViewportStyle.surface,
+                      foregroundColor: ViewportStyle.text,
+                      side: const BorderSide(color: ViewportStyle.border),
+                    ),
+              onPressed: () => unawaited(_setMoveDragMode(!_moveDragMode)),
+              icon: Icon(
+                _moveDragMode
+                    ? Icons.pan_tool_rounded
+                    : Icons.touch_app_outlined,
+                size: 16,
+              ),
+              label: Text(
+                _moveDragMode
+                    ? 'Surish rejimi faol (yopish)'
+                    : 'Barmoq bilan surish',
+              ),
+            ),
+            if (_moveDragMode) ...[
+              const SizedBox(height: 6),
+              const Text(
+                '1 barmoq — binoni yerda surish. 2 barmoq — yaqinlashtirish/pan.',
+                style: ViewportStyle.detail,
+              ),
+            ],
+            const SizedBox(height: 12),
+            ViewportSlider(
+              label: 'Chap / O‘ng (X)',
+              display: fmt(_modelX),
+              min: -_modelRangeXZ,
+              max: _modelRangeXZ,
+              value: _modelX.clamp(-_modelRangeXZ, _modelRangeXZ),
+              onChanged: (v) {
+                setState(() => _modelX = v);
+                _pushModelTransform();
+              },
+              onChangeEnd: (v) {
+                setState(() => _modelX = v);
+                _pushModelTransform(persist: true, force: true);
+              },
+            ),
+            ViewportSlider(
+              label: 'Old / Orqa (Z)',
+              display: fmt(_modelZ),
+              min: -_modelRangeXZ,
+              max: _modelRangeXZ,
+              value: _modelZ.clamp(-_modelRangeXZ, _modelRangeXZ),
+              onChanged: (v) {
+                setState(() => _modelZ = v);
+                _pushModelTransform();
+              },
+              onChangeEnd: (v) {
+                setState(() => _modelZ = v);
+                _pushModelTransform(persist: true, force: true);
+              },
+            ),
+            ViewportSlider(
+              label: 'Balandlik (Y)',
+              display: fmt(_modelY),
+              min: -_modelRangeY,
+              max: _modelRangeY,
+              value: _modelY.clamp(-_modelRangeY, _modelRangeY),
+              onChanged: (v) {
+                setState(() => _modelY = v);
+                _pushModelTransform();
+              },
+              onChangeEnd: (v) {
+                setState(() => _modelY = v);
+                _pushModelTransform(persist: true, force: true);
+              },
+            ),
+            ViewportSlider(
+              label: 'Burish (Y o‘qi)',
+              display: '${_modelRotY.round()}°',
+              min: -180,
+              max: 180,
+              value: _modelRotY.clamp(-180, 180),
+              onChanged: (v) {
+                setState(() => _modelRotY = v);
+                _pushModelTransform();
+              },
+              onChangeEnd: (v) {
+                setState(() => _modelRotY = v);
+                _pushModelTransform(persist: true, force: true);
+              },
+            ),
+            const SizedBox(height: 6),
+            Row(
+              children: [
+                Expanded(
+                  child: OutlinedButton.icon(
+                    onPressed: _modelY.abs() > 0.01
+                        ? () => unawaited(_snapModelToGround())
+                        : null,
+                    icon: const Icon(Icons.vertical_align_bottom_rounded,
+                        size: 16),
+                    label: const Text('Yerga'),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: OutlinedButton.icon(
+                    onPressed: hasChange
+                        ? () => unawaited(_resetModelTransform())
+                        : null,
+                    icon: const Icon(Icons.restart_alt_rounded, size: 16),
+                    label: const Text('Qaytarish'),
+                  ),
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
     );
   }
 
@@ -961,7 +1195,7 @@ class _VisualizationSamplePageState extends State<_VisualizationSamplePage> {
                   FilledButton.icon(
                     onPressed: () => unawaited(_enterSelectedFloor()),
                     icon: const Icon(Icons.meeting_room_outlined, size: 16),
-                    label: const Text('Ichkariga kirish'),
+                    label: const Text('Ichkariga kirish (yurish)'),
                   ),
                 ],
               ],
@@ -985,7 +1219,43 @@ class _VisualizationSamplePageState extends State<_VisualizationSamplePage> {
         metadata: item.sizeLabel.isEmpty ? null : item.sizeLabel,
         sample: sample,
         onOpen: () => _openProject(item),
+        onDelete: !sample && item.project != null
+            ? () => _confirmDeleteProject(item.project!)
+            : null,
       );
+
+  Future<void> _confirmDeleteProject(LumenProject project) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Loyihani o‘chirish'),
+        content: Text(
+          '“${project.name}” loyihasi qurilmadan butunlay o‘chiriladi. Davom etasizmi?',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Bekor qilish'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('O‘chirish'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    try {
+      await _projectStore.delete(project);
+      if (!mounted) return;
+      setState(() {
+        _savedProjects = _savedProjects.where((p) => p.id != project.id).toList();
+      });
+      _showToast('Loyiha o‘chirildi.');
+    } catch (_) {
+      if (mounted) _showToast('Loyihani o‘chirib bo‘lmadi.');
+    }
+  }
 
   _VisualizationProjectItem _savedItem(LumenProject project) {
     final template = _bundledProjects
