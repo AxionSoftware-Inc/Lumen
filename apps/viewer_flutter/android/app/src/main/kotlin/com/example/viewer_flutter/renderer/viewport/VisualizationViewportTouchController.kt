@@ -67,12 +67,13 @@ internal class VisualizationViewportTouchController(
     hapticView = surface
     surface.setOnTouchListener { _, event ->
       if (isExporting()) return@setOnTouchListener true
-      // Allow retargeting a walk teleport mid-glide so rapid VR-style taps feel effortless.
-      if (cameraRig.isFlying && cameraRig.walking == null) return@setOnTouchListener true
+      // Allow retargeting a walk or in-room teleport mid-glide so rapid VR-style taps feel effortless.
+      if (cameraRig.isFlying && cameraRig.walking == null && !cameraRig.isInRoomMode) return@setOnTouchListener true
       when (event.actionMasked) {
         MotionEvent.ACTION_DOWN -> {
           onTouchDown()
           cameraRig.orbit.stopInertia()
+          cameraRig.stopLookInertia()
           lastMoveTimeNs = 0L
           draggingModel = false
           if (cameraRig.cancelPresentationIfActive()) {
@@ -87,6 +88,7 @@ internal class VisualizationViewportTouchController(
         }
         MotionEvent.ACTION_POINTER_DOWN -> {
           cameraRig.orbit.stopInertia()
+          cameraRig.stopLookInertia()
           lastMoveTimeNs = 0L
           if (draggingModel) {
             draggingModel = false
@@ -97,6 +99,7 @@ internal class VisualizationViewportTouchController(
         }
         MotionEvent.ACTION_POINTER_UP -> {
           cameraRig.orbit.stopInertia()
+          cameraRig.stopLookInertia()
           lastMoveTimeNs = 0L
           updateGesture(event, applyMovement = false, skip = event.actionIndex)
         }
@@ -115,10 +118,16 @@ internal class VisualizationViewportTouchController(
             onModelDragFinished()
           }
           val wasOrbitDrag = event.actionMasked == MotionEvent.ACTION_UP &&
-            touchMoved && !panMode && !moveMode && cameraRig.walking == null && lastPointerCount == 1
+            touchMoved && !panMode && !moveMode && !cameraRig.isInRoomMode && cameraRig.walking == null && lastPointerCount == 1
+          val wasInRoomLookDrag = event.actionMasked == MotionEvent.ACTION_UP &&
+            touchMoved && !panMode && !moveMode && cameraRig.isInRoomMode && cameraRig.walking == null && lastPointerCount == 1
           val timeSinceMoveNs = System.nanoTime() - lastMoveTimeNs
-          if (!wasOrbitDrag || lastMoveTimeNs == 0L || timeSinceMoveNs > 90_000_000L) {
+          val hasFreshMove = lastMoveTimeNs != 0L && timeSinceMoveNs <= 90_000_000L
+          if (!wasOrbitDrag || !hasFreshMove) {
             cameraRig.orbit.stopInertia()
+          }
+          if (!wasInRoomLookDrag || !hasFreshMove) {
+            cameraRig.stopLookInertia()
           }
           lastMoveTimeNs = 0L
           lastPointerCount = 0
@@ -130,7 +139,7 @@ internal class VisualizationViewportTouchController(
               pickMaterial(event.x.toInt(), event.y.toInt()) { selection ->
                 if (!isDisposed() && materialMode) onMaterialPicked(selection)
               }
-            } else if (cameraRig.walking != null) {
+            } else if (cameraRig.walking != null || (cameraRig.isInRoomMode && !moveMode)) {
               teleportToTap(event.x.toInt(), event.y.toInt())
             } else if (!moveMode) {
               val nowMs = android.os.SystemClock.uptimeMillis()
@@ -225,9 +234,9 @@ internal class VisualizationViewportTouchController(
 
   private fun teleportToTap(x: Int, y: Int) {
     val asset = sampleProvider()?.takeUnless { it.isLoading }
-    val walk = cameraRig.walking
+    val cur = cameraRig.walking ?: if (cameraRig.isInRoomMode) cameraRig.currentPose() else null
     val (viewportWidth, viewportHeight) = viewportSizeProvider()
-    if (asset == null || walk == null || !hasSwapChain() ||
+    if (asset == null || cur == null || !hasSwapChain() ||
       x !in 0 until viewportWidth || y !in 0 until viewportHeight
     ) {
       return
@@ -247,7 +256,7 @@ internal class VisualizationViewportTouchController(
     val baseDist = cameraRig.baseSceneDistance
     val maxReach = max(35.0, baseDist * 1.65)
     view.pick(x, viewportHeight - 1 - y, pickHandler) { hit ->
-      if (isDisposed() || cameraRig.walking == null || materialMode || generation != pickGeneration || sampleProvider() !== asset) {
+      if (isDisposed() || (cameraRig.walking == null && !cameraRig.isInRoomMode) || materialMode || generation != pickGeneration || sampleProvider() !== asset) {
         return@pick
       }
       var hx: Double
@@ -261,7 +270,7 @@ internal class VisualizationViewportTouchController(
         hy = model[13] + ray[1] * depth
         hz = model[14] + ray[2] * depth
         // Ignore taps high on walls/ceilings/roofs.
-        if (hy > walk.y + 0.55) return@pick
+        if (hy > cur.y + 0.55) return@pick
         // If user tapped a vertical exterior wall near eye height, step back slightly toward camera
         // so they land cleanly in front of the facade instead of clipping inside the wall.
         if (isExterior && cameraRig.interiorNavigator == null && hy > floorY + 0.40) {
@@ -287,7 +296,7 @@ internal class VisualizationViewportTouchController(
       val nav = cameraRig.interiorNavigator
       val bc = cameraRig.movedBuildingCenter()
       val (tx, tz) = if (nav != null) {
-        nav.resolveMove(walk.x, walk.z, hx, hz)
+        nav.resolveMove(cur.x, cur.z, hx, hz)
       } else {
         val range = max(45.0, baseDist * 1.6)
         hx.coerceIn(bc[0] - range, bc[0] + range) to
@@ -296,14 +305,14 @@ internal class VisualizationViewportTouchController(
       val ty = if (isExterior && nav == null) {
         max(floorY + WALK_EYE_HEIGHT, hy + WALK_EYE_HEIGHT)
       } else {
-        walk.y
+        cur.y
       }
       val markerY = if (isExterior && nav == null) {
         max(floorY, hy)
       } else {
-        ty - WALK_EYE_HEIGHT
+        floorY
       }
-      val stepDist = hypot(tx - walk.x, tz - walk.z)
+      val stepDist = hypot(tx - cur.x, tz - cur.z)
       if (stepDist < 0.25) return@pick
       val markerRadius = if (isExterior) {
         (baseDist * 0.042).coerceIn(0.62, 1.55)
@@ -315,7 +324,7 @@ internal class VisualizationViewportTouchController(
       val glideNs = ((stepDist / max(3.6, baseDist * 0.14)) * 780_000_000.0)
         .coerceIn(480_000_000.0, 1_120_000_000.0)
       cameraRig.beginFlight(
-        listOf(walk.copy(x = tx, y = ty, z = tz, walk = true)),
+        listOf(cur.copy(x = tx, y = ty, z = tz, walk = cameraRig.walking != null)),
         glideNs,
         isTeleport = true,
       )
@@ -380,14 +389,30 @@ internal class VisualizationViewportTouchController(
     }
     if (applyMovement && count == lastPointerCount && (x != lastX || y != lastY || span != lastSpan)) {
       val (viewportWidth, viewportHeight) = viewportSizeProvider()
-      if (cameraRig.walking != null) {
-        val sens = VisualizationOrbitController.ORBIT_SENSITIVITY * cameraRig.orbit.sensitivityMultiplier
-        val horizSign = if (cameraRig.orbit.invertHorizontal) 1.0 else -1.0
-        if (count == 1) {
-          cameraRig.updateWalkLook((x - lastX) * sens * horizSign, (y - lastY) * sens * 0.82)
-        } else if (count == 2 && span > 0f && lastSpan > 0f) {
-          val zoomSign = if (cameraRig.orbit.invertZoom) -1.0 else 1.0
-          cameraRig.moveWalkForward((span - lastSpan) * 0.012 * zoomSign)
+      if (cameraRig.walking != null || (cameraRig.isInRoomMode && !(moveMode && count == 1 && !materialMode))) {
+        val dx = x - lastX
+        val dy = y - lastY
+        if (count == 1 && panMode) {
+          cameraRig.stopLookInertia()
+          lastMoveTimeNs = 0L
+          cameraRig.strafeInRoom(dx, dy, viewportHeight)
+        } else if (count == 1) {
+          val nowNs = System.nanoTime()
+          cameraRig.lookInRoomBy(dx, dy)
+          if (cameraRig.isInRoomMode && cameraRig.walking == null) {
+            if (lastMoveTimeNs != 0L) {
+              cameraRig.recordInRoomLookVelocity(dx, dy, (nowNs - lastMoveTimeNs) * 1e-9)
+            }
+            lastMoveTimeNs = nowNs
+          }
+        } else if (count == 2) {
+          cameraRig.stopLookInertia()
+          lastMoveTimeNs = 0L
+          if (span > 0f && lastSpan > 0f) {
+            val zoomSign = if (cameraRig.orbit.invertZoom) -1.0 else 1.0
+            cameraRig.dollyInRoom((span - lastSpan) * 0.012 * zoomSign)
+          }
+          cameraRig.strafeInRoom(dx, dy, viewportHeight)
         }
       } else if (moveMode && count == 1 && !materialMode) {
         onApplyCameraNow()

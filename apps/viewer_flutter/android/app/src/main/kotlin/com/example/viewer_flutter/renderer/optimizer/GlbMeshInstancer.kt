@@ -221,6 +221,29 @@ internal object GlbMeshInstancer {
       newMeshes.put(clonedMesh)
     }
 
+    // Preserve animation sampler accessors so animated GLBs (e.g. interior fans/curtains) remain valid.
+    val animations = root.optJSONArray("animations")
+    if (animations != null) {
+      for (a in 0 until animations.length()) {
+        val samplers = animations.optJSONObject(a)?.optJSONArray("samplers") ?: continue
+        for (s in 0 until samplers.length()) {
+          val sampler = samplers.optJSONObject(s) ?: continue
+          val inIdx = sampler.optInt("input", -1)
+          if (inIdx >= 0) {
+            val copiedIn = packer.copyAccessor(buf, accessors, bufferViews, binStart, inIdx, null)
+              ?: return Result(source, meshes.length(), meshes.length(), totalMeshNodes, false)
+            sampler.put("input", copiedIn)
+          }
+          val outIdx = sampler.optInt("output", -1)
+          if (outIdx >= 0) {
+            val copiedOut = packer.copyAccessor(buf, accessors, bufferViews, binStart, outIdx, null)
+              ?: return Result(source, meshes.length(), meshes.length(), totalMeshNodes, false)
+            sampler.put("output", copiedOut)
+          }
+        }
+      }
+    }
+
     // Copy embedded image bufferViews losslessly (pure JVM, no Android Bitmap dependency here).
     val images = root.optJSONArray("images")
     if (images != null) {

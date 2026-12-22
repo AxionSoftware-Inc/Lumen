@@ -113,8 +113,9 @@ internal class VisualizationFoliage(
       val size = plant.scale * (if (plant.shrub) .36 else 1.0)
       val distance2 = (dx * dx + dy * dy + dz * dz) / (size * size)
       // Hysteresis prevents repeated geometry swaps while orbiting at a boundary.
-      val near = if (plant.level == 0) 15.0 else 12.0
-      val middle = if (plant.level == 2) 38.0 else 45.0
+      // Keep foreground/street trees in full 3D longer so low-angle views stay lush and crisp.
+      val near = if (plant.level == 0) 24.0 else 20.0
+      val middle = if (plant.level == 2) 62.0 else 74.0
       val level = when {
         distance2 < near * near -> 0
         distance2 < middle * middle -> 1
@@ -150,7 +151,13 @@ internal class VisualizationFoliage(
     )
 
     val barkMat = compileMaterial("LumenFoliageBark", masked = false, doubleSided = false, shader = FoliageAtlasAndShaders.BARK_SHADER)
-    val leafMat = compileMaterial("LumenFoliageLeaves", masked = true, doubleSided = true, shader = FoliageAtlasAndShaders.LEAF_SHADER) {
+    val leafMat = compileMaterial(
+      name = "LumenFoliageLeaves",
+      masked = true,
+      doubleSided = true,
+      shader = FoliageAtlasAndShaders.LEAF_SHADER,
+      vertexShader = FoliageAtlasAndShaders.LEAF_VERTEX_SHADER,
+    ) {
       samplerParameter(
         MaterialBuilder.SamplerType.SAMPLER_2D,
         MaterialBuilder.SamplerFormat.FLOAT,
@@ -349,10 +356,12 @@ internal class VisualizationFoliage(
     masked: Boolean,
     doubleSided: Boolean,
     shader: String,
+    vertexShader: String? = null,
     configure: MaterialBuilder.() -> Unit = {},
   ): Material {
+    val vsTag = vertexShader?.let { "|vs=${it.length}:${it.hashCode()}" } ?: ""
     val mat = checkNotNull(
-      LumenMaterialCache.getOrCompile(engine, name, "foliage|m=$masked|ds=$doubleSided|opt=PERF|$shader") { fl ->
+      LumenMaterialCache.getOrCompile(engine, name, "foliage|m=$masked|ds=$doubleSided|opt=PERF$vsTag|$shader") { fl ->
         val builder = MaterialBuilder().name(name)
           .shading(MaterialBuilder.Shading.LIT)
           .doubleSided(doubleSided)
@@ -365,7 +374,11 @@ internal class VisualizationFoliage(
         if (masked) {
           builder.blending(MaterialBuilder.BlendingMode.MASKED).maskThreshold(0.32f)
         }
-        builder.apply(configure).material(shader).build(fl)
+        builder.apply(configure)
+        if (vertexShader != null) {
+          builder.materialVertex(vertexShader)
+        }
+        builder.material(shader).build(fl)
       },
     ) { "Could not compile $name" }
     return mat.also(materials::add)

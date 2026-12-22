@@ -141,8 +141,10 @@ internal class VisualizationSampleView(
   override var viewportHeight = 1
   private var frameScheduled = false
   private var animationFrameScheduled = false
+  private var ambientFrameScheduled = false
   private var interactionResolution = false
   private var wasCameraAnimating = false
+  private var wasAmbientOnly = false
   private var settleFrames = 0
   private var taaResetStage = 0
   private val settleRunnable = Runnable { if (!isDisposed) setInteractionResolution(false) }
@@ -509,6 +511,8 @@ internal class VisualizationSampleView(
           windowAngle = windowAngle,
           groundY = exteriorEnvironment?.groundY,
           bookmarkKey = bookmarkKey,
+          roomFloorY = if (!isExterior) lightingDirector.resolvedInteriorFloorY else null,
+          roomCeilingY = if (!isExterior) lightingDirector.resolvedInteriorCeilingY else null,
         )
         val rawHalf = rawBounds.halfExtent
         val maxSpan = maxOf(rawHalf[0], rawHalf[2], 1f)
@@ -743,43 +747,51 @@ internal class VisualizationSampleView(
   private fun applyMotionQuality() {
     val drag = interactionResolution
     val motion = drag || cameraRig.isAnimating
+    val ambientLocked = !drag && !motion && wasAmbientOnly
     view.dynamicResolutionOptions = View.DynamicResolutionOptions().apply {
       enabled = true
       homogeneousScaling = true
-      // Keep resolution steady enough during orbit to eliminate shimmer/flicker snaps.
+      // Lock scale steady during calm GPU ambient motion (clouds/water/swaying trees)
+      // so dynamic resolution never oscillates and causes thin-edge or foliage shimmer.
       minScale = when {
         drag -> if (isExterior) 0.58f else 0.56f
         motion -> if (isExterior) 0.62f else 0.60f
+        ambientLocked -> if (isExterior) 0.85f else 0.85f
         else -> if (isExterior) 0.68f else 0.78f
       }
       maxScale = when {
         drag -> if (isExterior) 0.80f else 0.78f
         motion -> if (isExterior) 0.85f else 0.82f
+        ambientLocked -> if (isExterior) 0.85f else 0.85f
         else -> if (isExterior) 1.0f else 0.90f
       }
       sharpness = 0.50f
       quality = View.QualityLevel.MEDIUM
     }
-    // Keep temporal dithering & TAA continuously enabled to prevent drag-start/stop flicker pops.
-    view.dithering = View.Dithering.TEMPORAL
+    // Pause rotating temporal dithering during calm ambient idle so static concrete/plaster
+    // walls stay 100% still; use strong TAA history (low feedback = high stability) so thin
+    // window mullions never shimmer while clouds, water, and foliage keep moving smoothly.
+    view.dithering = if (ambientLocked) View.Dithering.NONE else View.Dithering.TEMPORAL
     view.temporalAntiAliasingOptions = View.TemporalAntiAliasingOptions().apply {
       enabled = true
       feedback = when {
         drag -> 0.14f
         motion -> 0.24f
-        else -> 0.34f
+        ambientLocked -> 0.06f
+        else -> 0.16f
       }
       filterWidth = when {
         drag -> 1.0f
         motion -> 1.08f
-        else -> 1.15f
+        ambientLocked -> 1.0f
+        else -> 1.08f
       }
       boxClipping = View.TemporalAntiAliasingOptions.BoxClipping.ACCURATE
       preventFlickering = true
       useYCoCg = true
     }
     val settleTarget = if (isExterior) 6 else 10
-    if (!motion && settleFrames < settleTarget) settleFrames = settleTarget
+    if (!motion && !ambientLocked && settleFrames < settleTarget) settleFrames = settleTarget
     lightingDirector.updateInteractiveEffects()
     requestRender()
   }
@@ -824,14 +836,22 @@ internal class VisualizationSampleView(
   }
 
   private fun requestRender() {
-    if (animationFrameScheduled) {
+    if (animationFrameScheduled || ambientFrameScheduled) {
       Choreographer.getInstance().removeFrameCallback(this)
       animationFrameScheduled = false
+      ambientFrameScheduled = false
       frameScheduled = false
     }
     if (isDisposed || frameScheduled) return
     frameScheduled = true
     Choreographer.getInstance().postFrameCallback(this)
+  }
+
+  /** Schedules a calm locked ~30 FPS tick for pure GPU ambient life (clouds, water, foliage). */
+  private fun requestAmbientRender() {
+    if (isDisposed || frameScheduled || animationFrameScheduled || ambientFrameScheduled) return
+    ambientFrameScheduled = true
+    Choreographer.getInstance().postFrameCallbackDelayed(this, 33L)
   }
 
   override fun getView(): AndroidView = container
@@ -866,6 +886,7 @@ internal class VisualizationSampleView(
   override fun doFrame(frameTimeNanos: Long) {
     frameScheduled = false
     animationFrameScheduled = false
+    ambientFrameScheduled = false
     if (isDisposed || isExporting) return
     val chain = swapChain ?: return
     cameraRig.advanceNavigation(frameTimeNanos)
@@ -952,13 +973,24 @@ internal class VisualizationSampleView(
       renderer.render(view)
       renderer.endFrame()
       val activeMotion = interactionResolution || cameraRig.isAnimating
-      perfTracker.onFrameRendered(frameTimeNanos, System.nanoTime() - frameCpuStartNs, activeMotion, interactionResolution)
+      val hasAmbient = asset != null && !asset.isLoading && !insideInterior &&
+        ((isExterior && exteriorEnvironment?.hasAmbientLife == true) || asset.waterPlane != null)
+      val busyNow = lightingAnimating || floorsAnimating || markerAnimating || streamingBusy || cameraRig.isAnimating
+      val ambientOnly = hasAmbient && !interactionResolution && !busyNow && settleFrames == 0
+      if (ambientOnly != wasAmbientOnly) {
+        wasAmbientOnly = ambientOnly
+        applyMotionQuality()
+      }
+      if (!ambientOnly) {
+        perfTracker.onFrameRendered(frameTimeNanos, System.nanoTime() - frameCpuStartNs, activeMotion, interactionResolution)
+      }
       if (settleFrames > 0 && !interactionResolution) {
         settleFrames--
         requestRender()
-      }
-      if (lightingAnimating || floorsAnimating || markerAnimating || streamingBusy || cameraRig.isAnimating) {
+      } else if (busyNow) {
         requestRender()
+      } else if (hasAmbient) {
+        requestAmbientRender()
       }
     } else {
       requestRender()

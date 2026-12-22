@@ -359,8 +359,13 @@ internal class TexturedGltfAsset private constructor(
     return Triple(material, 0, tuned)
   }
 
-  fun createInteriorNavigator(anchorX: Double, eyeY: Double, anchorZ: Double): VisualizationInteriorNavigator {
-    val b = asset.boundingBox
+  fun createInteriorNavigator(
+    anchorX: Double,
+    eyeY: Double,
+    anchorZ: Double,
+    roomBounds: Box? = null,
+  ): VisualizationInteriorNavigator {
+    val b = roomBounds ?: asset.boundingBox
     return VisualizationInteriorNavigator(engine, asset, b.center, b.halfExtent, anchorX, eyeY, anchorZ)
   }
 

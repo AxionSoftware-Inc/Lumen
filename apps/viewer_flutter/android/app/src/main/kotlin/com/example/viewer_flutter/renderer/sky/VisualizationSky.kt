@@ -384,21 +384,21 @@ private const val PROCEDURAL_SKY_SHADER = """
     float3 tint = mix(float3(1.0), materialParams.skyTint.rgb, materialParams.skyTint.a);
     sky *= tint;
 
-    // Two cloud planes at different heights. A displaced low-layer sample provides
-    // a directional density gradient for sunlit edges and soft interiors.
+    // Two cloud planes drifting smoothly on GPU via getUserTimeMod (exact integer wrap, zero jump).
+    highp float cloudCycle = getUserTimeMod(600.0) / 600.0;
     float cloudOpacity = 0.0;
     if (cloudCover > 0.0 && ray.y > 0.014) {
       float coverage = smoothstep(0.0, 0.16, cloudCover);
       highp float2 highPlane = ray.xz / (ray.y + 0.27);
       highp float2 wind = float2(highPlane.x + 0.44 * highPlane.y, highPlane.y - 0.37 * highPlane.x);
-      float wisps = texture(materialParams_cloudNoise, wind * float2(0.14, 0.48) + float2(0.37, 0.61)).g;
+      float wisps = texture(materialParams_cloudNoise, wind * float2(0.14, 0.48) + float2(0.37, 0.61) + cloudCycle * float2(2.0, 1.0)).g;
       float thin = smoothstep(mix(0.70, 0.46, cloudCover), mix(0.88, 0.70, cloudCover), wisps)
                  * smoothstep(0.014, 0.24, ray.y) * coverage * 0.46;
       float3 ice = mix(materialParams.zenith * 1.2, float3(0.79, 0.84, 0.91), daylight);
       ice += materialParams.sunset * glow * sunsetCone * (0.25 + 0.36 * lowSun);
       sky = mix(sky, ice * tint, thin);
 
-      highp float2 lowPlane = ray.xz * (0.27 / (ray.y + 0.085)) + float2(0.19, 0.47);
+      highp float2 lowPlane = ray.xz * (0.27 / (ray.y + 0.085)) + float2(0.19, 0.47) + cloudCycle * float2(5.0, 2.0);
       float base = texture(materialParams_cloudNoise, lowPlane).r;
       float threshold = mix(0.73, 0.32, cloudCover);
       float body = smoothstep(threshold, threshold + 0.17, base);

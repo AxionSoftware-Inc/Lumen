@@ -217,6 +217,9 @@ internal class VisualizationEnvironment(
     }
   }
 
+  val hasAmbientLife: Boolean
+    get() = !interiorOccupancy && (skyModule.cloudCover > 0.01f || (includeEntourage && lastSurface != "sand"))
+
   fun setProceduralSkyVisible(visible: Boolean) {
     skyModule.setVisible(visible)
   }

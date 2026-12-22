@@ -407,6 +407,34 @@ internal object GlbCompressedTexturePipeline {
       }
     }
 
+    // When a WebP image is replaced with a PNG micro-thumbnail, promote its source
+    // out of EXT_texture_webp so strict glTF parsers never see a PNG tagged as WebP.
+    var anyWebpRemaining = false
+    for (t in 0 until textures.length()) {
+      val tex = textures.optJSONObject(t) ?: continue
+      val exts = tex.optJSONObject("extensions") ?: continue
+      val webpExt = exts.optJSONObject("EXT_texture_webp") ?: continue
+      val srcIdx = webpExt.optInt("source", -1)
+      if (srcIdx in compressedImageIndices && microThumbs[srcIdx] != null) {
+        if (!tex.has("source")) tex.put("source", srcIdx)
+        exts.remove("EXT_texture_webp")
+        if (exts.length() == 0) tex.remove("extensions")
+      } else {
+        anyWebpRemaining = true
+      }
+    }
+    if (!anyWebpRemaining) {
+      for (key in listOf("extensionsUsed", "extensionsRequired")) {
+        val arr = root.optJSONArray(key) ?: continue
+        val filtered = JSONArray()
+        for (i in 0 until arr.length()) {
+          val v = arr.optString(i)
+          if (v != "EXT_texture_webp") filtered.put(v)
+        }
+        if (filtered.length() == 0) root.remove(key) else root.put(key, filtered)
+      }
+    }
+
     val meshes = root.optJSONArray("meshes") ?: JSONArray()
     val nodes = root.optJSONArray("nodes") ?: JSONArray()
     val activeScene = root.optInt("scene", 0).coerceAtLeast(0)

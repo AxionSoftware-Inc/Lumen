@@ -28,6 +28,22 @@ internal object FoliageAtlasAndShaders {
       return ((k xor (k ushr 16)) and 0xffff) / 65535f
     }
 
+    fun smoothNoise(u: Float, v: Float, freq: Float, seed: Int): Float {
+      val fx = u * freq
+      val fy = v * freq
+      val ix = kotlin.math.floor(fx).toInt()
+      val iy = kotlin.math.floor(fy).toInt()
+      val tx = fx - ix
+      val ty = fy - iy
+      val sx = tx * tx * (3f - 2f * tx)
+      val sy = ty * ty * (3f - 2f * ty)
+      val a = hash(ix, iy, seed)
+      val b = hash(ix + 1, iy, seed)
+      val c = hash(ix, iy + 1, seed)
+      val d = hash(ix + 1, iy + 1, seed)
+      return (a + (b - a) * sx) + ((c - a) + (a - b - c + d) * sx) * sy
+    }
+
     // Rasterize each pointed leaf only inside its own small bounding box.
     val canopy = FloatArray(half * half)
     val leafRng = Random(4041)
@@ -93,9 +109,9 @@ internal object FoliageAtlasAndShaders {
             } else if (lv in 0.06f..0.86f) {
               val t = (lv - 0.06f) / 0.80f
               val profile = sin(t * PI.toFloat()).coerceAtLeast(0f) * (0.28f + 0.16f * t)
-              val jag = (hash(px / 3, py / 2, 31) - 0.5f) * 0.08f
+              val jag = (smoothNoise(lu, lv, 18f, 31) - 0.5f) * 0.08f
               alpha = if (cx < profile + jag) 1f else 0f
-              lum = (0.70f + 0.38f * (1f - t * 0.6f)) * (0.88f + 0.22f * hash(px / 2, py / 2, 41))
+              lum = (0.70f + 0.38f * (1f - t * 0.6f)) * (0.88f + 0.22f * smoothNoise(lu, lv, 26f, 41))
             }
           }
           // Quadrant (1,1): Full Broadleaf Oak Tree Impostor (with trunk + rounded leafy crown)
@@ -107,21 +123,21 @@ internal object FoliageAtlasAndShaders {
               val dx = (lu - 0.5f) / 0.42f
               val dy = (lv - 0.39f) / 0.34f
               val dist = sqrt(dx * dx + dy * dy)
-              val lobe = 0.14f * sin(atan2Approx(dy, dx) * 5f + 0.6f) + (hash(px / 3, py / 3, 53) - 0.5f) * 0.14f
+              val lobe = 0.14f * sin(atan2Approx(dy, dx) * 5f + 0.6f) + (smoothNoise(lu, lv, 14f, 53) - 0.5f) * 0.14f
               if (dist < 0.92f + lobe) {
                 alpha = 1f
-                lum = (0.68f + 0.42f * (1f - lv * 0.7f)) * (0.84f + 0.26f * hash(px / 2, py / 2, 67))
+                lum = (0.68f + 0.42f * (1f - lv * 0.7f)) * (0.84f + 0.26f * smoothNoise(lu, lv, 24f, 67))
               }
             }
           }
         }
 
-        // Break up the distant crown outline and bake pockets of shade into the foliage.
+        // Smooth organic crown pockets & shade (no blocky integer-cell pixel cutouts).
         if (qy == 1 && barkMix == 0f && alpha > 0f) {
-          val pocket = hash(px / 9, py / 8, 85)
-          val spray = hash(px / 3, py / 3, 88)
-          if (pocket * .45f + spray * .55f < .21f) alpha = 0f
-          lum *= (.51f + .31f * pocket + .25f * spray) * (1.14f - .45f * lv)
+          val pocket = smoothNoise(lu, lv, 9f, 85)
+          val spray = smoothNoise(lu, lv, 24f, 88)
+          if (pocket * .48f + spray * .52f < .22f) alpha = 0f
+          lum *= (.52f + .30f * pocket + .22f * spray) * (1.12f - .44f * lv)
         }
         val r = ((if (barkMix > 0.5f) 0.46f else 1.0f) * lum).coerceIn(0f, 1f)
         val g = ((if (barkMix > 0.5f) 0.30f else 1.0f) * lum).coerceIn(0f, 1f)
@@ -162,6 +178,24 @@ internal object FoliageAtlasAndShaders {
     }
   """
 
+  // Pure GPU vertex wind sway (roots/trunks stay pinned via windWeight == 0 in color.a).
+  // Period 64s with integer wave multiples guarantees mathematically seamless looping.
+  const val LEAF_VERTEX_SHADER = """
+    void materialVertex(inout MaterialVertexInputs material) {
+      float w = material.color.a * materialParams.windScale;
+      if (w > 0.001) {
+        highp float3 wp = material.worldPosition.xyz;
+        highp float t = getUserTimeMod(64.0) * 1.9634954;
+        float gust = sin(wp.x * 0.23 + wp.z * 0.19 + t * 0.5) * 0.65
+                   + sin(wp.x * 0.61 - wp.z * 0.47 + t * 1.0) * 0.35;
+        float flutter = sin(wp.x * 2.1 + wp.y * 1.3 + wp.z * 1.7 + t * 2.0) * 0.24;
+        float disp = (gust + flutter) * 0.085 * w;
+        material.worldPosition.x += disp;
+        material.worldPosition.z += disp * 0.68;
+      }
+    }
+  """
+
   const val LEAF_SHADER = """
     void material(inout MaterialInputs material) {
       prepareMaterial(material);
@@ -173,10 +207,10 @@ internal object FoliageAtlasAndShaders {
         material.reflectance = 0.23;
         return;
       }
-      // Subtle real-time foliage shimmer/sway UV offset driven by windWeight (c.a).
+      // Subtle internal foliage shimmer synced with vertex sway.
       highp float3 wp = getUserWorldPosition();
-      highp float t = getUserTimeMod(64.0) * 1.76714587;
-      float sway = sin(wp.x * 0.18 + wp.z * 0.14 + t) * 0.003 * c.a * materialParams.windScale;
+      highp float t = getUserTimeMod(64.0) * 1.9634954;
+      float sway = sin(wp.x * 0.18 + wp.z * 0.14 + t * 0.5) * 0.0025 * c.a * materialParams.windScale;
       float4 tex = texture(materialParams_atlas, uv + float2(sway, 0.0));
       // Soft translucent sunlit foliage warmth + seasonal palette tint.
       float3 tinted = tex.rgb * c.rgb * materialParams.seasonTint * float3(0.91, 0.73, 0.88);

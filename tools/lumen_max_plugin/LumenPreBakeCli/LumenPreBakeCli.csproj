@@ -1,0 +1,21 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <Nullable>enable</Nullable>
+    <LangVersion>latest</LangVersion>
+    <PlatformTarget>x64</PlatformTarget>
+    <AssemblyName>LumenPreBakeCli</AssemblyName>
+    <Version>1.0.0</Version>
+    <Description>Standalone PC-side GLB normalizer and .lumenpkg pre-baker shared by Lumen 3ds Max and Revit exporters.</Description>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Compile Include="..\..\lumen_revit_plugin\LumenRevitExporter\GlbWriter.cs" Link="Shared\GlbWriter.cs" />
+    <Compile Include="..\..\lumen_revit_plugin\LumenRevitExporter\LumenLevelSlicer.cs" Link="Shared\LumenLevelSlicer.cs" />
+    <Compile Include="..\..\lumen_revit_plugin\LumenRevitExporter\LumenGeometryOptimizer.cs" Link="Shared\LumenGeometryOptimizer.cs" />
+    <Compile Include="..\..\lumen_revit_plugin\LumenRevitExporter\LumenLtexEncoder.cs" Link="Shared\LumenLtexEncoder.cs" />
+    <Compile Include="..\..\lumen_revit_plugin\LumenRevitExporter\LumenPreBakeEngine.cs" Link="Shared\LumenPreBakeEngine.cs" />
+  </ItemGroup>
+</Project>

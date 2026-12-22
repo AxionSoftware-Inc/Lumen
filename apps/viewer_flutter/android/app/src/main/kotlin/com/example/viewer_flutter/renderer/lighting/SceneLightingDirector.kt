@@ -67,6 +67,12 @@ internal class SceneLightingDirector(
   val interiorWindowAngle: Double
     get() = interiorGi.windowAngle
 
+  val resolvedInteriorFloorY: Float
+    get() = interiorFloorY
+
+  val resolvedInteriorCeilingY: Float
+    get() = interiorCeilingY
+
   fun initializeView() {
     postProcessing.installInitial(isExterior)
     updateBloom()

@@ -319,8 +319,14 @@ internal object GroundLevelDetector {
     var mnZ = Float.POSITIVE_INFINITY
     var mxX = Float.NEGATIVE_INFINITY
     var mxZ = Float.NEGATIVE_INFINITY
+    var coreMnX = Float.POSITIVE_INFINITY
+    var coreMnZ = Float.POSITIVE_INFINITY
+    var coreMxX = Float.NEGATIVE_INFINITY
+    var coreMxZ = Float.NEGATIVE_INFINITY
 
     for (entity in asset.renderableEntities) {
+      val name = asset.getName(entity).orEmpty().trim().lowercase()
+      if (SITE_NODE_KEYWORDS.any { name.contains(it) } || name.contains("ramp")) continue
       val ri = rm.getInstance(entity)
       if (ri == 0) continue
       rm.getAxisAlignedBoundingBox(ri, localBox)
@@ -345,7 +351,16 @@ internal object GroundLevelDetector {
         wx = lc[0]; wy = lc[1]; wz = lc[2]
         hx = lh[0]; hy = lh[1]; hz = lh[2]
       }
-      if (wy - hy < groundY - 0.25f) {
+      val eMinY = wy - hy
+      val eMaxY = wy + hy
+      // Track the main above-ground building shell so the cutout never leaks into open courtyards.
+      if (eMinY <= groundY + 1.5f && eMaxY >= groundY + 2.2f && hy >= 1.5f) {
+        coreMnX = min(coreMnX, wx - hx)
+        coreMxX = max(coreMxX, wx + hx)
+        coreMnZ = min(coreMnZ, wz - hz)
+        coreMxZ = max(coreMxZ, wz + hz)
+      }
+      if (eMinY < groundY - 0.25f) {
         mnX = min(mnX, wx - hx)
         mxX = max(mxX, wx + hx)
         mnZ = min(mnZ, wz - hz)
@@ -357,14 +372,23 @@ internal object GroundLevelDetector {
       val bc = rawBounds.center
       val bh = rawBounds.halfExtent
       return CutoutRect(
-        bc[0] - bh[0] + 0.08f,
-        bc[2] - bh[2] + 0.08f,
-        bc[0] + bh[0] - 0.08f,
-        bc[2] + bh[2] - 0.08f,
+        bc[0] - bh[0] + 0.35f,
+        bc[2] - bh[2] + 0.35f,
+        bc[0] + bh[0] - 0.35f,
+        bc[2] + bh[2] - 0.35f,
       )
     }
-    // Slight inset (0.12m) so outer basement walls seal cleanly against the site ground edge.
-    val inset = min(0.12f, min((mxX - mnX) * 0.02f, (mxZ - mnZ) * 0.02f))
+    // Clamp cutout strictly inside the main building shell footprint when available,
+    // preventing underground slabs/ramps from punching bright sky holes through courtyards.
+    if (coreMnX.isFinite() && coreMxX - coreMnX > 1.5f && coreMxZ - coreMnZ > 1.5f) {
+      mnX = max(mnX, coreMnX)
+      mxX = min(mxX, coreMxX)
+      mnZ = max(mnZ, coreMnZ)
+      mxZ = min(mxZ, coreMxZ)
+    }
+    if (mxX - mnX < 1.0f || mxZ - mnZ < 1.0f) return null
+    // Tuck cutout cleanly inside exterior walls so ground meets the facade with zero sky gap.
+    val inset = min(0.65f, min((mxX - mnX) * 0.04f, (mxZ - mnZ) * 0.04f))
     return CutoutRect(
       minX = mnX + inset,
       minZ = mnZ + inset,
