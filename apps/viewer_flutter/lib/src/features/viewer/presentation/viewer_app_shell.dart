@@ -187,6 +187,15 @@ class _VisualizationSamplePageState extends State<_VisualizationSamplePage> {
       isExterior: true,
       assetPath: 'assets/visualization/mossgate_lightweight.glb',
     ),
+    _VisualizationProjectItem(
+      id: 'city',
+      title: 'Shahar (City)',
+      subtitle: 'Suvli sohil, ko‘priklar va keng shahar panoramasi',
+      category: 'Eksteryer',
+      sizeLabel: '45.0 MB',
+      isExterior: true,
+      assetPath: 'assets/visualization/city.glb',
+    ),
   ];
 
   static const MethodChannel _lightingChannel =

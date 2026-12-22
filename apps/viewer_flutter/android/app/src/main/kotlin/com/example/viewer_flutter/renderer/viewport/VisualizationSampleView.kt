@@ -949,16 +949,20 @@ internal class VisualizationSampleView(
     val streamingBusy = interiorBusy || hlodBusy
     if (floorsAnimating) waterReflection?.invalidate()
 
-    if (!interactionResolution && !cameraRig.isAnimating) {
-      asset?.waterPlane?.takeUnless { lightingDirector.lightingPreview }?.let { plane ->
-        try {
-          waterReflection?.render(renderer, camera, plane, viewportWidth, viewportHeight, frameTimeNanos, asset::setPlanarReflection)
-        } catch (error: Exception) {
-          Log.w("LumenSample", "Unable to render planar water reflections", error)
-          asset.setPlanarReflection(null)
-          waterReflection?.destroy()
-          waterReflection = null
-        }
+    // Keep water reflections live and synced throughout orbit, zoom, and pan
+    // (throttled to ~30 Hz during fast gestures and ~60 Hz at rest so GPU cost stays tiny).
+    asset?.waterPlane?.takeUnless { lightingDirector.lightingPreview }?.let { plane ->
+      try {
+        val reflInterval = if (interactionResolution || cameraRig.isAnimating) 32_000_000L else 16_000_000L
+        waterReflection?.render(
+          renderer, camera, plane, viewportWidth, viewportHeight, frameTimeNanos, asset::setPlanarReflection,
+          minIntervalNs = reflInterval,
+        )
+      } catch (error: Exception) {
+        Log.w("LumenSample", "Unable to render planar water reflections", error)
+        asset.setPlanarReflection(null)
+        waterReflection?.destroy()
+        waterReflection = null
       }
     }
     if (taaResetStage == 2) {
@@ -990,6 +994,8 @@ internal class VisualizationSampleView(
       } else if (busyNow) {
         requestRender()
       } else if (hasAmbient) {
+        // Keep ambient clouds, water waves, and swaying 3D trees running nonstop even while
+        // the user holds a finger on screen, drags slowly, orbits, zooms, or pans.
         requestAmbientRender()
       }
     } else {

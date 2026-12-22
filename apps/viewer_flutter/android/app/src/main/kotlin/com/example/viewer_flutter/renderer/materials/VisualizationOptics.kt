@@ -121,7 +121,9 @@ internal class VisualizationOptics(private val engine: Engine) {
     fastMotion = motion
     val flag = if (motion) 1f else 0f
     officeInstances.values.forEach { it.setParameter("fastMotion", flag) }
-    instances[OpticalSurface.WATER]?.setParameter("fastMotion", flag)
+    // Keep water on the full multi-wave/swell/foam shader at all times so waves
+    // never freeze, flatten, or snap when starting/stopping orbit, zoom, or pan.
+    instances[OpticalSurface.WATER]?.setParameter("fastMotion", 0f)
   }
 
   fun instance(surface: OpticalSurface, officeInterior: Boolean = false): MaterialInstance? {
@@ -155,7 +157,7 @@ internal class VisualizationOptics(private val engine: Engine) {
         }
         OpticalSurface.WATER -> {
           setParameter("exportTime", -1f)
-          setParameter("fastMotion", if (fastMotion) 1f else 0f)
+          setParameter("fastMotion", 0f)
           val ripples = rippleTexture ?: buildRippleTexture().also { rippleTexture = it }
           setParameter("rippleMap", ripples, TextureSampler(TextureSampler.MinFilter.LINEAR_MIPMAP_LINEAR,
             TextureSampler.MagFilter.LINEAR, TextureSampler.WrapMode.REPEAT))

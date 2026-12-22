@@ -69,8 +69,9 @@ internal class VisualizationWaterReflection(
     viewportHeight: Int,
     frameTime: Long,
     bind: (Texture?) -> Unit,
+    minIntervalNs: Long = 16_000_000L,
   ) {
-    if (!dirty || frameTime - lastFrame < 4_000_000L) return
+    if (!dirty || frameTime - lastFrame < minIntervalNs) return
     val scale = minOf(0.25, 384.0 / maxOf(viewportWidth, viewportHeight))
     val w = (viewportWidth * scale).roundToInt().coerceAtLeast(1)
     val h = (viewportHeight * scale).roundToInt().coerceAtLeast(1)

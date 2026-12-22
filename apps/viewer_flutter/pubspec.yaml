@@ -44,4 +44,5 @@ flutter:
     - assets/visualization/interior3.glb
     - assets/visualization/modern_house.glb
     - assets/visualization/mossgate_lightweight.glb
+    - assets/visualization/city.glb
     - assets/visualization/materials/
