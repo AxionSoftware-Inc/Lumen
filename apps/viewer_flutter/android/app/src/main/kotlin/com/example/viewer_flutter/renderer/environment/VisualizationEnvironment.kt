@@ -220,6 +220,11 @@ internal class VisualizationEnvironment(
   val hasAmbientLife: Boolean
     get() = !interiorOccupancy && (skyModule.cloudCover > 0.01f || (includeEntourage && lastSurface != "sand"))
 
+  fun applyWind(wind: WindController.Snapshot) {
+    skyModule.setWind(wind.cloudOffsetX, wind.cloudOffsetZ, wind.dirX, wind.dirZ)
+    if (includeEntourage) foliageModule.setWind(wind)
+  }
+
   fun setProceduralSkyVisible(visible: Boolean) {
     skyModule.setVisible(visible)
   }

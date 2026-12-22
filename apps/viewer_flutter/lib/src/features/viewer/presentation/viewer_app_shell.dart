@@ -606,6 +606,14 @@ class _VisualizationSamplePageState extends State<_VisualizationSamplePage> {
     }
   }
 
+  Future<void> _applyWind(Map<String, Object> config) async {
+    try {
+      await _lightingChannel.invokeMethod<void>('setWind', config);
+    } on MissingPluginException {
+      // The platform view can be disposed while adjusting wind parameters.
+    }
+  }
+
   MethodChannel? get _navChannel => _visualizationViewId == null
       ? null
       : MethodChannel('lumen/visualization_navigation/$_visualizationViewId');
@@ -878,6 +886,7 @@ class _VisualizationSamplePageState extends State<_VisualizationSamplePage> {
           onClayRender: (enabled) => unawaited(_setClayRender(enabled)),
           onInteriorBackdrop: (mode) => unawaited(
               _lightingChannel.invokeMethod<void>('setInteriorBackdrop', mode)),
+          onWind: (config) => unawaited(_applyWind(config)),
         ),
       _ViewportInspector.materials => VisualizationMaterialPanel(
           key: _materialShelfKey,

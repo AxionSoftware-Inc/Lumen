@@ -75,6 +75,21 @@ internal class VisualizationOptics(private val engine: Engine) {
     instances[OpticalSurface.WATER]?.setParameter("exportTime", seconds ?: -1f)
   }
 
+  fun setWind(
+    dirX: Float,
+    dirZ: Float,
+    strength: Float,
+    phase: Float,
+    offsetX: Float,
+    offsetZ: Float,
+    gust: Float,
+  ) {
+    instances[OpticalSurface.WATER]?.apply {
+      setParameter("windParams", dirX, dirZ, strength, phase)
+      setParameter("windOffsets", offsetX, offsetZ, gust, 0f)
+    }
+  }
+
   private fun bindPlanarReflection(instance: MaterialInstance) {
     instance.setParameter("planarMap", planarTexture ?: checkNotNull(rippleTexture), clampSampler)
     instance.setParameter("planarEnabled", if (planarTexture != null) 1f else 0f)
@@ -158,6 +173,8 @@ internal class VisualizationOptics(private val engine: Engine) {
         OpticalSurface.WATER -> {
           setParameter("exportTime", -1f)
           setParameter("fastMotion", 0f)
+          setParameter("windParams", 0.67f, 0.74f, 0.38f, 0f)
+          setParameter("windOffsets", 0f, 0f, 1f, 0f)
           val ripples = rippleTexture ?: buildRippleTexture().also { rippleTexture = it }
           setParameter("rippleMap", ripples, TextureSampler(TextureSampler.MinFilter.LINEAR_MIPMAP_LINEAR,
             TextureSampler.MagFilter.LINEAR, TextureSampler.WrapMode.REPEAT))
@@ -212,6 +229,8 @@ internal class VisualizationOptics(private val engine: Engine) {
           .uniformParameter(MaterialBuilder.UniformType.FLOAT, "shoreHeight")
           .uniformParameter(MaterialBuilder.UniformType.FLOAT4, "shoreOriginScale")
           .uniformParameter(MaterialBuilder.UniformType.FLOAT, "fastMotion")
+          .uniformParameter(MaterialBuilder.UniformType.FLOAT4, "windParams")
+          .uniformParameter(MaterialBuilder.UniformType.FLOAT4, "windOffsets")
       } else {
         builder
           .uniformParameter(MaterialBuilder.UniformType.FLOAT, "roughness")
@@ -220,6 +239,8 @@ internal class VisualizationOptics(private val engine: Engine) {
           .uniformParameter(MaterialBuilder.UniformType.FLOAT4, "buildingLight")
           .uniformParameter(MaterialBuilder.UniformType.FLOAT, "officeInterior")
           .uniformParameter(MaterialBuilder.UniformType.FLOAT, "fastMotion")
+          .uniformParameter(MaterialBuilder.UniformType.FLOAT4, "windParams")
+          .uniformParameter(MaterialBuilder.UniformType.FLOAT4, "windOffsets")
       }
       return builder.material(if (water) WATER_SHADER else GLASS_SHADER).build(featureLevel)
     }
@@ -335,11 +356,18 @@ private const val WATER_SHADER = """
   void material(inout MaterialInputs material) {
     highp float3 world = getUserWorldPosition();
     highp float2 p = world.xz;
-    highp float cycle = (materialParams.exportTime >= 0.0
-      ? materialParams.exportTime : getUserTimeMod(64.0)) / 64.0;
-    highp float t = cycle * 6.2831853;
+    highp float2 windDir = normalize(materialParams.windParams.xy + float2(1e-5, 0.0));
+    highp float2 windPerp = float2(-windDir.y, windDir.x);
+    float windStrength = clamp(materialParams.windParams.z, 0.0, 1.65);
+    float isExport = step(0.0, materialParams.exportTime);
+    highp float cycle = (isExport > 0.5 ? materialParams.exportTime : getUserTimeMod(64.0)) / 64.0;
+    highp float t = isExport > 0.5 ? (cycle * 6.2831853) : materialParams.windParams.w;
+    highp float2 drift = isExport > 0.5
+      ? (cycle * float2(14.0, -9.0))
+      : materialParams.windOffsets.xy;
+    // Calm wind (0%) turns water into a near-mirror reflecting pool; strong gusts chop waves up.
+    float waveAmp = mix(0.08, 1.42, clamp(windStrength, 0.0, 1.35));
 
-    // Fast-motion path during touch drag: single ripple lookup without domain warp or extra fwidth/sin ALU.
     float2 rA;
     float2 rB = float2(0.0);
     float2 rC = float2(0.0);
@@ -348,17 +376,18 @@ private const val WATER_SHADER = """
     float windPatch;
     float2 macroSlope;
     if (materialParams.fastMotion > 0.5) {
-      highp float2 uvFast = p * 0.14 + cycle * float2(-8.0, 11.0);
+      highp float2 uvFast = p * 0.14 - drift * 0.55;
       rippleA = texture(materialParams_rippleMap, uvFast);
       rA = (rippleA.xy - 0.5) * 0.85;
       windPatch = 0.5;
       macroSlope = float2(0.0);
     } else {
-      highp float2 rotP = float2(p.x * 0.80 - p.y * 0.60, p.x * 0.60 + p.y * 0.80);
-      highp float2 warp = 0.45 * sin(p.yx * float2(0.083, 0.071) + float2(t * 2.0, -t * 3.0));
-      highp float2 uvA = (p + warp) * 0.36 + cycle * float2(14.0, -9.0);
-      highp float2 uvB = (rotP - warp) * 0.143 + cycle * float2(-8.0, 11.0);
-      highp float2 uvC = (rotP + warp * 2.4) * 0.036 + cycle * float2(4.0, -3.0);
+      highp float2 rotP = float2(p.x * windDir.x + p.y * windDir.y,
+                                 p.x * windPerp.x + p.y * windPerp.y);
+      highp float2 warp = 0.45 * sin(p.yx * float2(0.083, 0.071) + float2(t * 0.55, -t * 0.82));
+      highp float2 uvA = (p + warp) * 0.36 - drift * 0.85;
+      highp float2 uvB = (rotP - warp) * 0.143 - float2(drift.x * 0.42 + drift.y * 0.31, drift.y * 0.42 - drift.x * 0.25);
+      highp float2 uvC = (rotP + warp * 2.4) * 0.036 - drift * 0.22;
 
       float fadeA = 1.0 - smoothstep(0.18, 0.72, max(fwidth(uvA.x), fwidth(uvA.y)));
       float fadeB = 1.0 - smoothstep(0.18, 0.72, max(fwidth(uvB.x), fwidth(uvB.y)));
@@ -370,14 +399,15 @@ private const val WATER_SHADER = """
       rB = (rippleB.yx - 0.5) * fadeB;
       rC = (rippleC.xy - 0.5) * fadeC;
 
-      windPatch = 0.5 + 0.5 * sin(p.x * 0.021 + p.y * 0.013 + t * 2.0)
-                                * cos(p.y * 0.019 - p.x * 0.011 - t * 2.0);
-      float swellA = cos(dot(p, float2(0.86, 0.51)) * 0.18 + sin(p.y * 0.05) - 12.0 * t);
-      float swellB = cos(dot(p, float2(-0.42, 0.91)) * 0.095 + cos(p.x * 0.04) - 8.0 * t);
-      macroSlope = (float2(0.86, 0.51) * swellA * 0.072 + float2(-0.42, 0.91) * swellB * 0.052)
+      windPatch = 0.5 + 0.5 * sin(dot(p, windDir) * 0.024 - t * 0.52)
+                            * cos(dot(p, windPerp) * 0.019 + t * 0.31);
+      highp float2 swellDirB = normalize(windDir * 0.80 + windPerp * 0.60);
+      float swellA = cos(dot(p, windDir) * 0.18 + sin(dot(p, windPerp) * 0.05) - 1.35 * t);
+      float swellB = cos(dot(p, swellDirB) * 0.095 + cos(dot(p, windDir) * 0.04) - 0.92 * t);
+      macroSlope = (windDir * swellA * 0.072 + swellDirB * swellB * 0.052)
                  * (0.45 + 0.55 * windPatch);
     }
-    float2 slope = (rA * 0.28 + rB * 0.22 + rC * 0.20) * (0.65 + 0.35 * windPatch) + macroSlope;
+    float2 slope = ((rA * 0.28 + rB * 0.22 + rC * 0.20) * (0.65 + 0.35 * windPatch) + macroSlope) * waveAmp;
 
     float3 slopeWorld = float3(slope.x, 0.0, slope.y);
     float3x3 basis = getWorldTangentFrame();
@@ -391,13 +421,14 @@ private const val WATER_SHADER = """
       highp float2 uv = (p - transform.xy) * transform.zw;
       if (all(greaterThanEqual(uv, float2(0.0))) && all(lessThanEqual(uv, float2(1.0)))) {
         shore = texture(materialParams_shoreMap, uv).r;
-        // Animated lapping shoreline & bridge-pier foam with organic breakup.
+        // Animated lapping shoreline & bridge-pier foam scaled by live wind strength.
+        float foamScale = mix(0.28, 1.25, clamp(windStrength, 0.0, 1.2));
         float primaryBand = (1.0 - smoothstep(0.0, 0.13, shore));
         float waveRing = smoothstep(0.02, 0.06, shore) * (1.0 - smoothstep(0.09, 0.28, shore))
-                       * (0.5 + 0.5 * sin(shore * 34.0 - 10.0 * t));
-        float breakup = 0.5 + 0.30 * sin(p.x * 0.65 + p.y * 0.52 - 9.0 * t)
-                            + 0.20 * sin(p.y * 1.48 - p.x * 0.41 + 7.0 * t);
-        foam = clamp((primaryBand * 0.90 + waveRing * 0.55) * smoothstep(0.30, 0.76, breakup), 0.0, 0.90);
+                       * (0.5 + 0.5 * sin(shore * 34.0 - 1.6 * t));
+        float breakup = 0.5 + 0.30 * sin(dot(p, windDir) * 0.65 - 1.4 * t)
+                            + 0.20 * sin(dot(p, windPerp) * 1.48 + 1.1 * t);
+        foam = clamp((primaryBand * 0.90 + waveRing * 0.55) * smoothstep(0.30, 0.76, breakup) * foamScale, 0.0, 0.92);
       }
     }
 

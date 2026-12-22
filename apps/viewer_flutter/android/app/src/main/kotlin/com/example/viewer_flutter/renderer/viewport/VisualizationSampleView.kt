@@ -18,6 +18,7 @@ import com.example.viewer_flutter.renderer.environment.GroundLevelDetector
 import com.example.viewer_flutter.renderer.environment.PROCEDURAL_SKY_LAYER
 import com.example.viewer_flutter.renderer.environment.VisualizationEnvironment
 import com.example.viewer_flutter.renderer.environment.VisualizationWaterReflection
+import com.example.viewer_flutter.renderer.environment.WindController
 import com.example.viewer_flutter.renderer.environment.WATER_LAYER
 import com.example.viewer_flutter.renderer.export.VisualizationMediaExporter
 import com.example.viewer_flutter.renderer.geometry.TexturedGltfAsset
@@ -118,6 +119,7 @@ internal class VisualizationSampleView(
   private var skyboxTexture: Texture? = null
   override var exteriorEnvironment: VisualizationEnvironment? = null
   override var backgroundCity: VisualizationBackgroundCity? = null
+  override val windController = WindController()
   private var rawSceneBounds: com.google.android.filament.Box? = null
   override var waterReflection: VisualizationWaterReflection? = null
   override var mediaExporter: VisualizationMediaExporter? = null
@@ -928,6 +930,9 @@ internal class VisualizationSampleView(
       applyMotionQuality()
     }
     applyCamera()
+    val windSnap = windController.step(frameTimeNanos)
+    exteriorEnvironment?.applyWind(windSnap)
+    sample?.setWind(windSnap)
     val lightingAnimating = lightingDirector.stepFrameAnimations(frameTimeNanos, asset, backgroundCity)
     val floorsAnimating = asset?.buildingExplorer?.update(frameTimeNanos) == true
     val markerAnimating = teleportMarker.update(frameTimeNanos)
@@ -978,6 +983,7 @@ internal class VisualizationSampleView(
       renderer.endFrame()
       val activeMotion = interactionResolution || cameraRig.isAnimating
       val hasAmbient = asset != null && !asset.isLoading && !insideInterior &&
+        (windSnap.active || asset.waterPlane != null) &&
         ((isExterior && exteriorEnvironment?.hasAmbientLife == true) || asset.waterPlane != null)
       val busyNow = lightingAnimating || floorsAnimating || markerAnimating || streamingBusy || cameraRig.isAnimating
       val ambientOnly = hasAmbient && !interactionResolution && !busyNow && settleFrames == 0

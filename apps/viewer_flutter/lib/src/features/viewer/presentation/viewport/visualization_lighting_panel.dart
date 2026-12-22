@@ -15,6 +15,9 @@ class ViewportLighting {
   double haze = .40;
   double skyWarmth = .50;
   String tint = 'natural';
+  double windStrength = .38;
+  double windDirection = 48;
+  double windGustiness = .55;
   double lightDensity = .45;
   double lightIntensity = 1;
   double lightWarmth = .72;
@@ -60,6 +63,7 @@ class VisualizationLightingPanel extends StatefulWidget {
     this.onCityConfig,
     this.onClayRender,
     this.onInteriorBackdrop,
+    this.onWind,
   });
 
   final ViewportLighting values;
@@ -71,6 +75,7 @@ class VisualizationLightingPanel extends StatefulWidget {
   final ValueChanged<Map<String, Object>>? onCityConfig;
   final ValueChanged<bool>? onClayRender;
   final ValueChanged<String>? onInteriorBackdrop;
+  final ValueChanged<Map<String, Object>>? onWind;
 
   @override
   State<VisualizationLightingPanel> createState() => _LightingPanelState();
@@ -276,6 +281,20 @@ class _LightingPanelState extends State<VisualizationLightingPanel> {
         ],
       );
 
+  String _windCompass(double deg) {
+    final d = ((deg % 360) + 360) % 360;
+    const dirs = ['Sh', 'Sh-Shq', 'Shq', 'J-Shq', 'J', 'J-G‘', 'G‘', 'Sh-G‘'];
+    return '${d.round()}° ${dirs[((d + 22.5) ~/ 45) % 8]}';
+  }
+
+  void _emitWind() {
+    widget.onWind?.call({
+      'strength': _value.windStrength,
+      'directionDegrees': _value.windDirection,
+      'gustiness': _value.windGustiness,
+    });
+  }
+
   Widget _sky() => Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -297,6 +316,47 @@ class _LightingPanelState extends State<VisualizationLightingPanel> {
             onSelected: (tint) =>
                 _change(() => _value.tint = tint, animate: true),
           ),
+          if (widget.exterior) ...[
+            const SizedBox(height: 12),
+            const Text('Shamol', style: ViewportStyle.sectionLabel),
+            const SizedBox(height: 4),
+            ViewportSlider(
+              label: 'Kuchi',
+              value: _value.windStrength,
+              min: 0.0,
+              max: 1.0,
+              display: '${(_value.windStrength * 100).round()}%',
+              onChanged: (v) {
+                setState(() => _value.windStrength = v);
+                _emitWind();
+              },
+              onChangeEnd: (_) => _emitWind(),
+            ),
+            ViewportSlider(
+              label: 'Yo‘nalishi',
+              value: _value.windDirection,
+              min: 0.0,
+              max: 360.0,
+              display: _windCompass(_value.windDirection),
+              onChanged: (v) {
+                setState(() => _value.windDirection = v);
+                _emitWind();
+              },
+              onChangeEnd: (_) => _emitWind(),
+            ),
+            ViewportSlider(
+              label: 'Tabiiy esish',
+              value: _value.windGustiness,
+              min: 0.0,
+              max: 1.0,
+              display: '${(_value.windGustiness * 100).round()}%',
+              onChanged: (v) {
+                setState(() => _value.windGustiness = v);
+                _emitWind();
+              },
+              onChangeEnd: (_) => _emitWind(),
+            ),
+          ],
         ],
       );
 

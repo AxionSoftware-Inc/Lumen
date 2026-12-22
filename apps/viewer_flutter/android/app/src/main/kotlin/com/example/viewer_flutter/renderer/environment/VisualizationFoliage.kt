@@ -41,6 +41,7 @@ internal class VisualizationFoliage(
   private val indexBuffers = mutableListOf<IndexBuffer>()
   private val materials = mutableListOf<Material>()
   private val instances = mutableListOf<MaterialInstance>()
+  private var barkMaterialInst: MaterialInstance? = null
   private var leafMaterialInst: MaterialInstance? = null
 
   private data class Geometry(val vb: VertexBuffer, val ib: IndexBuffer)
@@ -111,7 +112,11 @@ internal class VisualizationFoliage(
       name = "LumenFoliageBark3D",
       doubleSided = false,
       shader = FoliageAtlasAndShaders.BARK_SHADER,
-    )
+      vertexShader = FoliageAtlasAndShaders.BARK_VERTEX_SHADER,
+    ) {
+      uniformParameter(MaterialBuilder.UniformType.FLOAT4, "windParams")
+      uniformParameter(MaterialBuilder.UniformType.FLOAT4, "windExtra")
+    }
     val leafMat = compileMaterial(
       name = "LumenFoliageLeaves3D",
       doubleSided = true,
@@ -120,11 +125,21 @@ internal class VisualizationFoliage(
     ) {
       uniformParameter(MaterialBuilder.UniformType.FLOAT3, "seasonTint")
       uniformParameter(MaterialBuilder.UniformType.FLOAT, "windScale")
+      uniformParameter(MaterialBuilder.UniformType.FLOAT4, "windParams")
+      uniformParameter(MaterialBuilder.UniformType.FLOAT4, "windExtra")
     }
-    val barkInst = barkMat.createInstance().also(instances::add)
+    val barkInst = barkMat.createInstance().apply {
+      setParameter("windParams", 0.67f, 0.74f, 0.38f, 0f)
+      setParameter("windExtra", groundY, 0f, 0f, 0f)
+    }.also {
+      instances.add(it)
+      barkMaterialInst = it
+    }
     val leafInst = leafMat.createInstance().apply {
       setParameter("seasonTint", 1f, 1f, 1f)
       setParameter("windScale", 1f)
+      setParameter("windParams", 0.67f, 0.74f, 0.38f, 0f)
+      setParameter("windExtra", groundY, 0f, 0f, 0f)
     }.also {
       instances.add(it)
       leafMaterialInst = it
@@ -145,14 +160,17 @@ internal class VisualizationFoliage(
       (abs(x) < marginX && abs(z) < marginZ) || z in (roadEdge - 2.25f)..(roadEdge + 7.2f)
 
     // 1. Inner & second staggered perimeter rows of hero 3D instanced trees.
+    // On giant city-scale scenes (siteSize > 250m), keep foliage sparse so GPU stays at 60 FPS.
+    val isGiantSite = siteSize > 250f
     val placedTrees = mutableListOf<SitePlacement>()
-    val heroSpacing = 6.2f * treeUnit
+    val heroSpacing = if (isGiantSite) 120f * treeUnit else 6.2f * treeUnit
     var heroCount = 0
-    for (row in 0..(if (distantGarden) 0 else 2)) {
+    val maxRow = if (distantGarden || isGiantSite) 0 else 2
+    for (row in 0..maxRow) {
       for (edge in 0..3) {
         val alongX = edge < 2
         val length = if (alongX) half[0] else half[2]
-        val count = (2 * length / heroSpacing).toInt().coerceIn(3, if (distantGarden) 8 else 28)
+        val count = (2 * length / heroSpacing).toInt().coerceIn(3, if (distantGarden || isGiantSite) 6 else 28)
         val sign = if (edge % 2 == 0) -1f else 1f
         for (i in 0 until count) {
           if (row >= 1 && rng.nextFloat() < 0.25f) continue
@@ -223,7 +241,7 @@ internal class VisualizationFoliage(
     }
 
     // 3. Outer park/grove ring: 100% real 3D instanced trees sharing the exact same 4 GPU prototypes.
-    val outerTarget = if (distantGarden) 24 else 110
+    val outerTarget = if (isGiantSite) 0 else if (distantGarden) 24 else 110
     val outerMinR = if (distantGarden) siteSize * 1.45f + 42f else siteSize + 19f * treeUnit
     val outerMaxR = outerMinR + max(85f, siteSize * 1.8f)
     var outerPlaced = 0
@@ -271,6 +289,11 @@ internal class VisualizationFoliage(
       "Pure 3D instanced foliage ready: heroTrees=$heroCount outerTrees=$outerPlaced shrubs=$placedShrubs " +
         "grass=$placedGrass (0 impostors, 0 atlas, ${models.size} shared GPU prototypes) in ${elapsedMs}ms",
     )
+  }
+
+  fun setWind(wind: WindController.Snapshot) {
+    barkMaterialInst?.setParameter("windParams", wind.dirX, wind.dirZ, wind.effectiveStrength, wind.phase)
+    leafMaterialInst?.setParameter("windParams", wind.dirX, wind.dirZ, wind.effectiveStrength, wind.phase)
   }
 
   fun setVisible(visible: Boolean) {

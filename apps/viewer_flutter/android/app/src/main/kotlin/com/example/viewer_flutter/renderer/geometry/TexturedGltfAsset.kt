@@ -397,6 +397,17 @@ internal class TexturedGltfAsset private constructor(
 
   fun setExportTime(seconds: Float?) = optics.setExportTime(seconds)
 
+  fun setWind(wind: com.example.viewer_flutter.renderer.environment.WindController.Snapshot) =
+    optics.setWind(
+      dirX = wind.dirX,
+      dirZ = wind.dirZ,
+      strength = wind.effectiveStrength,
+      phase = wind.phase,
+      offsetX = wind.waterOffsetX,
+      offsetZ = wind.waterOffsetZ,
+      gust = wind.gustEnvelope,
+    )
+
   fun setCityShoreline(bitmap: Bitmap) {
     val plane = waterPlane ?: return
     // The shipped mask is baked against the original city.glb terrain.

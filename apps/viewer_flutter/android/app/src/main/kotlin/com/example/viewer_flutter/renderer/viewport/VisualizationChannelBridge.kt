@@ -33,6 +33,7 @@ internal class VisualizationChannelBridge(
     val exteriorEnvironment: VisualizationEnvironment?
     val backgroundCity: VisualizationBackgroundCity?
     val waterReflection: VisualizationWaterReflection?
+    val windController: com.example.viewer_flutter.renderer.environment.WindController
     val mediaExporter: VisualizationMediaExporter?
     val lightingDirector: SceneLightingDirector
     val cameraRig: VisualizationCameraRig
@@ -161,6 +162,16 @@ internal class VisualizationChannelBridge(
           val mode = (call.arguments as? String)?.trim().orEmpty().ifEmpty { "garden" }
           host.lightingDirector.setInteriorBackdrop(mode)
           host.onSettleAndRender(6)
+          result.success(null)
+        }
+        "setWind" -> {
+          val args = call.arguments as? Map<*, *>
+          host.windController.configure(
+            strength = (args?.get("strength") as? Number)?.toFloat(),
+            directionDegrees = (args?.get("directionDegrees") as? Number)?.toFloat(),
+            gustiness = (args?.get("gustiness") as? Number)?.toFloat(),
+          )
+          host.onRequestRender()
           result.success(null)
         }
         else -> result.notImplemented()
