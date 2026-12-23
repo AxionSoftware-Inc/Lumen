@@ -41,12 +41,20 @@ internal class VisualizationViewportTouchController(
   private val onTeleportRequested: (x: Double, y: Double, z: Double, markerRadius: Double) -> Unit = { _, _, _, _ -> },
   private val onModelDragDelta: (dx: Float, dz: Float) -> Unit = { _, _ -> },
   private val onModelDragFinished: () -> Unit = {},
+  private val onLibraryPlacePick: (x: Double, y: Double, z: Double) -> Unit = { _, _, _ -> },
+  private val onLibrarySelectRenderable: (renderable: Int) -> Boolean = { false },
+  private val onLibraryDragDelta: (dx: Float, dz: Float) -> Unit = { _, _ -> },
+  private val onLibraryDragFinished: () -> Unit = {},
 ) {
   var panMode = false
   var moveMode = false
+  var libraryPlaceMode = false
+  var libraryMoveMode = false
+  var libraryBrowseMode = false
   private var materialMode = false
   private var hapticView: android.view.View? = null
   private var draggingModel = false
+  private var draggingLibraryAsset = false
   private val pickHandler = Handler(Looper.getMainLooper())
   private var pickGeneration = 0L
   private var tapX = 0f
@@ -76,6 +84,7 @@ internal class VisualizationViewportTouchController(
           cameraRig.stopLookInertia()
           lastMoveTimeNs = 0L
           draggingModel = false
+          draggingLibraryAsset = false
           if (cameraRig.cancelPresentationIfActive()) {
             onPresentationCancelled()
           }
@@ -93,6 +102,10 @@ internal class VisualizationViewportTouchController(
           if (draggingModel) {
             draggingModel = false
             onModelDragFinished()
+          }
+          if (draggingLibraryAsset) {
+            draggingLibraryAsset = false
+            onLibraryDragFinished()
           }
           touchMoved = true
           updateGesture(event, applyMovement = false)
@@ -117,10 +130,14 @@ internal class VisualizationViewportTouchController(
             draggingModel = false
             onModelDragFinished()
           }
+          if (draggingLibraryAsset) {
+            draggingLibraryAsset = false
+            onLibraryDragFinished()
+          }
           val wasOrbitDrag = event.actionMasked == MotionEvent.ACTION_UP &&
-            touchMoved && !panMode && !moveMode && !cameraRig.isInRoomMode && cameraRig.walking == null && lastPointerCount == 1
+            touchMoved && !panMode && !moveMode && !libraryMoveMode && !cameraRig.isInRoomMode && cameraRig.walking == null && lastPointerCount == 1
           val wasInRoomLookDrag = event.actionMasked == MotionEvent.ACTION_UP &&
-            touchMoved && !panMode && !moveMode && cameraRig.isInRoomMode && cameraRig.walking == null && lastPointerCount == 1
+            touchMoved && !panMode && !moveMode && !libraryMoveMode && cameraRig.isInRoomMode && cameraRig.walking == null && lastPointerCount == 1
           val timeSinceMoveNs = System.nanoTime() - lastMoveTimeNs
           val hasFreshMove = lastMoveTimeNs != 0L && timeSinceMoveNs <= 90_000_000L
           if (!wasOrbitDrag || !hasFreshMove) {
@@ -139,6 +156,10 @@ internal class VisualizationViewportTouchController(
               pickMaterial(event.x.toInt(), event.y.toInt()) { selection ->
                 if (!isDisposed() && materialMode) onMaterialPicked(selection)
               }
+            } else if (libraryPlaceMode) {
+              pickLibrarySurface(event.x.toInt(), event.y.toInt())
+            } else if (libraryBrowseMode) {
+              pickPlacedLibraryItem(event.x.toInt(), event.y.toInt())
             } else if (cameraRig.walking != null || (cameraRig.isInRoomMode && !moveMode)) {
               teleportToTap(event.x.toInt(), event.y.toInt())
             } else if (!moveMode) {
@@ -207,6 +228,73 @@ internal class VisualizationViewportTouchController(
       }
       val depth = if (hit.depth > 0f) near / hit.depth else Float.POSITIVE_INFINITY
       selected(asset.selectMaterial(hit.renderable, origin, ray, depth))
+    }
+    onRequestPickRender()
+  }
+
+  private fun pickLibrarySurface(x: Int, y: Int) {
+    pickLibrarySurfaceAt(x, y, requirePlaceMode = true) { hx, hy, hz ->
+      onLibraryPlacePick(hx, hy, hz)
+    }
+  }
+
+  fun pickLibrarySurfaceAt(
+    x: Int,
+    y: Int,
+    requirePlaceMode: Boolean = false,
+    onHit: (hx: Double, hy: Double, hz: Double) -> Unit,
+  ) {
+    val asset = sampleProvider()?.takeUnless { it.isLoading }
+    val (viewportWidth, viewportHeight) = viewportSizeProvider()
+    if (asset == null || !hasSwapChain() || x !in 0 until viewportWidth || y !in 0 until viewportHeight) return
+    onApplyCameraNow()
+    val model = camera.getModelMatrix(FloatArray(16))
+    val fov = tan(Math.toRadians(cameraRig.fovDegrees * 0.5)).toFloat()
+    val horizontal = (2f * (x + 0.5f) - viewportWidth) / viewportHeight * fov
+    val vertical = (viewportHeight - 2f * (y + 0.5f)) / viewportHeight * fov
+    val ray = FloatArray(3)
+    for (axis in 0..2) ray[axis] = model[axis] * horizontal + model[4 + axis] * vertical - model[8 + axis]
+    val near = camera.near
+    val generation = ++pickGeneration
+    val floorY = cameraRig.sceneFloorY
+    val maxReach = max(60.0, cameraRig.baseSceneDistance * 2.5)
+    view.pick(x, viewportHeight - 1 - y, pickHandler) { hit ->
+      if (isDisposed() || (requirePlaceMode && !libraryPlaceMode) || generation != pickGeneration || sampleProvider() !== asset) return@pick
+      var hx: Double
+      var hy: Double
+      var hz: Double
+      val validHit = hit.renderable != 0 && hit.depth > 0f
+      if (validHit) {
+        val depth = (near / hit.depth).toDouble()
+        if (depth.isFinite() && depth in 0.2..maxReach) {
+          hx = model[12] + ray[0] * depth
+          hy = model[13] + ray[1] * depth
+          hz = model[14] + ray[2] * depth
+        } else {
+          val gHit = groundRayHit(model, x.toFloat(), y.toFloat(), viewportWidth, viewportHeight, floorY, maxReach) ?: return@pick
+          hx = gHit.first; hy = floorY; hz = gHit.second
+        }
+      } else {
+        val gHit = groundRayHit(model, x.toFloat(), y.toFloat(), viewportWidth, viewportHeight, floorY, maxReach) ?: return@pick
+        hx = gHit.first; hy = floorY; hz = gHit.second
+      }
+      hapticView?.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+      onHit(hx, hy, hz)
+    }
+    onRequestPickRender()
+  }
+
+  private fun pickPlacedLibraryItem(x: Int, y: Int) {
+    val asset = sampleProvider()?.takeUnless { it.isLoading }
+    val (viewportWidth, viewportHeight) = viewportSizeProvider()
+    if (asset == null || !hasSwapChain() || x !in 0 until viewportWidth || y !in 0 until viewportHeight) return
+    onApplyCameraNow()
+    val generation = ++pickGeneration
+    view.pick(x, viewportHeight - 1 - y, pickHandler) { hit ->
+      if (isDisposed() || !libraryBrowseMode || generation != pickGeneration || sampleProvider() !== asset) return@pick
+      if (hit.renderable != 0 && onLibrarySelectRenderable(hit.renderable)) {
+        hapticView?.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+      }
     }
     onRequestPickRender()
   }
@@ -389,7 +477,27 @@ internal class VisualizationViewportTouchController(
     }
     if (applyMovement && count == lastPointerCount && (x != lastX || y != lastY || span != lastSpan)) {
       val (viewportWidth, viewportHeight) = viewportSizeProvider()
-      if (cameraRig.walking != null || (cameraRig.isInRoomMode && !(moveMode && count == 1 && !materialMode))) {
+      if ((moveMode || libraryMoveMode) && count == 1 && !materialMode && !panMode) {
+        onApplyCameraNow()
+        val model = camera.getModelMatrix(FloatArray(16))
+        val maxDist = max(250.0, cameraRig.baseSceneDistance * 8.0)
+        val planeY = cameraRig.sceneFloorY
+        val prevHit = groundRayHit(model, lastX, lastY, viewportWidth, viewportHeight, planeY, maxDist)
+        val curHit = groundRayHit(model, x, y, viewportWidth, viewportHeight, planeY, maxDist)
+        if (prevHit != null && curHit != null) {
+          val dx = (curHit.first - prevHit.first).toFloat()
+          val dz = (curHit.second - prevHit.second).toFloat()
+          if (dx.isFinite() && dz.isFinite()) {
+            if (libraryMoveMode) {
+              draggingLibraryAsset = true
+              onLibraryDragDelta(dx, dz)
+            } else {
+              draggingModel = true
+              onModelDragDelta(dx, dz)
+            }
+          }
+        }
+      } else if (cameraRig.walking != null || (cameraRig.isInRoomMode && !(moveMode && count == 1 && !materialMode))) {
         val dx = x - lastX
         val dy = y - lastY
         if (count == 1 && panMode) {
@@ -413,21 +521,6 @@ internal class VisualizationViewportTouchController(
             cameraRig.dollyInRoom((span - lastSpan) * 0.012 * zoomSign)
           }
           cameraRig.strafeInRoom(dx, dy, viewportHeight)
-        }
-      } else if (moveMode && count == 1 && !materialMode) {
-        onApplyCameraNow()
-        val model = camera.getModelMatrix(FloatArray(16))
-        val maxDist = max(250.0, cameraRig.baseSceneDistance * 8.0)
-        val planeY = cameraRig.sceneFloorY
-        val prevHit = groundRayHit(model, lastX, lastY, viewportWidth, viewportHeight, planeY, maxDist)
-        val curHit = groundRayHit(model, x, y, viewportWidth, viewportHeight, planeY, maxDist)
-        if (prevHit != null && curHit != null) {
-          val dx = (curHit.first - prevHit.first).toFloat()
-          val dz = (curHit.second - prevHit.second).toFloat()
-          if (dx.isFinite() && dz.isFinite()) {
-            draggingModel = true
-            onModelDragDelta(dx, dz)
-          }
         }
       } else if (count == 2 || panMode) {
         cameraRig.orbit.stopInertia()

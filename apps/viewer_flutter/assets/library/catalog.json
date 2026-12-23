@@ -1,0 +1,106 @@
+{
+  "assets": [
+    {
+      "id": "nordic_sofa",
+      "title": "Skandinaviya divani",
+      "category": "sofas",
+      "assetPath": "assets/library/nordic_sofa.lumenasset",
+      "previewPath": "assets/library/previews/nordic_sofa.png",
+      "dimensions": [
+        2.159,
+        0.853,
+        0.879
+      ],
+      "sourceTris": 61216,
+      "trisLod0": 3200,
+      "trisLod1": 896,
+      "trisLod2": 288,
+      "sizeKb": 2471
+    },
+    {
+      "id": "accent_chair",
+      "title": "Zamonaviy kreslo",
+      "category": "chairs",
+      "assetPath": "assets/library/accent_chair.lumenasset",
+      "previewPath": "assets/library/previews/accent_chair.png",
+      "dimensions": [
+        0.754,
+        0.91,
+        0.71
+      ],
+      "sourceTris": 17792,
+      "trisLod0": 2400,
+      "trisLod1": 672,
+      "trisLod2": 216,
+      "sizeKb": 2229
+    },
+    {
+      "id": "dining_table",
+      "title": "Travertin stol",
+      "category": "tables",
+      "assetPath": "assets/library/dining_table.lumenasset",
+      "previewPath": "assets/library/previews/dining_table.png",
+      "dimensions": [
+        1.64,
+        0.762,
+        1.64
+      ],
+      "sourceTris": 1544,
+      "trisLod0": 1544,
+      "trisLod1": 672,
+      "trisLod2": 216,
+      "sizeKb": 2001
+    },
+    {
+      "id": "arc_floor_lamp",
+      "title": "Torli pol chirog‘i",
+      "category": "lighting",
+      "assetPath": "assets/library/arc_floor_lamp.lumenasset",
+      "previewPath": "assets/library/previews/arc_floor_lamp.png",
+      "dimensions": [
+        0.92,
+        1.805,
+        0.44
+      ],
+      "sourceTris": 500,
+      "trisLod0": 500,
+      "trisLod1": 500,
+      "trisLod2": 162,
+      "sizeKb": 715
+    },
+    {
+      "id": "ficus_planter",
+      "title": "Interyer gultuvagi",
+      "category": "decor",
+      "assetPath": "assets/library/ficus_planter.lumenasset",
+      "previewPath": "assets/library/previews/ficus_planter.png",
+      "dimensions": [
+        0.718,
+        1.435,
+        0.659
+      ],
+      "sourceTris": 73516,
+      "trisLod0": 2600,
+      "trisLod1": 728,
+      "trisLod2": 234,
+      "sizeKb": 3112
+    },
+    {
+      "id": "park_bench",
+      "title": "Bog‘ skameykasi",
+      "category": "exterior",
+      "assetPath": "assets/library/park_bench.lumenasset",
+      "previewPath": "assets/library/previews/park_bench.png",
+      "dimensions": [
+        1.76,
+        0.888,
+        0.586
+      ],
+      "sourceTris": 6480,
+      "trisLod0": 2200,
+      "trisLod1": 616,
+      "trisLod2": 198,
+      "sizeKb": 1918
+    }
+  ]
+}

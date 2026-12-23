@@ -117,7 +117,7 @@ internal class VisualizationPbrCalibrator(private val engine: Engine) {
         // 1. Physical Albedo Clamping (prevent crushed #000 plastics & dead black metals without washing out hues)
         if (mat.hasParameter("baseColorFactor")) {
           if (!source.hasColorMap) {
-            val minAlbedo = if (treatAsMetallic) 0.16f else 0.048f
+            val minAlbedo = if (treatAsMetallic) 0.16f else 0.068f
             val maxAlbedo = if (treatAsMetallic) 0.92f else 0.85f
             val r = source.baseColorR.coerceIn(minAlbedo, maxAlbedo)
             val g = source.baseColorG.coerceIn(minAlbedo, maxAlbedo)
@@ -140,9 +140,9 @@ internal class VisualizationPbrCalibrator(private val engine: Engine) {
               )
               albedosClamped++
               modified = true
-            } else if (maxC in 1e-4f..0.08f) {
-              // Proportional lift preserves dark wood/leather/fabric hue instead of forcing grey.
-              val lift = (0.08f / maxC).coerceAtMost(4.0f)
+            } else if (maxC in 1e-4f..0.10f) {
+              // Proportional lift preserves dark wood/leather/fabric hue instead of crushing to black.
+              val lift = (0.10f / maxC).coerceAtMost(4.5f)
               inst.setParameter(
                 "baseColorFactor",
                 source.baseColorR * lift,

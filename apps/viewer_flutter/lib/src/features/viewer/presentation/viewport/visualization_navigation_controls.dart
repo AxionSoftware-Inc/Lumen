@@ -18,6 +18,7 @@ class VisualizationNavigationControls extends StatefulWidget {
     this.onPresentationChanged,
     this.onWalkChanged,
     this.onModelTransformChanged,
+    this.onLibraryStateChanged,
     super.key,
   });
 
@@ -33,6 +34,7 @@ class VisualizationNavigationControls extends StatefulWidget {
   final ValueChanged<bool>? onPresentationChanged;
   final ValueChanged<bool>? onWalkChanged;
   final ValueChanged<Map<Object?, Object?>>? onModelTransformChanged;
+  final ValueChanged<Map<Object?, Object?>>? onLibraryStateChanged;
 
   @override
   State<VisualizationNavigationControls> createState() =>
@@ -71,6 +73,11 @@ class _VisualizationNavigationControlsState
       if (call.method == 'modelTransform') {
         final map = call.arguments as Map<Object?, Object?>?;
         if (map != null) widget.onModelTransformChanged?.call(map);
+        return;
+      }
+      if (call.method == 'libraryState') {
+        final map = call.arguments as Map<Object?, Object?>?;
+        if (map != null) widget.onLibraryStateChanged?.call(map);
         return;
       }
       if (call.method != 'state') return;

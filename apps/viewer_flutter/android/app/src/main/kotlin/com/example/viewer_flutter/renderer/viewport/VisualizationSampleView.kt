@@ -22,6 +22,7 @@ import com.example.viewer_flutter.renderer.environment.WindController
 import com.example.viewer_flutter.renderer.environment.WATER_LAYER
 import com.example.viewer_flutter.renderer.export.VisualizationMediaExporter
 import com.example.viewer_flutter.renderer.geometry.TexturedGltfAsset
+import com.example.viewer_flutter.renderer.library.VisualizationAssetLibrary
 import com.example.viewer_flutter.renderer.optimizer.VisualizationAutoOptimizer
 import com.example.viewer_flutter.renderer.lighting.SceneLightingDirector
 import com.example.viewer_flutter.renderer.materials.LumenMaterialCache
@@ -135,6 +136,12 @@ internal class VisualizationSampleView(
   private val modelTransformKey: String
     get() = projectKey?.let { "lumen-xform:$it" } ?: filePath?.let { "lumen-xform:$it" } ?: "lumen-xform:${assetPath ?: sceneId}"
 
+  private var pendingLibraryPlaceAssetId: String? = null
+  private var pendingLibraryMultiStamp: Boolean = false
+  override val assetLibrary: VisualizationAssetLibrary by lazy {
+    VisualizationAssetLibrary(context, engine, scene, "lumen-lib:${projectKey ?: filePath ?: assetPath ?: sceneId}")
+  }
+
   private val isCity = isExterior && filePath == null &&
     (sceneId == "city" || assetPath?.endsWith("/city.glb", ignoreCase = true) == true)
 
@@ -235,6 +242,36 @@ internal class VisualizationSampleView(
       onModelDragFinished = {
         persistModelTransform()
         channelBridge.publishModelTransform(getModelTransform())
+        settleFrames = maxOf(settleFrames, 4)
+        requestRender()
+      },
+      onLibraryPlacePick = { hx, hy, hz ->
+        val id = pendingLibraryPlaceAssetId
+        if (id != null) {
+          val yaw = Math.toDegrees(cameraRig.orbit.yaw).toFloat()
+          val snap = assetLibrary.placeAt(id, hx.toFloat(), hy.toFloat(), hz.toFloat(), rotYDeg = yaw)
+          if (!pendingLibraryMultiStamp) {
+            pendingLibraryPlaceAssetId = null
+            touchController.libraryPlaceMode = false
+          }
+          settleFrames = maxOf(settleFrames, 4)
+          requestRender()
+          if (snap != null) channelBridge.publishLibraryState(snap)
+        }
+      },
+      onLibrarySelectRenderable = { renderable ->
+        val picked = assetLibrary.selectByRenderable(renderable) != null
+        requestRender()
+        if (picked) channelBridge.publishLibraryState(assetLibrary.getStateSnapshot())
+        picked
+      },
+      onLibraryDragDelta = { dx, dz ->
+        assetLibrary.dragSelectedDelta(dx, dz)
+        requestRender()
+      },
+      onLibraryDragFinished = {
+        assetLibrary.commitDragTransform()
+        channelBridge.publishLibraryState(assetLibrary.getStateSnapshot())
         settleFrames = maxOf(settleFrames, 4)
         requestRender()
       },
@@ -521,6 +558,15 @@ internal class VisualizationSampleView(
         modelMoveRangeXZ = (maxSpan * 3.5f).coerceIn(30f, 300f)
         modelMoveRangeY = (maxOf(rawHalf[1], 1f) * 2.5f).coerceIn(12f, 120f)
         restoreModelTransform()
+        assetLibrary.configureSceneStandardScale(
+          isExterior = isExterior,
+          roomFloorY = if (!isExterior) lightingDirector.resolvedInteriorFloorY else null,
+          roomCeilingY = if (!isExterior) lightingDirector.resolvedInteriorCeilingY else null,
+          rawHalfY = rawBounds.halfExtent[1],
+        )
+        val curPose = cameraRig.currentPose()
+        assetLibrary.restoreSavedPlacements(curPose.x.toFloat(), curPose.y.toFloat(), curPose.z.toFloat())
+        channelBridge.publishLibraryState(assetLibrary.getStateSnapshot())
         lightingDirector.createSun()
         lightingDirector.setScreenSpaceReflections(true)
         Log.i(
@@ -653,6 +699,59 @@ internal class VisualizationSampleView(
 
   override fun snapModelToGround(): Map<String, Any> {
     return setModelTransform(modelOffsetX, 0f, modelOffsetZ, modelRotYDeg, persist = true)
+  }
+
+  override fun setActiveLibraryPlaceAsset(assetId: String?, multiStamp: Boolean, browseMode: Boolean, moveSelected: Boolean) {
+    pendingLibraryPlaceAssetId = assetId
+    pendingLibraryMultiStamp = multiStamp
+    touchController.libraryPlaceMode = assetId != null
+    touchController.libraryBrowseMode = browseMode
+    touchController.libraryMoveMode = moveSelected
+    touchController.resetPointers()
+  }
+
+  override fun placeLibraryAssetAtCameraTarget(assetId: String): Map<String, Any?>? {
+    val pose = cameraRig.currentPose()
+    val fx = -kotlin.math.cos(pose.yaw).toFloat()
+    val fz = -kotlin.math.sin(pose.yaw).toFloat()
+    val dist = if (cameraRig.isInRoomMode || cameraRig.walking != null) 2.2f else 3.8f
+    val tx = pose.x.toFloat() + fx * dist
+    val tz = pose.z.toFloat() + fz * dist
+    val ty = cameraRig.sceneFloorY.toFloat()
+    val rot = Math.toDegrees(pose.yaw).toFloat()
+    return assetLibrary.placeAt(assetId, tx, ty, tz, rotYDeg = rot)
+  }
+
+  override fun placeLibraryBulkTest(assetId: String, count: Int): Map<String, Any?>? {
+    val pose = cameraRig.currentPose()
+    val fx = -kotlin.math.cos(pose.yaw).toFloat()
+    val fz = -kotlin.math.sin(pose.yaw).toFloat()
+    val cx = pose.x.toFloat() + fx * 12f
+    val cz = pose.z.toFloat() + fz * 12f
+    val cy = cameraRig.sceneFloorY.toFloat()
+    return assetLibrary.placeBulkTest(assetId, count, cx, cy, cz)
+  }
+
+  override fun dropLibraryAssetAt(assetId: String, nx: Float, ny: Float) {
+    val px = (nx * viewportWidth).toInt().coerceIn(0, (viewportWidth - 1).coerceAtLeast(0))
+    val py = (ny * viewportHeight).toInt().coerceIn(0, (viewportHeight - 1).coerceAtLeast(0))
+    touchController.pickLibrarySurfaceAt(px, py, requirePlaceMode = false) { hx, hy, hz ->
+      val yaw = Math.toDegrees(cameraRig.orbit.yaw).toFloat()
+      val snap = assetLibrary.placeAt(assetId, hx.toFloat(), hy.toFloat(), hz.toFloat(), rotYDeg = yaw)
+      settleFrames = maxOf(settleFrames, 4)
+      requestRender()
+      if (snap != null) channelBridge.publishLibraryState(snap)
+    }
+  }
+
+  override fun placeLibraryUniqueStressTest(count: Int): Map<String, Any?> {
+    val pose = cameraRig.currentPose()
+    val fx = -kotlin.math.cos(pose.yaw).toFloat()
+    val fz = -kotlin.math.sin(pose.yaw).toFloat()
+    val cx = pose.x.toFloat() + fx * 22f
+    val cz = pose.z.toFloat() + fz * 22f
+    val cy = cameraRig.sceneFloorY.toFloat()
+    return assetLibrary.placeUniqueStressTest(count, cx, cy, cz)
   }
 
   private fun persistModelTransform() {
@@ -937,6 +1036,7 @@ internal class VisualizationSampleView(
     val floorsAnimating = asset?.buildingExplorer?.update(frameTimeNanos) == true
     val markerAnimating = teleportMarker.update(frameTimeNanos)
     val pose = cameraRig.currentPose()
+    assetLibrary.updateCamera(pose, moving = interactionResolution || cameraRig.isAnimating)
     val walkActive = cameraRig.walking != null
     val interiorBusy = asset?.streamingController?.update(
       pose = pose,
@@ -1018,6 +1118,7 @@ internal class VisualizationSampleView(
     Choreographer.getInstance().removeFrameCallback(this)
     ui.detach()
     lightingDirector.destroyPreAsset()
+    assetLibrary.destroy()
     sample?.setPlanarReflection(null)
     waterReflection?.destroy()
     backgroundCity?.destroy()

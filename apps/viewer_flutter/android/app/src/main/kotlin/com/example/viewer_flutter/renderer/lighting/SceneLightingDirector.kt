@@ -135,7 +135,7 @@ internal class SceneLightingDirector(
     } else {
       (half[1] * 0.13f).coerceIn(0.15f, 0.32f)
     }
-    aoIntensity = if (isExterior) 1.45f else 1.15f
+    aoIntensity = if (isExterior) 0.62f else 0.72f
     globalIllumination.applyGtao(
       view = view,
       enabled = true,

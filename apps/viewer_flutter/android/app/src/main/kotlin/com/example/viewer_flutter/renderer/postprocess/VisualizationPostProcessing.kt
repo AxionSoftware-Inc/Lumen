@@ -67,8 +67,14 @@ internal class VisualizationPostProcessing(
         "golden" -> 0.92f
         else -> 1.0f
       }
+      val shadowLift = if (dusk) 0.0024f else 0.0036f
       ColorGrading.Builder()
         .toneMapping(ColorGrading.ToneMapping.ACES)
+        .slopeOffsetPower(
+          floatArrayOf(1.0f, 1.0f, 1.0f),
+          floatArrayOf(shadowLift, shadowLift, shadowLift + 0.0002f),
+          floatArrayOf(1.0f, 1.0f, 1.0f),
+        )
         .curves(FloatArray(3) { shadowGamma }, FloatArray(3) { 0.18f }, FloatArray(3) { 1.0f })
         .whiteBalance(wbTemp * 0.65f + warmth, wbTint * 0.60f)
         .contrast(1.0f + (seasonContrast - 1.0f) * 0.32f - if (dusk) 0.075f else 0.0f)

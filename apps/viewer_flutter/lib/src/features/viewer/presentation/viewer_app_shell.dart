@@ -13,6 +13,7 @@ import '../infrastructure/lumen_model_importer.dart';
 import '../infrastructure/lumen_project_store.dart';
 import 'lumen_start_screen.dart';
 import 'viewport/visualization_lighting_panel.dart';
+import 'viewport/visualization_library_panel.dart';
 import 'viewport/visualization_material_panel.dart';
 import 'viewport/visualization_navigation_controls.dart';
 import 'viewport/visualization_presentation_panel.dart';
@@ -120,7 +121,7 @@ class _VisualizationProjectItem {
       };
 }
 
-enum _ViewportInspector { lighting, materials, floors, move, presentation }
+enum _ViewportInspector { lighting, materials, library, floors, move, presentation }
 
 class _VisualizationSamplePage extends StatefulWidget {
   const _VisualizationSamplePage({
@@ -223,6 +224,9 @@ class _VisualizationSamplePageState extends State<_VisualizationSamplePage> {
   bool _draggingMaterial = false;
   final _materialDropKey = GlobalKey();
   final _materialShelfKey = GlobalKey();
+  final _libraryDropKey = GlobalKey();
+  final _libraryShelfKey = GlobalKey();
+  bool get _libraryOpen => _inspector == _ViewportInspector.library;
   String? _materialError;
   List<VisualizationMaterialPreset> _materialPresets = const [];
   VisualizationMaterialSelection? _materialSelection;
@@ -246,6 +250,11 @@ class _VisualizationSamplePageState extends State<_VisualizationSamplePage> {
   double _modelRangeXZ = 60.0;
   double _modelRangeY = 20.0;
   DateTime _lastMovePush = DateTime.fromMillisecondsSinceEpoch(0);
+  LibraryStateSnapshot _libraryState = const LibraryStateSnapshot();
+  String? _libraryPlaceAssetId;
+  bool _libraryMultiStamp = false;
+  bool _libraryMoveSelected = false;
+  bool _draggingLibrary = false;
 
   @override
   void didUpdateWidget(covariant _VisualizationSamplePage oldWidget) {
@@ -300,6 +309,11 @@ class _VisualizationSamplePageState extends State<_VisualizationSamplePage> {
       _modelRotY = 0.0;
       _modelRangeXZ = 60.0;
       _modelRangeY = 20.0;
+      _libraryState = const LibraryStateSnapshot();
+      _libraryPlaceAssetId = null;
+      _libraryMultiStamp = false;
+      _libraryMoveSelected = false;
+      _draggingLibrary = false;
     });
   }
 
@@ -526,14 +540,120 @@ class _VisualizationSamplePageState extends State<_VisualizationSamplePage> {
     if (_moveOpen && (!opening || inspector != _ViewportInspector.move)) {
       unawaited(_setMoveDragMode(false));
     }
+    if (_inspector == _ViewportInspector.library &&
+        (!opening || inspector != _ViewportInspector.library)) {
+      unawaited(_syncLibraryMode(
+        placeAssetId: null,
+        browseMode: false,
+        moveSelected: false,
+      ));
+    }
     setState(() {
       _inspector = opening ? inspector : null;
       _draggingMaterial = false;
+      if (!opening || inspector != _ViewportInspector.library) {
+        _libraryPlaceAssetId = null;
+        _libraryMoveSelected = false;
+      }
     });
     if (opening && inspector == _ViewportInspector.floors) {
       unawaited(_refreshFloors());
     } else if (opening && inspector == _ViewportInspector.move) {
       unawaited(_refreshModelTransform());
+    } else if (opening && inspector == _ViewportInspector.library) {
+      unawaited(_openLibraryInspector());
+    }
+  }
+
+  Future<void> _openLibraryInspector() async {
+    await _syncLibraryMode(
+      placeAssetId: _libraryPlaceAssetId,
+      browseMode: true,
+      moveSelected: _libraryMoveSelected,
+    );
+    try {
+      final snap =
+          await _navChannel?.invokeMapMethod<Object?, Object?>('libraryGetState');
+      if (mounted && snap != null) {
+        setState(() => _libraryState = LibraryStateSnapshot.fromMap(snap));
+      }
+    } catch (_) {}
+  }
+
+  Future<void> _syncLibraryMode({
+    String? placeAssetId,
+    bool? multiStamp,
+    bool? browseMode,
+    bool? moveSelected,
+  }) async {
+    try {
+      await _navChannel?.invokeMethod<void>('librarySetMode', <String, Object?>{
+        'placeAssetId': placeAssetId,
+        'multiStamp': multiStamp ?? _libraryMultiStamp,
+        'browseMode': browseMode ?? (_inspector == _ViewportInspector.library),
+        'moveSelected': moveSelected ?? _libraryMoveSelected,
+      });
+    } catch (_) {}
+  }
+
+  void _applyLibraryStateMap(Map<Object?, Object?> map) {
+    final snap = LibraryStateSnapshot.fromMap(map);
+    setState(() {
+      _libraryState = snap;
+      if (!_libraryMultiStamp && snap.selected != null) {
+        _libraryPlaceAssetId = null;
+      }
+    });
+  }
+
+  void _setLibraryDrag(bool active) {
+    if (mounted && _draggingLibrary != active) {
+      setState(() => _draggingLibrary = active);
+    }
+  }
+
+  void _dropLibraryAsset(DragTargetDetails<LibraryCatalogItem> details) {
+    final viewport = _libraryDropKey.currentContext?.findRenderObject();
+    if (viewport is! RenderBox || !viewport.hasSize) return;
+    final shelf = _libraryShelfKey.currentContext?.findRenderObject();
+    if (shelf is RenderBox &&
+        (Offset.zero & shelf.size)
+            .contains(shelf.globalToLocal(details.offset))) {
+      return;
+    }
+    final position = viewport.globalToLocal(details.offset);
+    if (!(Offset.zero & viewport.size).contains(position)) return;
+    unawaited(_navChannel?.invokeMethod<void>('libraryDropAt', <String, Object>{
+      'assetId': details.data.id,
+      'x': position.dx / viewport.size.width,
+      'y': position.dy / viewport.size.height,
+    }));
+  }
+
+  Future<void> _importLibraryAsset() async {
+    try {
+      final selection = await PlatformFilePicker.pickModelFiles();
+      if (selection == null) return;
+      try {
+        final res = await _navChannel?.invokeMapMethod<Object?, Object?>(
+          'libraryImportFile',
+          <String, Object?>{'path': selection.primary.path},
+        );
+        if (!mounted || res == null) return;
+        final imported = res['imported'] as Map<Object?, Object?>?;
+        final stateMap = res['state'] as Map<Object?, Object?>?;
+        if (stateMap != null) _applyLibraryStateMap(stateMap);
+        if (imported != null) {
+          _showToast(
+              'Kutubxonaga qo‘shildi: ${imported['title'] ?? 'Yangi model'}');
+        } else {
+          _showToast('Faqat .lumenasset yoki .glb faylni tanlang');
+        }
+      } finally {
+        await PlatformFilePicker.cleanupStaging(selection.stagingDir);
+      }
+    } catch (e) {
+      _showToast('Import xatosi: $e');
     }
   }
 
@@ -868,6 +988,7 @@ class _VisualizationSamplePageState extends State<_VisualizationSamplePage> {
       for (final (inspector, label, icon) in [
         (_ViewportInspector.lighting, 'Yoritish', Icons.wb_sunny_outlined),
         (_ViewportInspector.materials, 'Materiallar', Icons.palette_outlined),
+        (_ViewportInspector.library, 'Kutubxona', Icons.weekend_outlined),
         (_ViewportInspector.floors, 'Qavatlar', Icons.stairs_outlined),
         (_ViewportInspector.move, 'Ko‘chirish', Icons.transform_rounded),
       ])
@@ -924,6 +1045,107 @@ class _VisualizationSamplePageState extends State<_VisualizationSamplePage> {
           onFinish: _adjustMaterialFinish,
           onDragActivity: _setMaterialDrag,
           error: _materialError,
+        ),
+      _ViewportInspector.library => VisualizationLibraryPanel(
+          key: _libraryShelfKey,
+          state: _libraryState,
+          placeAssetId: _libraryPlaceAssetId,
+          multiStamp: _libraryMultiStamp,
+          moveSelected: _libraryMoveSelected,
+          onSelectPlaceAsset: (id) {
+            setState(() {
+              _libraryPlaceAssetId = id;
+              if (id != null) _libraryMoveSelected = false;
+            });
+            unawaited(_syncLibraryMode(
+              placeAssetId: id,
+              browseMode: true,
+              moveSelected: false,
+            ));
+          },
+          onMultiStampChanged: (multi) {
+            setState(() => _libraryMultiStamp = multi);
+            unawaited(_syncLibraryMode(
+              placeAssetId: _libraryPlaceAssetId,
+              multiStamp: multi,
+              browseMode: true,
+            ));
+          },
+          onMoveSelectedChanged: (move) {
+            setState(() {
+              _libraryMoveSelected = move;
+              if (move) _libraryPlaceAssetId = null;
+            });
+            unawaited(_syncLibraryMode(
+              placeAssetId: move ? null : _libraryPlaceAssetId,
+              browseMode: true,
+              moveSelected: move,
+            ));
+          },
+          onQuickDropAtCamera: (assetId) => unawaited(() async {
+            final snap = await _navChannel?.invokeMapMethod<Object?, Object?>(
+                'libraryPlaceAtCamera', assetId);
+            if (mounted && snap != null) _applyLibraryStateMap(snap);
+          }()),
+          onBulkTest: (assetId, count) => unawaited(() async {
+            final snap = await _navChannel?.invokeMapMethod<Object?, Object?>(
+              'libraryPlaceBulkTest',
+              <String, Object>{'assetId': assetId, 'count': count},
+            );
+            if (mounted && snap != null) _applyLibraryStateMap(snap);
+          }()),
+          onUniqueStressTest: (count) => unawaited(() async {
+            final snap = await _navChannel?.invokeMapMethod<Object?, Object?>(
+                'libraryPlaceUniqueTest', count);
+            if (mounted && snap != null) _applyLibraryStateMap(snap);
+          }()),
+          onDragActivity: _setLibraryDrag,
+          onImportAsset: () => unawaited(_importLibraryAsset()),
+          onDeleteUserAsset: (id) => unawaited(() async {
+            final res = await _navChannel?.invokeMapMethod<Object?, Object?>(
+                'libraryDeleteUserAsset', id);
+            final s = res?['state'] as Map<Object?, Object?>?;
+            if (mounted && s != null) _applyLibraryStateMap(s);
+          }()),
+          onUpdateSelectedTransform: ({y, rotY, scale, persist = false}) =>
+              unawaited(() async {
+            final snap = await _navChannel?.invokeMapMethod<Object?, Object?>(
+              'libraryUpdateTransform',
+              <String, Object?>{
+                if (y != null) 'y': y,
+                if (rotY != null) 'rotY': rotY,
+                if (scale != null) 'scale': scale,
+                'persist': persist,
+              },
+            );
+            if (mounted && snap != null) _applyLibraryStateMap(snap);
+          }()),
+          onDuplicateSelected: () => unawaited(() async {
+            final snap = await _navChannel?.invokeMapMethod<Object?, Object?>(
+                'libraryDuplicateSelected');
+            if (mounted && snap != null) _applyLibraryStateMap(snap);
+          }()),
+          onDeleteSelected: () => unawaited(() async {
+            setState(() => _libraryMoveSelected = false);
+            await _syncLibraryMode(moveSelected: false);
+            final snap = await _navChannel?.invokeMapMethod<Object?, Object?>(
+                'libraryDeleteSelected');
+            if (mounted && snap != null) _applyLibraryStateMap(snap);
+          }()),
+          onClearSelection: () => unawaited(() async {
+            setState(() => _libraryMoveSelected = false);
+            await _syncLibraryMode(moveSelected: false);
+            final snap = await _navChannel?.invokeMapMethod<Object?, Object?>(
+                'librarySelect', null);
+            if (mounted && snap != null) _applyLibraryStateMap(snap);
+          }()),
+          onClearAll: () => unawaited(() async {
+            setState(() => _libraryMoveSelected = false);
+            await _syncLibraryMode(moveSelected: false);
+            final snap = await _navChannel
+                ?.invokeMapMethod<Object?, Object?>('libraryClearAll');
+            if (mounted && snap != null) _applyLibraryStateMap(snap);
+          }()),
         ),
       _ViewportInspector.floors => _floorsPanel(),
       _ViewportInspector.move => _movePanel(),
@@ -990,7 +1212,8 @@ class _VisualizationSamplePageState extends State<_VisualizationSamplePage> {
                 child: KeyedSubtree(
                   key: ValueKey(_inspector),
                   child: inspector is VisualizationLightingPanel ||
-                          inspector is VisualizationMaterialPanel
+                          inspector is VisualizationMaterialPanel ||
+                          inspector is VisualizationLibraryPanel
                       ? inspector
                       : SingleChildScrollView(child: inspector),
                 ),
@@ -1028,6 +1251,9 @@ class _VisualizationSamplePageState extends State<_VisualizationSamplePage> {
                     },
                     onModelTransformChanged: (map) {
                       if (mounted) _applyModelTransformMap(map);
+                    },
+                    onLibraryStateChanged: (map) {
+                      if (mounted) _applyLibraryStateMap(map);
                     },
                     onExportProgress: (p) {
                       if (mounted) setState(() => _exportProgress = p);
@@ -1624,6 +1850,15 @@ class _VisualizationSamplePageState extends State<_VisualizationSamplePage> {
                     key: _materialDropKey,
                     onWillAcceptWithDetails: (_) => true,
                     onAcceptWithDetails: _dropMaterial,
+                    builder: (_, __, ___) => const SizedBox.expand(),
+                  ),
+                ),
+              if (_libraryOpen && _draggingLibrary)
+                Positioned.fill(
+                  child: DragTarget<LibraryCatalogItem>(
+                    key: _libraryDropKey,
+                    onWillAcceptWithDetails: (_) => true,
+                    onAcceptWithDetails: _dropLibraryAsset,
                     builder: (_, __, ___) => const SizedBox.expand(),
                   ),
                 ),

@@ -46,3 +46,5 @@ flutter:
     - assets/visualization/mossgate_lightweight.glb
     - assets/visualization/city.glb
     - assets/visualization/materials/
+    - assets/library/
+    - assets/library/previews/

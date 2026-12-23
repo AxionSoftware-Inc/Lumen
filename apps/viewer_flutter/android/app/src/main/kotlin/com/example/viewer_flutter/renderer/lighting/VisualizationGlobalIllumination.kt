@@ -102,20 +102,20 @@ internal class VisualizationGlobalIllumination(
       aoType = View.AmbientOcclusionOptions.AmbientOcclusionType.GTAO
       this.radius = radius
       this.intensity = intensity
-      power = if (isExterior) 1.25f else 1.28f
-      bias = if (isExterior) 0.0005f else 0.0003f
+      power = if (isExterior) 0.88f else 0.94f
+      bias = if (isExterior) 0.0022f else 0.0018f
       resolution = 0.5f
       quality = View.QualityLevel.MEDIUM
       lowPassFilter = View.QualityLevel.MEDIUM
       upsampling = View.QualityLevel.HIGH
-      bilateralThreshold = if (isExterior) 0.048f else 0.030f
+      bilateralThreshold = if (isExterior) 0.052f else 0.036f
       bentNormals = true
       gtaoSampleSliceCount = 2
       gtaoSampleStepsPerSlice = 2
       gtaoUseVisibilityBitmasks = true
-      gtaoConstThickness = if (isExterior) 0.50f else 0.28f
+      gtaoConstThickness = if (isExterior) 0.40f else 0.24f
       gtaoLinearThickness = false
-      gtaoThicknessHeuristic = if (isExterior) 0.004f else 0.008f
+      gtaoThicknessHeuristic = if (isExterior) 0.012f else 0.016f
       // Keep SSCT steady on interiors only; toggling SSCT during exterior orbit pops shadows.
       ssctEnabled = enabled && !isExterior
       ssctLightDirection = if (isExterior) {
@@ -124,7 +124,7 @@ internal class VisualizationGlobalIllumination(
         floatArrayOf(sunDirection[0], sunDirection[1].coerceAtMost(-0.38f), sunDirection[2])
       }
       ssctLightConeRad = if (isExterior) 0.42f else 0.48f
-      ssctIntensity = if (isExterior) 0.65f else 0.52f
+      ssctIntensity = if (isExterior) 0.28f else 0.22f
       ssctShadowDistance = if (isExterior) {
         (sceneDistance * 0.05).coerceIn(0.25, 4.0).toFloat()
       } else {
@@ -162,17 +162,17 @@ internal class VisualizationGlobalIllumination(
       view.setShadowType(View.ShadowType.VSM)
       view.vsmShadowOptions = View.VsmShadowOptions().apply {
         anisotropy = 2
-        mipmapping = false
+        mipmapping = true
         msaaSamples = 1
         highPrecision = false
-        minVarianceScale = 0.65f
-        lightBleedReduction = 0.40f
+        minVarianceScale = 0.90f
+        lightBleedReduction = 0.26f
       }
     } else {
       view.setShadowType(View.ShadowType.DPCF)
       view.softShadowOptions = View.SoftShadowOptions().apply {
-        penumbraScale = 0.72f
-        penumbraRatioScale = 1.40f
+        penumbraScale = 1.65f
+        penumbraRatioScale = 2.35f
       }
     }
   }
@@ -247,6 +247,12 @@ internal class VisualizationGlobalIllumination(
       groundR *= surfaces.gain(0, sunDirection)
       groundG *= surfaces.gain(1, sunDirection)
       groundB *= surfaces.gain(2, sunDirection)
+    }
+    if (preset != "night" && preset != "evening") {
+      // Prevent undersides and small curved meshes from losing all sky/ground bounce in shadow.
+      groundR = max(groundR, 0.24f)
+      groundG = max(groundG, 0.22f)
+      groundB = max(groundB, 0.19f)
     }
 
     // Build 3-band SH (9 vec3 = 27 floats) calibrated so walls & ceilings have soft

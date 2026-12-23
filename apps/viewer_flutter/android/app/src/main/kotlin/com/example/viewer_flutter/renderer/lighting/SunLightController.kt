@@ -104,13 +104,13 @@ internal class SunLightController(
       (baseSceneDistance * 3.5).coerceIn(18.0, 28.0).toFloat()
     }
     cascadeSplitPositions = if (cascades >= 3) floatArrayOf(0.28f, 0.62f) else floatArrayOf(0.5f)
-    normalBias = if (isExterior) (0.55 + baseSceneDistance * 0.0025).coerceIn(0.55, 1.35).toFloat() else 0.24f
-    constantBias = if (isExterior) (baseSceneDistance * 0.000014).coerceIn(0.00045, 0.0032).toFloat() else 0.00022f
-    shadowBulbRadius = if (isExterior) 0.038f else 0.065f
+    normalBias = if (isExterior) (0.95 + baseSceneDistance * 0.003).coerceIn(0.95, 1.85).toFloat() else 0.58f
+    constantBias = if (isExterior) (baseSceneDistance * 0.000018).coerceIn(0.00065, 0.0036).toFloat() else 0.00038f
+    shadowBulbRadius = if (isExterior) 0.115f else 0.145f
     lispsm = false
     screenSpaceContactShadows = false
     elvsm = false
-    blurWidth = if (isExterior) (if (motion) 0.0f else 1.5f) else 3.2f
+    blurWidth = if (isExterior) (if (motion) 1.4f else 3.6f) else 4.8f
   }
 
   fun destroy() {
