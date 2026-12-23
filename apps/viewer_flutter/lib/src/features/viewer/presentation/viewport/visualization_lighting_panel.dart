@@ -22,6 +22,8 @@ class ViewportLighting {
   double grassDensity = .72;
   double grassHeight = 1.0;
   double grassDryness = .20;
+  double treeDensity = .68;
+  String treeFamily = 'mixed';
   double lightDensity = .45;
   double lightIntensity = 1;
   double lightWarmth = .72;
@@ -69,6 +71,8 @@ class VisualizationLightingPanel extends StatefulWidget {
     this.onInteriorBackdrop,
     this.onWind,
     this.onGrass,
+    this.onTreeDensity,
+    this.onTreeFamily,
   });
 
   final ViewportLighting values;
@@ -82,6 +86,8 @@ class VisualizationLightingPanel extends StatefulWidget {
   final ValueChanged<String>? onInteriorBackdrop;
   final ValueChanged<Map<String, Object>>? onWind;
   final ValueChanged<Map<String, Object>>? onGrass;
+  final ValueChanged<double>? onTreeDensity;
+  final ValueChanged<String>? onTreeFamily;
 
   @override
   State<VisualizationLightingPanel> createState() => _LightingPanelState();
@@ -428,11 +434,45 @@ class _LightingPanelState extends State<VisualizationLightingPanel> {
               },
             ),
             if (_value.ground != 'sand') ...[
-              const SizedBox(height: 6),
+              const SizedBox(height: 8),
+              ViewportSlider(
+                label: 'Daraxtlar soni',
+                value: _value.treeDensity,
+                min: 0.0,
+                max: 1.0,
+                display: '${(_value.treeDensity * 100).round()}%',
+                onChanged: (v) {
+                  setState(() => _value.treeDensity = v);
+                  widget.onTreeDensity?.call(v);
+                },
+                onChangeEnd: (v) => widget.onTreeDensity?.call(v),
+              ),
+              if (_value.treeDensity > 0.01) ...[
+                const SizedBox(height: 4),
+                const Text('Daraxt oilasi', style: ViewportStyle.sectionLabel),
+                const SizedBox(height: 6),
+                ViewportOptions(
+                  items: const [
+                    ('mixed', 'Aralash'),
+                    ('oak', 'Eman'),
+                    ('pine', 'Qarag‘ay'),
+                    ('cypress', 'Sarv'),
+                    ('birch', 'Oq qayin'),
+                    ('maple', 'Chinor'),
+                  ],
+                  selected: _value.treeFamily,
+                  onSelected: (family) {
+                    setState(() => _value.treeFamily = family);
+                    widget.onTreeFamily?.call(family);
+                  },
+                ),
+                const SizedBox(height: 6),
+              ],
               SwitchListTile(
                 contentPadding: EdgeInsets.zero,
                 dense: true,
-                title: const Text('3D maysa (shamolda tebranadi)', style: ViewportStyle.label),
+                title: const Text('Jonli o‘tloq (ufqqacha tebranadi)',
+                    style: ViewportStyle.label),
                 value: _value.grassEnabled,
                 onChanged: (enabled) {
                   setState(() => _value.grassEnabled = enabled);

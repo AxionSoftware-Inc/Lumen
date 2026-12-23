@@ -849,11 +849,11 @@ internal class VisualizationSampleView(
     Choreographer.getInstance().postFrameCallback(this)
   }
 
-  /** Schedules a calm locked ~30 FPS tick for pure GPU ambient life (clouds, water, foliage). */
+  /** Schedules a smooth ~60 FPS tick for pure GPU ambient life (clouds, water, swaying trees/grass). */
   private fun requestAmbientRender() {
     if (isDisposed || frameScheduled || animationFrameScheduled || ambientFrameScheduled) return
     ambientFrameScheduled = true
-    Choreographer.getInstance().postFrameCallbackDelayed(this, 33L)
+    Choreographer.getInstance().postFrameCallbackDelayed(this, 16L)
   }
 
   override fun getView(): AndroidView = container

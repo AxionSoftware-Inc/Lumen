@@ -56,6 +56,10 @@ internal class VisualizationEnvironment(
   private var ground: MaterialInstance? = null
   private var groundEntity: Int = 0
   private var lastSurface: String = "site"
+  private var groundGrassEnabled: Boolean = true
+  private var groundGrassDensity: Float = 0.72f
+  private var groundGrassDryness: Float = 0.20f
+  private var groundFrost: Float = 0f
   private var scattering: MaterialInstance? = null
   private val scatteringEntities = mutableListOf<Int>()
 
@@ -65,7 +69,7 @@ internal class VisualizationEnvironment(
     skyModule.load()
 
     if (includeEntourage) {
-      ground = material("LumenSiteGround", MaterialBuilder.Shading.LIT, "ground|uv0|cut|${GROUND_SHADER.length}|v2") {
+      ground = material("LumenSiteGround", MaterialBuilder.Shading.LIT, "ground|uv0|cut|wind|v3|${GROUND_SHADER.length}:${GROUND_SHADER.hashCode()}") {
         require(MaterialBuilder.VertexAttribute.UV0)
         uniformParameter(MaterialBuilder.UniformType.FLOAT2, "footprint")
         uniformParameter(MaterialBuilder.UniformType.FLOAT, "roadEdge")
@@ -73,10 +77,16 @@ internal class VisualizationEnvironment(
         uniformParameter(MaterialBuilder.UniformType.FLOAT3, "grassTint")
         uniformParameter(MaterialBuilder.UniformType.FLOAT, "cutoutEnabled")
         uniformParameter(MaterialBuilder.UniformType.FLOAT4, "cutoutRect")
+        uniformParameter(MaterialBuilder.UniformType.FLOAT4, "windParams")
+        uniformParameter(MaterialBuilder.UniformType.FLOAT4, "grassControl")
+        uniformParameter(MaterialBuilder.UniformType.FLOAT2, "siteCenter")
         material(GROUND_SHADER)
       }.apply {
         setParameter("footprint", half[0], half[2])
         setParameter("roadEdge", roadEdge)
+        setParameter("windParams", 0.67f, 0.74f, 0.38f, 0f)
+        setParameter("grassControl", 1f, groundGrassDensity, groundGrassDryness, groundFrost)
+        setParameter("siteCenter", center[0], center[2])
         val r = baseCutoutRect
         if (hasBasement && r != null) {
           setParameter("cutoutEnabled", 1f)
@@ -240,13 +250,36 @@ internal class VisualizationEnvironment(
   fun applyWind(wind: WindController.Snapshot) {
     skyModule.setWind(wind.cloudOffsetX, wind.cloudOffsetZ, wind.dirX, wind.dirZ)
     if (includeEntourage) {
+      ground?.setParameter("windParams", wind.dirX, wind.dirZ, wind.effectiveStrength, wind.phase)
       foliageModule.setWind(wind)
       grassField?.setWind(wind)
     }
   }
 
+  private fun syncGroundGrassUniform() {
+    ground?.setParameter(
+      "grassControl",
+      if (groundGrassEnabled) 1f else 0f,
+      groundGrassDensity,
+      groundGrassDryness,
+      groundFrost,
+    )
+  }
+
   fun configureGrass(enabled: Boolean?, density: Float?, heightScale: Float?, dryness: Float?) {
+    if (enabled != null) groundGrassEnabled = enabled
+    if (density != null && density.isFinite()) groundGrassDensity = density.coerceIn(0f, 1f)
+    if (dryness != null && dryness.isFinite()) groundGrassDryness = dryness.coerceIn(0f, 1f)
+    syncGroundGrassUniform()
     grassField?.configure(enabled, density, heightScale, dryness)
+  }
+
+  fun setTreeDensity(density: Float) {
+    if (includeEntourage) foliageModule.setTreeDensity(density)
+  }
+
+  fun setTreeFamily(familyId: String?) {
+    if (includeEntourage) foliageModule.setTreeFamily(familyId)
   }
 
   fun setProceduralSkyVisible(visible: Boolean) {
@@ -272,12 +305,14 @@ internal class VisualizationEnvironment(
   ): FloatArray {
     val horizon = skyModule.updateLighting(direction, altitude, season, cloudCover, haze, skyWarmth, skyTintId)
     if (includeEntourage) {
+      groundFrost = if (season == "winter") 0.65f else 0f
       when (season) {
-        "spring" -> ground?.setParameter("grassTint", 0.94f, 1.18f, 0.88f)
-        "autumn" -> ground?.setParameter("grassTint", 1.48f, 0.96f, 0.62f)
-        "winter" -> ground?.setParameter("grassTint", 1.32f, 1.38f, 1.48f)
-        else -> ground?.setParameter("grassTint", 1f, 1f, 1f)
+        "spring" -> ground?.setParameter("grassTint", 0.96f, 1.24f, 0.88f)
+        "autumn" -> ground?.setParameter("grassTint", 1.52f, 0.94f, 0.56f)
+        "winter" -> ground?.setParameter("grassTint", 1.18f, 1.24f, 1.34f)
+        else -> ground?.setParameter("grassTint", 1f, 1.04f, 0.98f)
       }
+      syncGroundGrassUniform()
       foliageModule.updateLighting(season, altitude, cloudCover)
       grassField?.setSeason(season)
     }
@@ -509,20 +544,72 @@ private const val GROUND_SHADER = SURFACE_RELIEF_SHADER + """
       discard;
     }
     highp float pixel = max(length(dFdx(p)), length(dFdy(p)));
+    highp float2 wp2 = p + materialParams.siteCenter;
+    float dist = length(p);
     float broad = noiseAt(p * 0.16);
+    float meadowPatch = noiseAt(p * 0.055);
+    float dryNoise = noiseAt(p * 0.43);
     float3 grit = surfaceGrain(p, 18.0, pixel);
     float micro = grit.x;
-    float2 slope = grit.yz * 0.003;
-    float3 grass = mix(float3(0.035, 0.048, 0.019), float3(0.063, 0.075, 0.035), broad);
-    float dry = smoothstep(0.43, 0.78, noiseAt(p * 0.43));
-    grass = mix(grass, float3(0.071, 0.059, 0.039), dry * 0.56);
-    float3 color = grass * materialParams.grassTint * (0.84 + 0.31 * micro);
-    float roughness = 0.92;
+    float2 slope = grit.yz * 0.004;
+
+    float grassActive = step(0.5, materialParams.grassControl.x);
+    float grassDensity = materialParams.grassControl.y;
+    float grassDryness = materialParams.grassControl.z;
+    float frost = materialParams.grassControl.w;
+
+    highp float2 windDir = materialParams.windParams.xy;
+    highp float2 windPerp = float2(-windDir.y, windDir.x);
+    float windStr = materialParams.windParams.z;
+    highp float phase = materialParams.windParams.w;
+
+    // Directional meadow blade grain + 3-scale rolling wind swells (near 1-to-1 with 3D blades -> 12km horizon).
+    float bladeFade = 1.0 - smoothstep(0.035, 0.32, pixel);
+    highp float2 streakUv = float2(dot(wp2, windPerp) * 3.6, dot(wp2, windDir) * 0.88);
+    float streak = mix(0.5, noiseAt(streakUv), bladeFade);
+
+    float gNear = sin(dot(wp2, windDir) * 0.19 - phase * 1.45) * 0.58
+                + sin(dot(wp2, windPerp) * 0.13 - phase * 0.87) * 0.42;
+    float gMid = sin(dot(wp2, windDir) * 0.088 - phase * 0.94 + meadowPatch * 1.8) * 0.62
+               + sin(dot(wp2, windPerp) * 0.062 - phase * 0.52 + 1.2) * 0.38;
+    float gHorizon = sin(dot(wp2, windDir) * 0.032 - phase * 0.48 + broad * 1.6) * 0.66
+                   + sin(dot(wp2, windPerp) * 0.022 - phase * 0.29 + 2.1) * 0.34;
+
+    float nearWeight = 1.0 - smoothstep(0.05, 0.38, pixel);
+    float midWeight = 1.0 - smoothstep(0.35, 2.8, pixel);
+    float horizonWeight = smoothstep(0.12, 1.4, pixel);
+    float rollingGust = gNear * nearWeight * 0.46 + gMid * midWeight * 0.62 + gHorizon * (0.44 + 0.56 * horizonWeight) * 0.78;
+    float gustAmp = clamp(windStr, 0.0, 1.35) * (0.42 + 0.58 * grassDensity) * grassActive;
+    float crest = rollingGust * gustAmp;
+
+    float3 lush = mix(float3(0.028, 0.050, 0.016), float3(0.062, 0.094, 0.033), 0.38 * broad + 0.62 * meadowPatch);
+    float dryMask = smoothstep(0.34, 0.78, dryNoise * 0.65 + meadowPatch * 0.35) * (0.28 + 0.92 * grassDryness);
+    float3 grass = mix(lush, float3(0.096, 0.072, 0.036), clamp(dryMask, 0.0, 0.85));
+    float3 grassColor = grass * materialParams.grassTint * (0.82 + 0.21 * micro + 0.19 * streak);
+    float3 sheenCol = float3(0.165, 0.235, 0.082) * materialParams.grassTint;
+    grassColor = grassColor * (1.0 + crest * 0.52) + sheenCol * smoothstep(-0.05, 0.85, crest) * 0.62;
+    if (frost > 0.01) {
+      float snowPatch = smoothstep(0.24, 0.84, meadowPatch * 0.62 + streak * 0.38);
+      grassColor = mix(grassColor, float3(0.68, 0.74, 0.84), frost * (0.36 + 0.36 * snowPatch));
+    }
+
+    float3 color = grassColor;
+    float roughness = mix(0.92, clamp(0.88 - max(0.0, crest) * 0.18, 0.56, 0.94), grassActive);
+    float grassSurfaceMask = grassActive;
+    float2 waveSlope = windDir * (crest * (0.045 * nearWeight + 0.115 * (1.0 - nearWeight * 0.35)));
+    slope = slope + grit.yz * (0.014 * bladeFade) + waveSlope * grassActive;
+
     highp float road = p.y - materialParams.roadEdge;
     if (materialParams.surface > 2.5) {
+      grassSurfaceMask = 0.0;
       color = mix(float3(0.42, 0.44, 0.45), float3(0.56, 0.58, 0.59), broad) * (0.90 + 0.18 * micro);
+      slope = grit.yz * 0.003;
+      roughness = 0.92;
     } else if (materialParams.surface > 1.5) {
+      grassSurfaceMask = 0.0;
       color = mix(float3(0.31, 0.215, 0.12), float3(0.52, 0.39, 0.24), broad) * (0.84 + 0.3 * micro);
+      slope = grit.yz * 0.003;
+      roughness = 0.92;
     } else if (materialParams.surface < 0.5) {
       highp float aa = max(0.015, pixel);
       float asphalt = smoothstep(0.0, aa, road) * (1.0 - smoothstep(6.2, 6.2 + aa, road));
@@ -546,6 +633,8 @@ private const val GROUND_SHADER = SURFACE_RELIEF_SHADER + """
         * (1.0 - smoothstep(0.28, 0.28 + aa, abs(fract(p.x / 6.0) - 0.5)));
       tar = mix(tar, float3(0.47, 0.43, 0.32), lane * (1.0 - smoothstep(0.11, 0.55, pixel)));
       float paved = max(walkway, max(buildingApron, entry));
+      float hardCover = clamp(max(paved, asphalt), 0.0, 1.0);
+      grassSurfaceMask = grassActive * (1.0 - hardCover);
       color = mix(color, paving, paved);
       color = mix(color, tar, asphalt);
       roughness = mix(roughness, 0.46 + 0.22 * tileTone + 0.24 * seam + 0.12 * stone.x, paved);
@@ -553,16 +642,21 @@ private const val GROUND_SHADER = SURFACE_RELIEF_SHADER + """
       slope = mix(slope, stone.yz * 0.042 + grit.yz * 0.018 + tileSeamSlope * 0.095, paved);
       slope = mix(slope, grit.yz * 0.055 + stone.yz * 0.015, asphalt);
     }
-    material.normal = horizontalBump(slope * (1.0 - smoothstep(65.0, 380.0, length(p))));
-    float farBlend = smoothstep(85.0, 520.0, length(p));
-    // Smooth distant ground tone and kill micro-noise/road moire so the plain recedes
-    // seamlessly toward the horizon fog without dark bands or sharp shimmering lines.
-    float3 distantTone = mix(float3(0.056, 0.062, 0.041) * materialParams.grassTint, float3(0.095, 0.100, 0.092), 0.35);
-    color = mix(color, distantTone, farBlend * 0.62);
-    roughness = mix(roughness, 0.96, farBlend);
+
+    // Keep micro bump strictly local while long-wavelength meadow wind waves stay softly lit toward the horizon.
+    float localBumpMask = 1.0 - smoothstep(65.0, 380.0, dist);
+    float horizonWaveMask = (1.0 - smoothstep(1800.0, 9500.0, dist)) * grassSurfaceMask;
+    float2 finalSlope = mix(slope * localBumpMask, waveSlope, horizonWaveMask * (1.0 - localBumpMask));
+    material.normal = horizontalBump(finalSlope);
+
+    float farBlend = smoothstep(85.0, 520.0, dist);
+    float3 staticHorizon = mix(float3(0.056, 0.062, 0.041) * materialParams.grassTint, float3(0.095, 0.100, 0.092), 0.35);
+    float3 meadowHorizon = color * (0.94 + 0.06 * meadowPatch);
+    color = mix(color, mix(staticHorizon, meadowHorizon, grassSurfaceMask), farBlend * mix(0.62, 0.28, grassSurfaceMask));
+    roughness = mix(roughness, mix(0.96, 0.84, grassSurfaceMask), farBlend);
     prepareMaterial(material);
     material.baseColor = float4(color, 1.0);
     material.roughness = roughness;
-    material.reflectance = mix(0.32, 0.12, farBlend);
+    material.reflectance = mix(0.32, mix(0.12, 0.24, grassSurfaceMask), farBlend);
   }
 """

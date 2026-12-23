@@ -622,6 +622,22 @@ class _VisualizationSamplePageState extends State<_VisualizationSamplePage> {
     }
   }
 
+  Future<void> _applyTreeDensity(double density) async {
+    try {
+      await _lightingChannel.invokeMethod<void>('setTreeDensity', density);
+    } on MissingPluginException {
+      // The platform view can be disposed while adjusting tree density.
+    }
+  }
+
+  Future<void> _applyTreeFamily(String family) async {
+    try {
+      await _lightingChannel.invokeMethod<void>('setTreeFamily', family);
+    } on MissingPluginException {
+      // The platform view can be disposed while switching tree family.
+    }
+  }
+
   MethodChannel? get _navChannel => _visualizationViewId == null
       ? null
       : MethodChannel('lumen/visualization_navigation/$_visualizationViewId');
@@ -896,6 +912,8 @@ class _VisualizationSamplePageState extends State<_VisualizationSamplePage> {
               _lightingChannel.invokeMethod<void>('setInteriorBackdrop', mode)),
           onWind: (config) => unawaited(_applyWind(config)),
           onGrass: (config) => unawaited(_applyGrass(config)),
+          onTreeDensity: (d) => unawaited(_applyTreeDensity(d)),
+          onTreeFamily: (f) => unawaited(_applyTreeFamily(f)),
         ),
       _ViewportInspector.materials => VisualizationMaterialPanel(
           key: _materialShelfKey,

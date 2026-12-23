@@ -24,8 +24,9 @@ import kotlin.random.Random
 
 /**
  * Pure GPU-instanced 3D site vegetation.
- * Every tree and shrub shares one of 4 high-quality 3D prototypes (tapered trunks/branches +
- * sculpted curved 3D leaves). Zero flat billboard impostor cards or cutout atlases are created.
+ * Every tree and shrub shares lightweight 3D species variants (3 distinct structural variants per
+ * tree family + 2 shrub variants) with per-instance anisotropic proportions & natural trunk lean,
+ * so groves look organic and non-repetitive at minimal GPU cost. Zero billboard cards or atlases.
  */
 internal class VisualizationFoliage(
   private val engine: Engine,
@@ -37,6 +38,16 @@ internal class VisualizationFoliage(
   private val castTreeShadows: Boolean = true,
 ) {
   private val entities = mutableListOf<Int>()
+  private val treeEntities = mutableListOf<Int>()
+  private data class RankedEntity(val entity: Int, val rank: Float)
+  private val rankedTrees = mutableListOf<RankedEntity>()
+  private val rankedShrubs = mutableListOf<RankedEntity>()
+  private val groundBatches = mutableListOf<Int>()
+  private var treeDensity = 0.68f
+  private var activeFamily = TreeFamily.MIXED
+  private var treesVisible = true
+  private var camX = center[0]
+  private var camZ = center[2]
   private val vertexBuffers = mutableListOf<VertexBuffer>()
   private val indexBuffers = mutableListOf<IndexBuffer>()
   private val materials = mutableListOf<Material>()
@@ -46,31 +57,67 @@ internal class VisualizationFoliage(
 
   private data class Geometry(val vb: VertexBuffer, val ib: IndexBuffer)
   private data class Model(val wood: Geometry, val leaves: Geometry, val bounds: Box)
+  private data class ModelKey(val form: PlantForm, val variant: Int)
+
+  private data class TreeSlot(
+    val x: Float,
+    val z: Float,
+    val scaleX: Float,
+    val scaleY: Float,
+    val scaleZ: Float,
+    val yaw: Float,
+    val leanX: Float,
+    val leanZ: Float,
+    val castShadows: Boolean,
+    val densityRank: Float,
+    val mixedForm: PlantForm,
+    val variant: Int,
+  )
+
+  private val models = mutableMapOf<ModelKey, Model>()
+  private val treeSlots = mutableListOf<TreeSlot>()
 
   private lateinit var bark: MaterialInstance
   private lateinit var leaves: MaterialInstance
 
-  private fun prototype(form: PlantForm): Model {
-    val mesh = PlantGenerator(form)
+  private fun prototype(form: PlantForm, variant: Int): Model {
+    val mesh = PlantGenerator(form, variant)
     mesh.generate()
     val b = mesh.foliage.bounds()
     val paddedBounds = Box(
       b.center[0], b.center[1], b.center[2],
-      b.halfExtent[0] + 0.35f, b.halfExtent[1] + 0.35f, b.halfExtent[2] + 0.35f,
+      b.halfExtent[0] + 0.45f, b.halfExtent[1] + 0.45f, b.halfExtent[2] + 0.45f,
     )
     return Model(upload(mesh.branches), upload(mesh.foliage), paddedBounds)
   }
 
+  /**
+   * Builds an affine 3D transform with yaw rotation, anisotropic `(scaleX, scaleY, scaleZ)`
+   * crown proportioning, and subtle natural trunk lean `(leanX, leanZ)`.
+   * Column-major 4x4 matrix for Filament TransformManager: M = T * Lean * Ry(yaw) * S(sx, sy, sz).
+   */
   private fun spawnInstance(
     model: Model,
     x: Float,
     z: Float,
-    scale: Float,
+    scaleX: Float,
+    scaleY: Float,
+    scaleZ: Float,
     yaw: Float,
+    leanX: Float,
+    leanZ: Float,
     castShadows: Boolean,
+    densityRank: Float,
+    isTree: Boolean,
   ) {
     val entity = EntityManager.get().create()
     entities.add(entity)
+    if (isTree) {
+      treeEntities.add(entity)
+      rankedTrees.add(RankedEntity(entity, densityRank))
+    } else {
+      rankedShrubs.add(RankedEntity(entity, densityRank))
+    }
     RenderableManager.Builder(2)
       .boundingBox(model.bounds)
       .geometry(0, RenderableManager.PrimitiveType.TRIANGLES, model.leaves.vb, model.leaves.ib)
@@ -82,25 +129,70 @@ internal class VisualizationFoliage(
       .fog(true)
       .culling(true)
       .build(engine, entity)
-    val c = cos(yaw) * scale
-    val s = sin(yaw) * scale
+
+    val cy = cos(yaw)
+    val sy = sin(yaw)
+    // Lean basis: up axis slightly tilted along (leanX, 1, leanZ).
+    val m00 = cy * scaleX
+    val m10 = 0f
+    val m20 = -sy * scaleX
+
+    val m01 = leanX * scaleY
+    val m11 = scaleY
+    val m21 = leanZ * scaleY
+
+    val m02 = sy * scaleZ
+    val m12 = 0f
+    val m22 = cy * scaleZ
+
     val tm = engine.transformManager
     tm.create(entity)
     tm.setTransform(
       tm.getInstance(entity),
       floatArrayOf(
-        c, 0f, s, 0f,
-        0f, scale, 0f, 0f,
-        -s, 0f, c, 0f,
+        m00, m10, m20, 0f,
+        m01, m11, m21, 0f,
+        m02, m12, m22, 0f,
         x, groundY, z, 1f,
       ),
     )
     scene.addEntity(entity)
   }
 
-  @Suppress("UNUSED_PARAMETER")
+  private fun populateTreeEntities() {
+    val familyForm = when (activeFamily) {
+      TreeFamily.OAK -> PlantForm.OAK
+      TreeFamily.PINE -> PlantForm.PINE
+      TreeFamily.CYPRESS -> PlantForm.CYPRESS
+      TreeFamily.BIRCH -> PlantForm.BIRCH
+      TreeFamily.MAPLE -> PlantForm.MAPLE
+      TreeFamily.MIXED -> null
+    }
+    for (slot in treeSlots) {
+      val form = familyForm ?: slot.mixedForm
+      val model = models.getValue(ModelKey(form, slot.variant))
+      spawnInstance(
+        model = model,
+        x = slot.x,
+        z = slot.z,
+        scaleX = slot.scaleX,
+        scaleY = slot.scaleY,
+        scaleZ = slot.scaleZ,
+        yaw = slot.yaw,
+        leanX = if (form == PlantForm.CYPRESS) slot.leanX * 0.25f else slot.leanX,
+        leanZ = if (form == PlantForm.CYPRESS) slot.leanZ * 0.25f else slot.leanZ,
+        castShadows = slot.castShadows,
+        densityRank = slot.densityRank,
+        isTree = true,
+      )
+    }
+  }
+
   fun updateCamera(pose: VisualizationCameraPose) {
-    // All trees stay full 3D instanced prototypes at every distance (no billboard swaps).
+    camX = pose.x.toFloat()
+    camZ = pose.z.toFloat()
+    barkMaterialInst?.setParameter("windExtra", groundY, camX, camZ, 0f)
+    leafMaterialInst?.setParameter("windExtra", groundY, camX, camZ, 0f)
   }
 
   fun load(distantGarden: Boolean = false) {
@@ -132,7 +224,7 @@ internal class VisualizationFoliage(
     }
     val barkInst = barkMat.createInstance().apply {
       setParameter("windParams", 0.67f, 0.74f, 0.38f, 0f)
-      setParameter("windExtra", groundY, 0f, 0f, 0f)
+      setParameter("windExtra", groundY, camX, camZ, 0f)
       setParameter("barkSeason", 0f, 0f, 0f, 0f)
     }.also {
       instances.add(it)
@@ -143,7 +235,7 @@ internal class VisualizationFoliage(
       setParameter("seasonState", 0f, 0f, 0f, 0f)
       setParameter("windScale", 1f)
       setParameter("windParams", 0.67f, 0.74f, 0.38f, 0f)
-      setParameter("windExtra", groundY, 0f, 0f, 0f)
+      setParameter("windExtra", groundY, camX, camZ, 0f)
     }.also {
       instances.add(it)
       leafMaterialInst = it
@@ -151,7 +243,14 @@ internal class VisualizationFoliage(
     bark = barkInst
     leaves = leafInst
 
-    val models = PlantForm.entries.associateWith(::prototype)
+    models.clear()
+    for (form in PlantForm.entries) {
+      val vCount = if (form == PlantForm.SHRUB) PlantGenerator.VARIANTS_PER_SHRUB else PlantGenerator.VARIANTS_PER_TREE
+      for (v in 0 until vCount) {
+        models[ModelKey(form, v)] = prototype(form, v)
+      }
+    }
+
     val grassMesh = FoliageMeshAccumulator()
     val rng = Random(202607)
 
@@ -163,52 +262,76 @@ internal class VisualizationFoliage(
     fun isInsideExcluded(x: Float, z: Float): Boolean =
       (abs(x) < marginX && abs(z) < marginZ) || z in (roadEdge - 2.25f)..(roadEdge + 7.2f)
 
-    // 1. Inner & second staggered perimeter rows of hero 3D instanced trees.
-    // On giant city-scale scenes (siteSize > 250m), keep foliage sparse so GPU stays at 60 FPS.
+    fun pickMixedForm(): PlantForm {
+      val roll = rng.nextFloat()
+      return when {
+        roll < .28f -> PlantForm.OAK
+        roll < .50f -> PlantForm.PINE
+        roll < .68f -> PlantForm.BIRCH
+        roll < .85f -> PlantForm.MAPLE
+        else -> PlantForm.CYPRESS
+      }
+    }
+
+    fun recordTreeSlot(x: Float, z: Float, scale: Float, castShadows: Boolean, rank: Float) {
+      val form = pickMixedForm()
+      val variant = rng.nextInt(PlantGenerator.VARIANTS_PER_TREE)
+      val aspectX = 0.82f + rng.nextFloat() * 0.38f
+      val aspectY = 0.84f + rng.nextFloat() * 0.38f
+      val aspectZ = 0.82f + rng.nextFloat() * 0.38f
+      val leanAngle = rng.nextFloat() * (2f * PI.toFloat())
+      val leanMag = if (form == PlantForm.BIRCH) 0.025f + rng.nextFloat() * 0.055f else rng.nextFloat() * 0.036f
+      treeSlots.add(
+        TreeSlot(
+          x = center[0] + x,
+          z = center[2] + z,
+          scaleX = scale * aspectX,
+          scaleY = scale * aspectY,
+          scaleZ = scale * aspectZ,
+          yaw = rng.nextFloat() * (2f * PI.toFloat()),
+          leanX = cos(leanAngle) * leanMag,
+          leanZ = sin(leanAngle) * leanMag,
+          castShadows = castShadows,
+          densityRank = rank.coerceIn(0f, 1f),
+          mixedForm = form,
+          variant = variant,
+        ),
+      )
+    }
+
+    // 1. Inner & second staggered perimeter rows of lush 3D instanced trees.
     val isGiantSite = siteSize > 250f
     val placedTrees = mutableListOf<SitePlacement>()
-    val heroSpacing = if (isGiantSite) 120f * treeUnit else 6.2f * treeUnit
+    treeSlots.clear()
+    val heroSpacing = if (isGiantSite) 65f * treeUnit else 5.2f * treeUnit
     var heroCount = 0
     val maxRow = if (distantGarden || isGiantSite) 0 else 2
     for (row in 0..maxRow) {
       for (edge in 0..3) {
         val alongX = edge < 2
         val length = if (alongX) half[0] else half[2]
-        val count = (2 * length / heroSpacing).toInt().coerceIn(3, if (distantGarden || isGiantSite) 6 else 28)
+        val count = (2 * length / heroSpacing).toInt().coerceIn(4, if (distantGarden || isGiantSite) 10 else 32)
         val sign = if (edge % 2 == 0) -1f else 1f
         for (i in 0 until count) {
-          if (row >= 1 && rng.nextFloat() < 0.25f) continue
-          val axis = (i - (count - 1) * .5f + row * .45f + (rng.nextFloat() - .5f) * .22f) *
+          if (row >= 2 && rng.nextFloat() < 0.20f) continue
+          val axis = (i - (count - 1) * .5f + row * .45f + (rng.nextFloat() - .5f) * .28f) *
             max(heroSpacing, 2 * length / count)
           val offset = if (distantGarden) 6.5f + rng.nextFloat() * 8f
-          else (4.1f + row * 6.8f + rng.nextFloat() * 1.8f) * treeUnit
+          else (3.8f + row * 6.0f + rng.nextFloat() * 2.2f) * treeUnit
           val x = if (alongX) axis else sign * (half[0] + offset)
           val z = if (!alongX) axis else if (sign > 0) roadEdge + 6.2f + offset else -half[2] - offset
           if (isInsideExcluded(x, z) || (z > roadEdge && abs(x) < 3.5f)) continue
           val scale = if (distantGarden) .74f + rng.nextFloat() * .55f
-          else treeUnit * (.82f + rng.nextFloat() * .44f)
+          else treeUnit * (.80f + rng.nextFloat() * .48f)
           if (placedTrees.any {
               val dx = it.x - x
               val dz = it.z - z
-              val clearance = 2.05f * (it.scale + scale)
+              val clearance = 1.95f * (it.scale + scale)
               dx * dx + dz * dz < clearance * clearance
             }) continue
           placedTrees.add(SitePlacement(x, z, scale))
-          val species = rng.nextFloat()
-          val form = when {
-            species < .50f -> PlantForm.OAK
-            species < .80f -> PlantForm.PINE
-            else -> PlantForm.CYPRESS
-          }
-          // Only closest perimeter row casts dynamic sun shadows to keep shadow maps blazing fast.
-          spawnInstance(
-            model = models.getValue(form),
-            x = center[0] + x,
-            z = center[2] + z,
-            scale = scale,
-            yaw = rng.nextFloat() * (2f * PI.toFloat()),
-            castShadows = castTreeShadows && row == 0,
-          )
+          val rank = ((heroCount * 0.6180339f) % 1f) * 0.52f + (if (row == 0) 0f else 0.14f)
+          recordTreeSlot(x, z, scale, castShadows = castTreeShadows && row == 0 && (heroCount % 2 == 0), rank = rank)
           heroCount++
         }
       }
@@ -217,7 +340,7 @@ internal class VisualizationFoliage(
     // 2. Shrubs & 3D grass clumps anchored around perimeter trees.
     var placedShrubs = 0
     var placedGrass = 0
-    for (tree in placedTrees) {
+    for ((tIdx, tree) in placedTrees.withIndex()) {
       val phase = rng.nextFloat() * 6.283f
       val shrubs = if (distantGarden) 5 else if (rng.nextFloat() < .68f) 3 else 0
       for (i in 0 until shrubs + 5) {
@@ -227,13 +350,21 @@ internal class VisualizationFoliage(
         val z = tree.z + sin(angle) * radius
         if (isInsideExcluded(x, z)) continue
         if (i < shrubs) {
+          val s = .50f + rng.nextFloat() * .38f
+          val sVar = rng.nextInt(PlantGenerator.VARIANTS_PER_SHRUB)
           spawnInstance(
-            model = models.getValue(PlantForm.SHRUB),
+            model = models.getValue(ModelKey(PlantForm.SHRUB, sVar)),
             x = center[0] + x,
             z = center[2] + z,
-            scale = .50f + rng.nextFloat() * .38f,
+            scaleX = s * (.88f + rng.nextFloat() * .28f),
+            scaleY = s * (.85f + rng.nextFloat() * .30f),
+            scaleZ = s * (.88f + rng.nextFloat() * .28f),
             yaw = angle,
+            leanX = 0f,
+            leanZ = 0f,
             castShadows = false,
+            densityRank = ((tIdx * 0.6180339f) % 1f) * 0.78f,
+            isTree = false,
           )
           placedShrubs++
         } else {
@@ -244,54 +375,45 @@ internal class VisualizationFoliage(
       }
     }
 
-    // 3. Outer park/grove ring: 100% real 3D instanced trees sharing the exact same 4 GPU prototypes.
-    val outerTarget = if (isGiantSite) 0 else if (distantGarden) 24 else 110
-    val outerMinR = if (distantGarden) siteSize * 1.45f + 42f else siteSize + 19f * treeUnit
-    val outerMaxR = outerMinR + max(85f, siteSize * 1.8f)
+    // 3. Outer park/grove forest: up to 340 lush instanced 3D trees (~1,000-1,600 tris each, zero impostors).
+    val outerTarget = if (isGiantSite) 24 else if (distantGarden) 48 else 340
+    val outerMinR = if (distantGarden) siteSize * 1.45f + 42f else siteSize + 17f * treeUnit
+    val outerMaxR = outerMinR + max(115f, siteSize * 2.4f)
     var outerPlaced = 0
     var attempts = 0
     while (outerPlaced < outerTarget && attempts < outerTarget * 6) {
       attempts++
       val angle = rng.nextFloat() * (2f * PI.toFloat())
       val t = rng.nextFloat()
-      val r = outerMinR + (outerMaxR - outerMinR) * (t * 0.48f + t * t * 0.52f)
+      val r = outerMinR + (outerMaxR - outerMinR) * (t * 0.45f + t * t * 0.55f)
       val x = cos(angle) * r
       val z = sin(angle) * r
       if (isInsideExcluded(x, z)) continue
-      val scale = treeUnit * (0.92f + rng.nextFloat() * 0.72f)
+      val scale = treeUnit * (0.88f + rng.nextFloat() * 0.78f)
       if (placedTrees.any {
           val dx = it.x - x
           val dz = it.z - z
-          val clearance = 2.6f * (it.scale + scale)
+          val clearance = 2.15f * (it.scale + scale)
           dx * dx + dz * dz < clearance * clearance
         }) continue
       placedTrees.add(SitePlacement(x, z, scale))
-      val species = rng.nextFloat()
-      val form = when {
-        species < .46f -> PlantForm.OAK
-        species < .78f -> PlantForm.PINE
-        else -> PlantForm.CYPRESS
-      }
-      spawnInstance(
-        model = models.getValue(form),
-        x = center[0] + x,
-        z = center[2] + z,
-        scale = scale,
-        yaw = rng.nextFloat() * (2f * PI.toFloat()),
-        castShadows = false,
-      )
+      val outerRank = 0.18f + ((outerPlaced * 0.6180339f) % 1f) * 0.82f
+      recordTreeSlot(x, z, scale, castShadows = false, rank = outerRank)
       outerPlaced++
     }
+
+    populateTreeEntities()
 
     if (grassMesh.indexCount > 0) {
       uploadBatch(grassMesh, leafInst, castShadows = false, receiveShadows = true)
     }
+    syncVisibility()
 
     val elapsedMs = (System.nanoTime() - startNs) / 1_000_000
     Log.i(
       "LumenSample",
       "Pure 3D instanced foliage ready: heroTrees=$heroCount outerTrees=$outerPlaced shrubs=$placedShrubs " +
-        "grass=$placedGrass (0 impostors, 0 atlas, ${models.size} shared GPU prototypes) in ${elapsedMs}ms",
+        "grass=$placedGrass (${models.size} shared species/variant GPU prototypes) in ${elapsedMs}ms",
     )
   }
 
@@ -300,12 +422,52 @@ internal class VisualizationFoliage(
     leafMaterialInst?.setParameter("windParams", wind.dirX, wind.dirZ, wind.effectiveStrength, wind.phase)
   }
 
+  fun setTreeDensity(density: Float) {
+    treeDensity = density.coerceIn(0f, 1f)
+    syncVisibility()
+  }
+
+  /**
+   * Switches the active tree family ("mixed", "oak", "pine", "cypress", "birch", "maple")
+   * instantaneously (~2-4ms) using already-compiled shared GPU species prototypes.
+   */
+  fun setTreeFamily(familyId: String?) {
+    val next = TreeFamily.fromId(familyId)
+    if (next == activeFamily || models.isEmpty()) return
+    activeFamily = next
+    for (entity in treeEntities) {
+      scene.removeEntity(entity)
+      engine.destroyEntity(entity)
+      EntityManager.get().destroy(entity)
+      entities.remove(entity)
+    }
+    treeEntities.clear()
+    rankedTrees.clear()
+    populateTreeEntities()
+    syncVisibility()
+  }
+
   fun setVisible(visible: Boolean) {
+    treesVisible = visible
+    syncVisibility()
+  }
+
+  private fun syncVisibility() {
     val rm = engine.renderableManager
-    val mask = if (visible) 1 else 0
-    for (entity in entities) {
+    val grassMask = if (treesVisible) 1 else 0
+    for (entity in groundBatches) {
       val inst = rm.getInstance(entity)
-      if (inst != 0) rm.setLayerMask(inst, 0xff, mask)
+      if (inst != 0) rm.setLayerMask(inst, 0xff, grassMask)
+    }
+    for (item in rankedTrees) {
+      val show = treesVisible && treeDensity > 0.01f && item.rank <= treeDensity
+      val inst = rm.getInstance(item.entity)
+      if (inst != 0) rm.setLayerMask(inst, 0xff, if (show) 1 else 0)
+    }
+    for (item in rankedShrubs) {
+      val show = treesVisible && treeDensity > 0.01f && item.rank <= treeDensity
+      val inst = rm.getInstance(item.entity)
+      if (inst != 0) rm.setLayerMask(inst, 0xff, if (show) 1 else 0)
     }
   }
 
@@ -335,6 +497,12 @@ internal class VisualizationFoliage(
       EntityManager.get().destroy(entity)
     }
     entities.clear()
+    treeEntities.clear()
+    rankedTrees.clear()
+    rankedShrubs.clear()
+    treeSlots.clear()
+    models.clear()
+    groundBatches.clear()
     vertexBuffers.forEach(engine::destroyVertexBuffer)
     vertexBuffers.clear()
     indexBuffers.forEach(engine::destroyIndexBuffer)
@@ -383,6 +551,7 @@ internal class VisualizationFoliage(
     val geometry = upload(mesh)
     val entity = EntityManager.get().create()
     entities.add(entity)
+    groundBatches.add(entity)
     RenderableManager.Builder(1)
       .boundingBox(mesh.bounds())
       .culling(true).fog(true)

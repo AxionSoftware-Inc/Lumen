@@ -1,29 +1,35 @@
 package com.example.viewer_flutter.renderer.environment
 
 /**
- * Holds pure opaque GPU foliage shaders driven by the unified WindController
- * and rich 4-season botanical color grading (Spring blossoms, Summer emerald,
- * multi-hue Autumn forest with evergreen conifers, Winter frost-dusted branches).
+ * Pure opaque GPU foliage shaders driven by the unified WindController and
+ * true world-anchored elastic tree bending (camera movement never scrubs wind phases).
+ *
+ * `windExtra = (groundY, camX, camZ, 0)` lets both BARK and LEAF shaders reconstruct
+ * each tree instance's exact fixed world-space root from `getWorldFromModelMatrix()`.
  */
 internal object FoliageAtlasAndShaders {
-  // Subtle height-weighted bend on trunks & upper branches so canopy and wood move as one tree.
   const val BARK_VERTEX_SHADER = """
     void materialVertex(inout MaterialVertexInputs material) {
       float strength = materialParams.windParams.z;
       if (strength > 0.004) {
-        // Use local model height above root so trunks stay pinned at y=0 at any camera height.
+        highp float3 origin = (getWorldFromModelMatrix() * float4(0.0, 0.0, 0.0, 1.0)).xyz;
+        highp float2 rootXZ = origin.xz + materialParams.windExtra.yz;
         float h = max(0.0, getPosition().y);
-        float bend = clamp(h * 0.14, 0.0, 1.0);
-        bend = bend * bend;
+        float bend = pow(clamp(h * 0.17, 0.0, 1.0), 1.65);
         if (bend > 0.002) {
-          highp float3 wp = material.worldPosition.xyz;
+          float treeSeed = fract(sin(dot(floor(rootXZ * 0.5 + 0.5), float2(12.9898, 78.233))) * 43758.5453);
+          float freq = 0.84 + treeSeed * 0.34;
           highp float2 dir = materialParams.windParams.xy;
-          highp float phase = materialParams.windParams.w;
-          float gustWave = sin(dot(wp.xz, dir) * 0.14 - phase * 1.15) * 0.62
-                         + sin(dot(wp.xz, float2(-dir.y, dir.x)) * 0.09 - phase * 0.63) * 0.38;
-          float lean = (0.34 + 0.66 * gustWave) * strength * 0.18 * bend;
-          material.worldPosition.x += dir.x * lean;
-          material.worldPosition.z += dir.y * lean;
+          highp float2 perp = float2(-dir.y, dir.x);
+          highp float phase = materialParams.windParams.w * freq + treeSeed * 6.28318;
+          // Rolling air-mass gust wave sweeping across the landscape + smooth natural back-sway.
+          float gust = sin(dot(rootXZ, dir) * 0.075 - phase * 0.78) * 0.62
+                     + sin(dot(rootXZ, perp) * 0.055 - phase * 0.44 + 1.4) * 0.38;
+          float sway = (0.36 + 0.64 * gust) * strength * 0.24 * bend;
+          float cross = sin(phase * 0.92 + treeSeed * 4.1) * strength * 0.055 * bend;
+          material.worldPosition.x += dir.x * sway + perp.x * cross;
+          material.worldPosition.z += dir.y * sway + perp.y * cross;
+          material.worldPosition.y -= (sway * sway) * 0.16;
         }
       }
     }
@@ -34,8 +40,13 @@ internal object FoliageAtlasAndShaders {
       prepareMaterial(material);
       float4 c = getColor();
       highp float2 uv = getUV0();
+      highp float3 wp = getUserWorldPosition();
+      float isBirch = smoothstep(0.38, 0.56, c.r);
       float furrow = 0.84 + 0.16 * sin(uv.x * 44.0 + sin(uv.y * 12.0));
-      float3 bark = c.rgb * furrow;
+      float lenticel = smoothstep(0.64, 0.92, sin(wp.y * 22.0 + sin(uv.x * 9.0) * 1.4)) * 0.45
+                     + smoothstep(0.76, 0.97, sin(wp.y * 54.0 + uv.x * 14.0)) * 0.30;
+      float3 birchBark = mix(c.rgb * (0.93 + 0.07 * sin(wp.y * 13.0)), float3(0.14, 0.12, 0.10), lenticel);
+      float3 bark = mix(c.rgb * furrow, birchBark, isBirch);
       float frost = materialParams.barkSeason.x;
       if (frost > 0.01) {
         float up = smoothstep(0.32, 0.88, getWorldGeometricNormalVector().y);
@@ -48,69 +59,75 @@ internal object FoliageAtlasAndShaders {
     }
   """
 
-  // Cohesive downwind lean + sweeping gust waves + delicate tip flutter for 3D leaves and grass.
+  // Cohesive elastic branch & canopy sway locked to exact BARK cantilever + gentle bough bounce.
+  // Low spatial frequency on local coordinates keeps every 3D leaf rosette crisp without rubber distortion.
   const val LEAF_VERTEX_SHADER = """
     void materialVertex(inout MaterialVertexInputs material) {
       float strength = materialParams.windParams.z;
       float w = material.color.a * materialParams.windScale;
       if (strength > 0.004 && w > 0.001) {
-        highp float3 wp = material.worldPosition.xyz;
+        highp float3 origin = (getWorldFromModelMatrix() * float4(0.0, 0.0, 0.0, 1.0)).xyz;
+        highp float2 rootXZ = origin.xz + materialParams.windExtra.yz;
+        highp float3 lp = getPosition().xyz;
+        // Tree prototypes sit in local y>=0; batched grass clumps sit at world groundY (`w <= 0.45`).
+        float h = max(0.0, w < 0.49 ? (lp.y - materialParams.windExtra.x) : lp.y);
+        float treeSeed = fract(sin(dot(floor(rootXZ * 0.5 + 0.5), float2(12.9898, 78.233))) * 43758.5453);
+        float freq = 0.84 + treeSeed * 0.34;
         highp float2 dir = materialParams.windParams.xy;
         highp float2 perp = float2(-dir.y, dir.x);
-        highp float phase = materialParams.windParams.w;
-        float h = max(0.0, getPosition().y);
-        float branchBend = clamp(h * 0.14, 0.0, 1.0);
-        branchBend = branchBend * branchBend;
-        // Rolling spatial gust matches BARK_VERTEX_SHADER so leaves stay locked to moving branches.
-        float gustWave = sin(dot(wp.xz, dir) * 0.14 - phase * 1.15) * 0.62
-                       + sin(dot(wp.xz, perp) * 0.09 - phase * 0.63) * 0.38;
-        float branchLean = (0.34 + 0.66 * gustWave) * strength * 0.18 * branchBend;
-        float flutter = sin(wp.x * 1.9 + wp.y * 1.4 + wp.z * 1.7 + phase * 3.1) * 0.55
-                      + sin(wp.x * 3.3 - wp.z * 2.7 + phase * 4.7) * 0.45;
-        float leafMove = ((0.22 + 0.78 * gustWave) * 0.11 + flutter * 0.042) * w * strength;
-        material.worldPosition.x += dir.x * (branchLean + leafMove) + perp.x * flutter * 0.028 * w * strength;
-        material.worldPosition.z += dir.y * (branchLean + leafMove) + perp.y * flutter * 0.028 * w * strength;
-        material.worldPosition.y -= abs(leafMove) * 0.12 * w;
+        highp float phase = materialParams.windParams.w * freq + treeSeed * 6.28318;
+
+        // 1. Exact shared trunk cantilever bend so leaves stay seamlessly attached to wood branches.
+        float bend = pow(clamp(h * 0.17, 0.0, 1.0), 1.65);
+        float gust = sin(dot(rootXZ, dir) * 0.075 - phase * 0.78) * 0.62
+                   + sin(dot(rootXZ, perp) * 0.055 - phase * 0.44 + 1.4) * 0.38;
+        float trunkSway = (0.36 + 0.64 * gust) * strength * 0.24 * bend;
+        float trunkCross = sin(phase * 0.92 + treeSeed * 4.1) * strength * 0.055 * bend;
+
+        // 2. Smooth coherent secondary bough sway (low spatial frequency, zero leaf polygon tearing).
+        float boughPhase = dot(lp.xz, float2(0.85, 0.65)) + lp.y * 0.55 + phase * 1.45;
+        float boughSway = sin(boughPhase) * 0.65 + sin(boughPhase * 1.62 + 0.9) * 0.35;
+        float leafDelta = (0.045 * (0.3 + 0.7 * gust) + 0.036 * boughSway) * w * strength;
+
+        material.worldPosition.x += dir.x * (trunkSway + leafDelta) + perp.x * (trunkCross + boughSway * 0.024 * w * strength);
+        material.worldPosition.z += dir.y * (trunkSway + leafDelta) + perp.y * (trunkCross + boughSway * 0.024 * w * strength);
+        material.worldPosition.y -= (trunkSway * trunkSway) * 0.16 + boughSway * 0.016 * w * strength;
       }
     }
   """
 
   // Opaque vertex-colored 3D leaves and grass blades with per-tree 4-season botanical palettes.
-  // seasonState = (seasonId: 0=summer, 1=spring, 2=autumn, 3=winter, frost: 0..1, 0, 0)
   const val LEAF_SHADER = """
     void material(inout MaterialInputs material) {
       prepareMaterial(material);
       float4 c = getColor();
       highp float3 wp = getUserWorldPosition();
-      float treeSeed = fract(sin(dot(floor(wp.xz * 0.19), float2(12.9898, 78.233))) * 43758.5453);
+      // Continuous organic grove tint wave (zero grid seams across wide canopies).
+      float groveSeed = 0.5 + 0.5 * sin(wp.x * 0.19 + cos(wp.z * 0.15) * 2.1 + sin((wp.x - wp.z) * 0.09) * 1.7);
       float luma = dot(c.rgb, float3(0.30, 0.59, 0.11));
-      // Broadleaf oaks carry warmer low blue/green ratio (~0.18); pines/cypresses are higher (~0.30).
       float isConifer = smoothstep(0.20, 0.29, c.b / max(c.g, 0.001));
       float seasonId = materialParams.seasonState.x;
       float frost = materialParams.seasonState.y;
 
-      float3 base = c.rgb * materialParams.seasonTint;
+      float3 base = c.rgb * materialParams.seasonTint * (0.92 + 0.16 * groveSeed);
       if (seasonId > 0.5 && seasonId < 1.5) {
-        // Spring: vivid young emerald + subtle pink-cream blossoms on ~22% of broadleaf trees.
         float3 freshGreen = float3(0.115, 0.285, 0.055) * (0.65 + 1.85 * luma);
         float3 blossom = float3(0.46, 0.28, 0.31) * (0.72 + 1.45 * luma);
-        float isBlossom = (1.0 - isConifer) * smoothstep(0.76, 0.84, treeSeed);
+        float isBlossom = (1.0 - isConifer) * smoothstep(0.76, 0.86, groveSeed);
         base = mix(mix(freshGreen, blossom, isBlossom), base * float3(0.95, 1.12, 0.92), isConifer);
       } else if (seasonId > 1.5 && seasonId < 2.5) {
-        // Autumn: rich multi-hue maple gold, burnt orange, crimson-russet; evergreens stay dark pine.
         float3 gold = float3(0.42, 0.26, 0.032);
         float3 orange = float3(0.38, 0.135, 0.022);
         float3 crimson = float3(0.28, 0.058, 0.022);
         float3 warmOlive = float3(0.20, 0.19, 0.048);
-        float3 autumnHue = treeSeed < 0.34
-          ? mix(gold, orange, treeSeed / 0.34)
-          : (treeSeed < 0.68
-              ? mix(orange, crimson, (treeSeed - 0.34) / 0.34)
-              : mix(crimson, warmOlive, (treeSeed - 0.68) / 0.32));
+        float3 autumnHue = groveSeed < 0.34
+          ? mix(gold, orange, groveSeed / 0.34)
+          : (groveSeed < 0.68
+              ? mix(orange, crimson, (groveSeed - 0.34) / 0.34)
+              : mix(crimson, warmOlive, (groveSeed - 0.68) / 0.32));
         float3 autumnLeaf = autumnHue * (0.58 + 2.35 * luma);
         base = mix(autumnLeaf, c.rgb * float3(0.84, 0.92, 0.86), isConifer * 0.88);
       } else if (seasonId > 2.5) {
-        // Winter: frosted cool evergreens & silver-toned foliage with top-facing snow dusting.
         float3 coolEver = c.rgb * float3(0.72, 0.86, 0.95);
         float3 mutedLeaf = float3(0.19, 0.20, 0.21) * (0.65 + 1.85 * luma);
         base = mix(mutedLeaf, coolEver, isConifer);

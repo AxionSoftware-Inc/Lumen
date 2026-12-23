@@ -185,6 +185,18 @@ internal class VisualizationChannelBridge(
           host.onRequestRender()
           result.success(null)
         }
+        "setTreeDensity" -> {
+          val density = (call.arguments as? Number)?.toFloat() ?: 0.68f
+          host.exteriorEnvironment?.setTreeDensity(density)
+          host.onRequestRender()
+          result.success(null)
+        }
+        "setTreeFamily" -> {
+          val family = call.arguments as? String
+          host.exteriorEnvironment?.setTreeFamily(family)
+          host.onRequestRender()
+          result.success(null)
+        }
         else -> result.notImplemented()
       }
     }
