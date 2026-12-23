@@ -18,6 +18,10 @@ class ViewportLighting {
   double windStrength = .38;
   double windDirection = 48;
   double windGustiness = .55;
+  bool grassEnabled = true;
+  double grassDensity = .72;
+  double grassHeight = 1.0;
+  double grassDryness = .20;
   double lightDensity = .45;
   double lightIntensity = 1;
   double lightWarmth = .72;
@@ -64,6 +68,7 @@ class VisualizationLightingPanel extends StatefulWidget {
     this.onClayRender,
     this.onInteriorBackdrop,
     this.onWind,
+    this.onGrass,
   });
 
   final ViewportLighting values;
@@ -76,6 +81,7 @@ class VisualizationLightingPanel extends StatefulWidget {
   final ValueChanged<bool>? onClayRender;
   final ValueChanged<String>? onInteriorBackdrop;
   final ValueChanged<Map<String, Object>>? onWind;
+  final ValueChanged<Map<String, Object>>? onGrass;
 
   @override
   State<VisualizationLightingPanel> createState() => _LightingPanelState();
@@ -421,6 +427,57 @@ class _LightingPanelState extends State<VisualizationLightingPanel> {
                 widget.onGround(ground);
               },
             ),
+            if (_value.ground != 'sand') ...[
+              const SizedBox(height: 6),
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                dense: true,
+                title: const Text('3D maysa (shamolda tebranadi)', style: ViewportStyle.label),
+                value: _value.grassEnabled,
+                onChanged: (enabled) {
+                  setState(() => _value.grassEnabled = enabled);
+                  _emitGrass();
+                },
+              ),
+              if (_value.grassEnabled) ...[
+                ViewportSlider(
+                  label: 'Zichlik',
+                  value: _value.grassDensity,
+                  min: 0.0,
+                  max: 1.0,
+                  display: '${(_value.grassDensity * 100).round()}%',
+                  onChanged: (v) {
+                    setState(() => _value.grassDensity = v);
+                    _emitGrass();
+                  },
+                  onChangeEnd: (_) => _emitGrass(),
+                ),
+                ViewportSlider(
+                  label: 'Balandlik',
+                  value: _value.grassHeight,
+                  min: 0.4,
+                  max: 2.2,
+                  display: '${_value.grassHeight.toStringAsFixed(1)}×',
+                  onChanged: (v) {
+                    setState(() => _value.grassHeight = v);
+                    _emitGrass();
+                  },
+                  onChangeEnd: (_) => _emitGrass(),
+                ),
+                ViewportSlider(
+                  label: 'Quriqlik',
+                  value: _value.grassDryness,
+                  min: 0.0,
+                  max: 1.0,
+                  display: '${(_value.grassDryness * 100).round()}%',
+                  onChanged: (v) {
+                    setState(() => _value.grassDryness = v);
+                    _emitGrass();
+                  },
+                  onChangeEnd: (_) => _emitGrass(),
+                ),
+              ],
+            ],
             SwitchListTile(
               contentPadding: EdgeInsets.zero,
               dense: true,
@@ -474,6 +531,15 @@ class _LightingPanelState extends State<VisualizationLightingPanel> {
       'heightScale': _value.cityHeightScale,
       'roadsEnabled': _value.cityRoads,
       'streetLightIntensity': _value.cityStreetLights,
+    });
+  }
+
+  void _emitGrass() {
+    widget.onGrass?.call({
+      'enabled': _value.grassEnabled,
+      'density': _value.grassDensity,
+      'heightScale': _value.grassHeight,
+      'dryness': _value.grassDryness,
     });
   }
 

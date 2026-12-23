@@ -614,6 +614,14 @@ class _VisualizationSamplePageState extends State<_VisualizationSamplePage> {
     }
   }
 
+  Future<void> _applyGrass(Map<String, Object> config) async {
+    try {
+      await _lightingChannel.invokeMethod<void>('setGrass', config);
+    } on MissingPluginException {
+      // The platform view can be disposed while adjusting grass parameters.
+    }
+  }
+
   MethodChannel? get _navChannel => _visualizationViewId == null
       ? null
       : MethodChannel('lumen/visualization_navigation/$_visualizationViewId');
@@ -887,6 +895,7 @@ class _VisualizationSamplePageState extends State<_VisualizationSamplePage> {
           onInteriorBackdrop: (mode) => unawaited(
               _lightingChannel.invokeMethod<void>('setInteriorBackdrop', mode)),
           onWind: (config) => unawaited(_applyWind(config)),
+          onGrass: (config) => unawaited(_applyGrass(config)),
         ),
       _ViewportInspector.materials => VisualizationMaterialPanel(
           key: _materialShelfKey,

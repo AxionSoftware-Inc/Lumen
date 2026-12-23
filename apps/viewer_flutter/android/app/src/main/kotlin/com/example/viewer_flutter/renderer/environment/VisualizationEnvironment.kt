@@ -38,6 +38,7 @@ internal class VisualizationEnvironment(
   private val extent = maxOf(siteSize * 200f, 12000f)
   private val roadEdge = half[2] + 3.6f
   private val foliageModule = VisualizationFoliage(engine, scene, center, half, groundY, roadEdge, castEntourageShadows)
+  private var grassField: VisualizationGrassField? = null
   private val renderables = mutableListOf<Int>()
   private val vertices = mutableListOf<VertexBuffer>()
   private val indices = mutableListOf<IndexBuffer>()
@@ -93,6 +94,18 @@ internal class VisualizationEnvironment(
       ), Box(center[0], groundY, center[2], extent, 0.05f, extent), ground!!, groundPlane = true)
       addEntourage()
       foliageModule.load(distantGarden = false)
+      if (siteSize <= 250f) {
+        grassField = VisualizationGrassField(
+          engine = engine,
+          scene = scene,
+          center = center,
+          half = half,
+          groundY = groundY,
+          roadEdge = roadEdge,
+          hasBasement = hasBasement,
+          baseCutoutRect = baseCutoutRect,
+        ).also { it.load() }
+      }
       addAtmosphere()
       setSurface("site")
     } else {
@@ -111,6 +124,7 @@ internal class VisualizationEnvironment(
       r.maxX - center[0] + offsetX,
       r.maxZ - center[2] + offsetZ,
     )
+    grassField?.setCutoutOffset(offsetX, offsetZ)
   }
 
   fun setInteriorBackdrop(mode: String) {
@@ -128,6 +142,8 @@ internal class VisualizationEnvironment(
     if (!includeEntourage) return
     val manager = engine.renderableManager
     foliageModule.setVisible(!interiorOccupancy && surface != "sand")
+    grassField?.setSurface(surface)
+    grassField?.setVisible(!interiorOccupancy)
     streetVisible = surface == "site"
     val entityMask = if (streetVisible && !interiorOccupancy) 1 else 0
     for (entity in cars + lampMeshes) {
@@ -147,6 +163,7 @@ internal class VisualizationEnvironment(
     // Hide heavy exterior foliage and props while inside an interior floor, but keep
     // the ground plane visible so buildings never appear to float over empty sky.
     foliageModule.setVisible(!interiorOccupancy && lastSurface != "sand")
+    grassField?.setVisible(!interiorOccupancy)
     if (groundEntity != 0) {
       val gi = manager.getInstance(groundEntity)
       if (gi != 0) manager.setLayerMask(gi, 0xff, 1)
@@ -222,7 +239,14 @@ internal class VisualizationEnvironment(
 
   fun applyWind(wind: WindController.Snapshot) {
     skyModule.setWind(wind.cloudOffsetX, wind.cloudOffsetZ, wind.dirX, wind.dirZ)
-    if (includeEntourage) foliageModule.setWind(wind)
+    if (includeEntourage) {
+      foliageModule.setWind(wind)
+      grassField?.setWind(wind)
+    }
+  }
+
+  fun configureGrass(enabled: Boolean?, density: Float?, heightScale: Float?, dryness: Float?) {
+    grassField?.configure(enabled, density, heightScale, dryness)
   }
 
   fun setProceduralSkyVisible(visible: Boolean) {
@@ -230,7 +254,10 @@ internal class VisualizationEnvironment(
   }
 
   fun updateCamera(pose: VisualizationCameraPose, aspect: Double, yShift: Double = 0.0) {
-    if (includeEntourage && !interiorOccupancy) foliageModule.updateCamera(pose)
+    if (includeEntourage && !interiorOccupancy) {
+      foliageModule.updateCamera(pose)
+      grassField?.updateCamera(pose.x, pose.z)
+    }
     skyModule.updateCamera(pose.yaw, pose.pitch, aspect, yShift)
   }
 
@@ -246,17 +273,19 @@ internal class VisualizationEnvironment(
     val horizon = skyModule.updateLighting(direction, altitude, season, cloudCover, haze, skyWarmth, skyTintId)
     if (includeEntourage) {
       when (season) {
-        "spring" -> ground?.setParameter("grassTint", 0.96f, 1.06f, 0.98f)
-        "autumn" -> ground?.setParameter("grassTint", 1.23f, 0.90f, 0.82f)
-        "winter" -> ground?.setParameter("grassTint", 1.08f, 0.93f, 0.91f)
+        "spring" -> ground?.setParameter("grassTint", 0.94f, 1.18f, 0.88f)
+        "autumn" -> ground?.setParameter("grassTint", 1.48f, 0.96f, 0.62f)
+        "winter" -> ground?.setParameter("grassTint", 1.32f, 1.38f, 1.48f)
         else -> ground?.setParameter("grassTint", 1f, 1f, 1f)
       }
       foliageModule.updateLighting(season, altitude, cloudCover)
+      grassField?.setSeason(season)
     }
     return horizon
   }
 
   fun destroy() {
+    grassField?.destroy(); grassField = null
     foliageModule.destroy()
     skyModule.destroy()
     for (light in lampLights) {

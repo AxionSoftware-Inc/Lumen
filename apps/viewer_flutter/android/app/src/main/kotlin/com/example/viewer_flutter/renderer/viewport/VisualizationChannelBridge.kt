@@ -174,6 +174,17 @@ internal class VisualizationChannelBridge(
           host.onRequestRender()
           result.success(null)
         }
+        "setGrass" -> {
+          val args = call.arguments as? Map<*, *>
+          host.exteriorEnvironment?.configureGrass(
+            enabled = args?.get("enabled") as? Boolean,
+            density = (args?.get("density") as? Number)?.toFloat(),
+            heightScale = (args?.get("heightScale") as? Number)?.toFloat(),
+            dryness = (args?.get("dryness") as? Number)?.toFloat(),
+          )
+          host.onRequestRender()
+          result.success(null)
+        }
         else -> result.notImplemented()
       }
     }

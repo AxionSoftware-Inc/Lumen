@@ -116,6 +116,7 @@ internal class VisualizationFoliage(
     ) {
       uniformParameter(MaterialBuilder.UniformType.FLOAT4, "windParams")
       uniformParameter(MaterialBuilder.UniformType.FLOAT4, "windExtra")
+      uniformParameter(MaterialBuilder.UniformType.FLOAT4, "barkSeason")
     }
     val leafMat = compileMaterial(
       name = "LumenFoliageLeaves3D",
@@ -124,6 +125,7 @@ internal class VisualizationFoliage(
       vertexShader = FoliageAtlasAndShaders.LEAF_VERTEX_SHADER,
     ) {
       uniformParameter(MaterialBuilder.UniformType.FLOAT3, "seasonTint")
+      uniformParameter(MaterialBuilder.UniformType.FLOAT4, "seasonState")
       uniformParameter(MaterialBuilder.UniformType.FLOAT, "windScale")
       uniformParameter(MaterialBuilder.UniformType.FLOAT4, "windParams")
       uniformParameter(MaterialBuilder.UniformType.FLOAT4, "windExtra")
@@ -131,12 +133,14 @@ internal class VisualizationFoliage(
     val barkInst = barkMat.createInstance().apply {
       setParameter("windParams", 0.67f, 0.74f, 0.38f, 0f)
       setParameter("windExtra", groundY, 0f, 0f, 0f)
+      setParameter("barkSeason", 0f, 0f, 0f, 0f)
     }.also {
       instances.add(it)
       barkMaterialInst = it
     }
     val leafInst = leafMat.createInstance().apply {
       setParameter("seasonTint", 1f, 1f, 1f)
+      setParameter("seasonState", 0f, 0f, 0f, 0f)
       setParameter("windScale", 1f)
       setParameter("windParams", 0.67f, 0.74f, 0.38f, 0f)
       setParameter("windExtra", groundY, 0f, 0f, 0f)
@@ -308,12 +312,20 @@ internal class VisualizationFoliage(
   @Suppress("UNUSED_PARAMETER")
   fun updateLighting(season: String, altitude: Double, clouds: Float) {
     val (r, g, b) = when (season) {
-      "spring" -> Triple(1.06f, 1.14f, 0.94f)
-      "autumn" -> Triple(1.42f, 0.86f, 0.48f)
-      "winter" -> Triple(0.86f, 0.92f, 0.98f)
-      else -> Triple(1.0f, 1.0f, 1.0f)
+      "spring" -> Triple(0.98f, 1.12f, 0.90f)
+      "autumn" -> Triple(1.24f, 0.92f, 0.64f)
+      "winter" -> Triple(0.84f, 0.92f, 1.02f)
+      else -> Triple(0.98f, 1.06f, 0.94f)
+    }
+    val (seasonId, frost) = when (season) {
+      "spring" -> 1f to 0f
+      "autumn" -> 2f to 0f
+      "winter" -> 3f to 0.78f
+      else -> 0f to 0f
     }
     leafMaterialInst?.setParameter("seasonTint", r, g, b)
+    leafMaterialInst?.setParameter("seasonState", seasonId, frost, 0f, 0f)
+    barkMaterialInst?.setParameter("barkSeason", frost, 0f, 0f, 0f)
   }
 
   fun destroy() {
