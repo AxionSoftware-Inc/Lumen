@@ -1,7 +1,10 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:flutter/foundation.dart';
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 
 import '../../../app/settings/app_settings_model.dart';
@@ -1099,6 +1102,11 @@ class _VisualizationSamplePageState extends State<_VisualizationSamplePage> {
                 'libraryPlaceUniqueTest', count);
             if (mounted && snap != null) _applyLibraryStateMap(snap);
           }()),
+          onPlaceShowcase: () => unawaited(() async {
+            final snap = await _navChannel?.invokeMapMethod<Object?, Object?>(
+                'libraryPlaceShowcase');
+            if (mounted && snap != null) _applyLibraryStateMap(snap);
+          }()),
           onDragActivity: _setLibraryDrag,
           onImportAsset: () => unawaited(_importLibraryAsset()),
           onDeleteUserAsset: (id) => unawaited(() async {
@@ -1835,13 +1843,33 @@ class _VisualizationSamplePageState extends State<_VisualizationSamplePage> {
           body: Stack(
             children: <Widget>[
               Positioned.fill(
-                child: AndroidView(
+                child: PlatformViewLink(
                   key: ValueKey<String>(active.id),
                   viewType: 'lumen/visualization_sample',
-                  creationParams: active.toCreationParams(widget.settings),
-                  creationParamsCodec: const StandardMessageCodec(),
-                  onPlatformViewCreated: (id) =>
-                      _attachMaterialControls(active, id),
+                  surfaceFactory: (context, controller) => AndroidViewSurface(
+                    controller: controller as AndroidViewController,
+                    gestureRecognizers: const <Factory<OneSequenceGestureRecognizer>>{
+                      Factory<OneSequenceGestureRecognizer>(EagerGestureRecognizer.new),
+                    },
+                    hitTestBehavior: PlatformViewHitTestBehavior.opaque,
+                  ),
+                  onCreatePlatformView: (params) {
+                    final controller = PlatformViewsService.initExpensiveAndroidView(
+                      id: params.id,
+                      viewType: 'lumen/visualization_sample',
+                      layoutDirection: TextDirection.ltr,
+                      creationParams: active.toCreationParams(widget.settings),
+                      creationParamsCodec: const StandardMessageCodec(),
+                      onFocus: () => params.onFocusChanged(true),
+                    );
+                    controller
+                      ..addOnPlatformViewCreatedListener((id) {
+                        params.onPlatformViewCreated(id);
+                        _attachMaterialControls(active, id);
+                      })
+                      ..create();
+                    return controller;
+                  },
                 ),
               ),
               if (_materialsOpen && _draggingMaterial)

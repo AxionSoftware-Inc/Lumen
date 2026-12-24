@@ -140,6 +140,7 @@ class VisualizationLibraryPanel extends StatefulWidget {
     required this.onQuickDropAtCamera,
     required this.onBulkTest,
     required this.onUniqueStressTest,
+    required this.onPlaceShowcase,
     required this.onDragActivity,
     required this.onImportAsset,
     required this.onDeleteUserAsset,
@@ -160,6 +161,7 @@ class VisualizationLibraryPanel extends StatefulWidget {
   final ValueChanged<String> onQuickDropAtCamera;
   final void Function(String assetId, int count) onBulkTest;
   final ValueChanged<int> onUniqueStressTest;
+  final VoidCallback onPlaceShowcase;
   final ValueChanged<bool> onDragActivity;
   final VoidCallback onImportAsset;
   final ValueChanged<String> onDeleteUserAsset;
@@ -410,6 +412,20 @@ class _VisualizationLibraryPanelState extends State<VisualizationLibraryPanel> {
                                         activeAssetForBulk, 100),
                                     child: const Text('+100× nusxa'),
                                   ),
+                                OutlinedButton(
+                                  style: OutlinedButton.styleFrom(
+                                    padding: const EdgeInsets.symmetric(
+                                        vertical: 6, horizontal: 8),
+                                    side: const BorderSide(
+                                        color: ViewportStyle.accentGlow),
+                                    foregroundColor: ViewportStyle.accentGlow,
+                                    textStyle: const TextStyle(
+                                        fontSize: 10.5,
+                                        fontWeight: FontWeight.w700),
+                                  ),
+                                  onPressed: widget.onPlaceShowcase,
+                                  child: const Text('Sahnani bezash'),
+                                ),
                                 OutlinedButton(
                                   style: OutlinedButton.styleFrom(
                                     padding: const EdgeInsets.symmetric(

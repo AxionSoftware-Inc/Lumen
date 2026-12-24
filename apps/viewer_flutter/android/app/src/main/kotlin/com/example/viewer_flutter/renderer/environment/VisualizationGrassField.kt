@@ -57,20 +57,22 @@ internal class VisualizationGrassField(
     val mat = checkNotNull(
       LumenMaterialCache.getOrCompile(engine, "LumenGrassField3D", GRASS_SIG) { fl ->
         MaterialBuilder().name("LumenGrassField3D")
-          .shading(MaterialBuilder.Shading.LIT)
-          .doubleSided(true)
+          .shading(MaterialBuilder.Shading.UNLIT)
+          .doubleSided(false)
           .targetApi(MaterialBuilder.TargetApi.OPENGL)
           .platform(MaterialBuilder.Platform.MOBILE)
           .optimization(MaterialBuilder.Optimization.PERFORMANCE)
           .flipUV(false)
           .require(MaterialBuilder.VertexAttribute.UV0)
           .require(MaterialBuilder.VertexAttribute.COLOR)
-          .uniformParameter(MaterialBuilder.UniformType.FLOAT4, "grassField")     // (R, camX, camZ, groundY)
+          .uniformParameter(MaterialBuilder.UniformType.FLOAT4, "grassField")     // (R_outer, camX, camZ, groundY)
           .uniformParameter(MaterialBuilder.UniformType.FLOAT4, "grassOrigin")    // (centerX, centerZ, roadEdge, surface)
-          .uniformParameter(MaterialBuilder.UniformType.FLOAT4, "grassFootprint") // (halfX+apron, halfZ+apron, cutoutEnabled, 0)
+          .uniformParameter(MaterialBuilder.UniformType.FLOAT4, "grassFootprint") // (halfX+apron, halfZ+apron, cutoutEnabled, halfY)
           .uniformParameter(MaterialBuilder.UniformType.FLOAT4, "grassCutout")    // (minX, minZ, maxX, maxZ)
-          .uniformParameter(MaterialBuilder.UniformType.FLOAT4, "grassParams")    // (density, heightScale, dryness, 0)
+          .uniformParameter(MaterialBuilder.UniformType.FLOAT4, "grassParams")    // (density, heightScale, dryness, R_inner)
           .uniformParameter(MaterialBuilder.UniformType.FLOAT4, "windParams")     // (dirX, dirZ, strength, phase)
+          .uniformParameter(MaterialBuilder.UniformType.FLOAT4, "grassLighting")  // (sunGainR, sunGainG, sunGainB, daylight)
+          .uniformParameter(MaterialBuilder.UniformType.FLOAT4, "grassSunDir")    // (dx, dy, dz, skyAmbient)
           .uniformParameter(MaterialBuilder.UniformType.FLOAT3, "seasonRoot")
           .uniformParameter(MaterialBuilder.UniformType.FLOAT3, "seasonTip")
           .uniformParameter(MaterialBuilder.UniformType.FLOAT, "seasonFrost")
@@ -82,34 +84,37 @@ internal class VisualizationGrassField(
     material = mat
 
     val inst = mat.createInstance().apply {
-      setParameter("grassField", FIELD_RADIUS, center[0], center[2], groundY)
+      setParameter("grassField", OUTER_RADIUS, center[0], center[2], groundY)
       setParameter("grassOrigin", center[0], center[2], roadEdge, surfaceMode)
-      setParameter("grassFootprint", half[0] + 0.96f, half[2] + 0.96f, if (hasBasement && baseCutoutRect != null) 1f else 0f, 0f)
+      setParameter("grassFootprint", half[0] + 0.96f, half[2] + 0.96f, if (hasBasement && baseCutoutRect != null) 1f else 0f, half[1])
       val r = baseCutoutRect
       if (hasBasement && r != null) {
         setParameter("grassCutout", r.minX - center[0], r.minZ - center[2], r.maxX - center[0], r.maxZ - center[2])
       } else {
         setParameter("grassCutout", 0f, 0f, 0f, 0f)
       }
-      setParameter("grassParams", density, heightScale, dryness, 0f)
+      setParameter("grassParams", density, heightScale, dryness, INNER_RADIUS)
       setParameter("windParams", 0.67f, 0.74f, 0.38f, 0f)
-      setParameter("seasonRoot", 0.018f, 0.036f, 0.012f)
-      setParameter("seasonTip", 0.095f, 0.195f, 0.044f)
+      setParameter("grassLighting", 1.75f, 1.75f, 1.68f, 1.0f)
+      setParameter("grassSunDir", -0.42f, -0.78f, -0.46f, 0.55f)
+      setParameter("seasonRoot", 0.024f, 0.048f, 0.014f)
+      setParameter("seasonTip", 0.112f, 0.215f, 0.048f)
       setParameter("seasonFrost", 0f)
     }
     instance = inst
 
-    // Plush velvet-dense meadow carpet: ~35,280 slender curved 3D blades in 1 single draw call.
-    val grid = 84
-    val step = (FIELD_RADIUS * 2f) / grid
-    val bladesPerTuft = 5
-    val vertsPerBlade = 5 // baseL, baseR, midL, midR, tip
-    val trisPerBlade = 3
-    val tuftCount = grid * grid
-    val totalVerts = tuftCount * bladesPerTuft * vertsPerBlade
-    val totalIndices = tuftCount * bladesPerTuft * trisPerBlade * 3
+    // 2-tier plush 3D meadow carpet (1 draw call, single-sided 2-tri blades):
+    // - Tier 1 (Inner 0..9.5m): 76x76 tufts x 4 blades (23,104 lush turf blades, ~2x closer density!)
+    // - Tier 2 (Outer 9.5..26m): 52x52 tufts x 2 broad blades (5,408 meadow blades to horizon!)
+    val innerGrid = 76
+    val innerBlades = 4
+    val outerGrid = 52
+    val outerBlades = 2
+    val totalBlades = innerGrid * innerGrid * innerBlades + outerGrid * outerGrid * outerBlades
+    val totalVerts = totalBlades * 4
+    val totalIndices = totalBlades * 6
 
-    // Layout: POSITION(3) + TANGENTS(4) + UV0(2 tuftCenterXZ) + COLOR(4 hFrac,seed,shade,dryMix) = 13 floats = 52 bytes
+    // Layout: POSITION(3) + TANGENTS(4) + UV0(2 tuftCenterXZ) + COLOR(4 hFrac,seed_or_ring,shade,dryMix) = 52 bytes
     val stride = 52
     val vBuf = ByteBuffer.allocateDirect(totalVerts * stride).order(ByteOrder.nativeOrder())
     val iBuf = ByteBuffer.allocateDirect(totalIndices * 4).order(ByteOrder.nativeOrder())
@@ -120,7 +125,7 @@ internal class VisualizationGrassField(
       ox: Float, oy: Float, oz: Float,
       nx: Float, ny: Float, nz: Float,
       tuftX: Float, tuftZ: Float,
-      hFrac: Float, seed: Float, shade: Float, dryMix: Float,
+      hFrac: Float, packedRingSeed: Float, shade: Float, dryMix: Float,
     ) {
       val len = sqrt(nx * nx + ny * ny + nz * nz).coerceAtLeast(1e-5f)
       val nnx = nx / len; val nny = ny / len; val nnz = nz / len
@@ -130,52 +135,55 @@ internal class VisualizationGrassField(
       vBuf.putFloat(ox); vBuf.putFloat(oy); vBuf.putFloat(oz)
       vBuf.putFloat(tx); vBuf.putFloat(ty); vBuf.putFloat(0f); vBuf.putFloat(w)
       vBuf.putFloat(tuftX); vBuf.putFloat(tuftZ)
-      vBuf.putFloat(hFrac); vBuf.putFloat(seed); vBuf.putFloat(shade); vBuf.putFloat(dryMix)
+      vBuf.putFloat(hFrac); vBuf.putFloat(packedRingSeed); vBuf.putFloat(shade); vBuf.putFloat(dryMix)
     }
 
-    for (gz in 0 until grid) {
-      for (gx in 0 until grid) {
-        val tuftX = -FIELD_RADIUS + (gx + rng.nextFloat()) * step
-        val tuftZ = -FIELD_RADIUS + (gz + rng.nextFloat()) * step
-        val tuftSeed = rng.nextFloat()
-        val tuftHeight = 0.16f + rng.nextFloat() * 0.19f
-        val tuftDry = rng.nextFloat()
-        val baseYaw = rng.nextFloat() * (2f * PI.toFloat())
+    fun emitRing(grid: Int, radius: Float, bladesPerTuft: Int, widthMul: Float, isOuterRing: Boolean) {
+      val step = (radius * 2f) / grid
+      for (gz in 0 until grid) {
+        for (gx in 0 until grid) {
+          val tuftX = -radius + (gx + rng.nextFloat()) * step
+          val tuftZ = -radius + (gz + rng.nextFloat()) * step
+          // Pack ring tag (+1.0 offset for outer ring) with tuftSeed [0..0.99] in COLOR.g
+          val packedSeed = (rng.nextFloat() * 0.99f) + (if (isOuterRing) 1.0f else 0.0f)
+          val tuftHeight = (if (isOuterRing) 0.21f else 0.16f) + rng.nextFloat() * 0.19f
+          val tuftDry = rng.nextFloat()
+          val baseYaw = rng.nextFloat() * (2f * PI.toFloat())
 
-        for (b in 0 until bladesPerTuft) {
-          val yaw = baseYaw + b * (2f * PI.toFloat() / bladesPerTuft) + (rng.nextFloat() - 0.5f) * 0.65f
-          val sx = cos(yaw)
-          val sz = sin(yaw)
-          val fx = -sz
-          val fz = sx
-          val fanDist = 0.035f + rng.nextFloat() * 0.095f
-          val cx = fx * fanDist
-          val cz = fz * fanDist
+          for (b in 0 until bladesPerTuft) {
+            val yaw = baseYaw + b * (2f * PI.toFloat() / bladesPerTuft) + (rng.nextFloat() - 0.5f) * 0.65f
+            val sx = cos(yaw)
+            val sz = sin(yaw)
+            val fx = -sz
+            val fz = sx
+            val fanDist = (0.032f + rng.nextFloat() * 0.095f) * widthMul
+            val cx = fx * fanDist
+            val cz = fz * fanDist
 
-          val h = tuftHeight * (0.76f + rng.nextFloat() * 0.44f)
-          val halfW = 0.017f + rng.nextFloat() * 0.011f
-          val lean = (0.045f + rng.nextFloat() * 0.095f) * (h / 0.24f)
-          val shade = 0.78f + rng.nextFloat() * 0.38f
-          val nx = fx * 0.42f
-          val nz = fz * 0.42f
+            val h = tuftHeight * (0.76f + rng.nextFloat() * 0.44f)
+            val halfW = (0.020f + rng.nextFloat() * 0.012f) * widthMul
+            val tipW = halfW * 0.22f
+            val lean = (0.045f + rng.nextFloat() * 0.095f) * (h / 0.24f)
+            val shade = 0.78f + rng.nextFloat() * 0.38f
+            val nx = fx * 0.42f
+            val nz = fz * 0.42f
 
-          val baseIdx = vIdx
-          putVertex(cx - sx * halfW, 0f, cz - sz * halfW, nx, 0.90f, nz, tuftX, tuftZ, 0f, tuftSeed, shade, tuftDry)
-          putVertex(cx + sx * halfW, 0f, cz + sz * halfW, nx, 0.90f, nz, tuftX, tuftZ, 0f, tuftSeed, shade, tuftDry)
-          val midW = halfW * 0.62f
-          val midLean = lean * 0.34f
-          putVertex(cx + fx * midLean - sx * midW, h * 0.54f, cz + fz * midLean - sz * midW, nx, 0.92f, nz, tuftX, tuftZ, 0.54f, tuftSeed, shade, tuftDry)
-          putVertex(cx + fx * midLean + sx * midW, h * 0.54f, cz + fz * midLean + sz * midW, nx, 0.92f, nz, tuftX, tuftZ, 0.54f, tuftSeed, shade, tuftDry)
-          putVertex(cx + fx * lean, h, cz + fz * lean, nx, 0.95f, nz, tuftX, tuftZ, 1.0f, tuftSeed, shade, tuftDry)
-          vIdx += 5
+            val baseIdx = vIdx
+            putVertex(cx - sx * halfW, 0f, cz - sz * halfW, nx, 0.90f, nz, tuftX, tuftZ, 0f, packedSeed, shade, tuftDry)
+            putVertex(cx + sx * halfW, 0f, cz + sz * halfW, nx, 0.90f, nz, tuftX, tuftZ, 0f, packedSeed, shade, tuftDry)
+            putVertex(cx + fx * lean - sx * tipW, h, cz + fz * lean - sz * tipW, nx, 0.95f, nz, tuftX, tuftZ, 1f, packedSeed, shade, tuftDry)
+            putVertex(cx + fx * lean + sx * tipW, h, cz + fz * lean + sz * tipW, nx, 0.95f, nz, tuftX, tuftZ, 1f, packedSeed, shade, tuftDry)
+            vIdx += 4
 
-          // 3 triangles forming a smooth tapered curved blade ribbon.
-          iBuf.putInt(baseIdx); iBuf.putInt(baseIdx + 1); iBuf.putInt(baseIdx + 3)
-          iBuf.putInt(baseIdx); iBuf.putInt(baseIdx + 3); iBuf.putInt(baseIdx + 2)
-          iBuf.putInt(baseIdx + 2); iBuf.putInt(baseIdx + 3); iBuf.putInt(baseIdx + 4)
+            iBuf.putInt(baseIdx); iBuf.putInt(baseIdx + 1); iBuf.putInt(baseIdx + 3)
+            iBuf.putInt(baseIdx); iBuf.putInt(baseIdx + 3); iBuf.putInt(baseIdx + 2)
+          }
         }
       }
     }
+
+    emitRing(innerGrid, INNER_RADIUS, innerBlades, widthMul = 1.0f, isOuterRing = false)
+    emitRing(outerGrid, OUTER_RADIUS, outerBlades, widthMul = 1.75f, isOuterRing = true)
     vBuf.flip()
     iBuf.flip()
 
@@ -200,7 +208,7 @@ internal class VisualizationGrassField(
       .boundingBox(Box(center[0], groundY, center[2], 5000f, 10f, 5000f))
       .culling(false) // Wrapped around camera in vertex shader; never frustum-cull.
       .castShadows(false)
-      .receiveShadows(true)
+      .receiveShadows(false)
       .fog(true)
       .geometry(0, RenderableManager.PrimitiveType.TRIANGLES, vb!!, ib!!)
       .material(0, inst)
@@ -209,11 +217,23 @@ internal class VisualizationGrassField(
     syncVisibility()
 
     val ms = (System.nanoTime() - startNs) / 1_000_000L
-    Log.i("LumenSample", "GPU wrapped 3D grass ready: ${tuftCount * bladesPerTuft} curved blades (${totalIndices / 3} tris, 1 draw call) in ${ms}ms")
+    Log.i("LumenSample", "GPU 2-tier 3D grass ready: $totalBlades blades (${totalIndices / 3} tris, 1 draw call, UNLIT fast shader) in ${ms}ms")
   }
 
   fun updateCamera(camX: Double, camZ: Double) {
-    instance?.setParameter("grassField", FIELD_RADIUS, camX.toFloat(), camZ.toFloat(), groundY)
+    instance?.setParameter("grassField", OUTER_RADIUS, camX.toFloat(), camZ.toFloat(), groundY)
+  }
+
+  fun updateLighting(sunDirection: FloatArray, altitude: Double, season: String, skyHorizon: FloatArray) {
+    setSeason(season)
+    val daylight = ((altitude + 4.0) / 26.0).coerceIn(0.0, 1.0).toFloat()
+    val twilight = ((1.0 - kotlin.math.abs(altitude - 2.0) / 10.0).coerceIn(0.0, 1.0)).toFloat()
+    val gainR = 0.22f + 1.48f * daylight + 0.34f * twilight
+    val gainG = 0.24f + 1.46f * daylight + 0.14f * twilight
+    val gainB = 0.28f + 1.36f * daylight + 0.08f * twilight
+    val skyAmbient = 0.42f + 0.18f * daylight + 0.08f * skyHorizon.getOrElse(1) { 0.4f }
+    instance?.setParameter("grassLighting", gainR, gainG, gainB, daylight)
+    instance?.setParameter("grassSunDir", sunDirection[0], sunDirection[1], sunDirection[2], skyAmbient)
   }
 
   fun setWind(wind: WindController.Snapshot) {
@@ -304,14 +324,20 @@ internal class VisualizationGrassField(
   }
 
   companion object {
-    private const val FIELD_RADIUS = 14.5f
+    private const val INNER_RADIUS = 9.5f
+    private const val OUTER_RADIUS = 26.0f
 
     private const val GRASS_VERTEX_SHADER = """
       void materialVertex(inout MaterialVertexInputs material) {
-        highp float R = materialParams.grassField.x;
-        highp float span = R * 2.0;
+        highp float R_outer = materialParams.grassField.x;
+        highp float R_inner = materialParams.grassParams.w;
         highp float2 cam = materialParams.grassField.yz;
         highp float groundY = materialParams.grassField.w;
+
+        float isOuter = step(0.995, material.color.g);
+        float seed = fract(material.color.g);
+        highp float R = mix(R_inner, R_outer, isOuter);
+        highp float span = R * 2.0;
 
         // Filament's material.worldPosition is camera-relative; compute exact world origin offset.
         highp float3 worldOrigin = (getWorldFromModelMatrix() * float4(0.0, 0.0, 0.0, 1.0)).xyz;
@@ -322,8 +348,13 @@ internal class VisualizationGrassField(
         highp float2 wrapped = cam + (mod(tuft - cam + R, span) - R);
         highp float2 p = wrapped - materialParams.grassOrigin.xy;
 
+        float dist = length(wrapped - cam);
+        // Hollow inner radius out of the outer ring so Tier-1 and Tier-2 never double-stack triangles!
+        float ringMask = mix(1.0 - smoothstep(R_inner * 0.72, R_inner * 0.99, dist),
+                             smoothstep(R_inner * 0.78, R_inner * 1.02, dist) * (1.0 - smoothstep(R_outer * 0.68, R_outer * 0.98, dist)),
+                             isOuter);
+
         float hFrac = material.color.r;
-        float seed = material.color.g;
         float density = materialParams.grassParams.x;
         float heightScale = materialParams.grassParams.y;
         float surface = materialParams.grassOrigin.w;
@@ -345,13 +376,9 @@ internal class VisualizationGrassField(
           if (abs(p.x) < 1.15 && p.y >= 0.0 && road < 0.0) visible = 0.0;
         }
 
-        // Smooth radial fade near the edge of the camera ring (zero pop-in).
-        float dist = length(wrapped - cam);
-        float radial = 1.0 - smoothstep(R * 0.55, R * 0.96, dist);
-        float hMul = visible * radial * heightScale;
-
+        float hMul = visible * ringMask * heightScale;
         if (hMul <= 0.005) {
-          material.worldPosition = float4(worldOrigin + float3(wrapped.x, groundY - 0.15, wrapped.y), 1.0);
+          material.worldPosition = float4(worldOrigin + float3(wrapped.x, groundY - 0.20, wrapped.y), 1.0);
           return;
         }
 
@@ -365,8 +392,18 @@ internal class VisualizationGrassField(
                    + sin(dot(wrapped, windPerp) * 0.13 - phase * 0.87) * 0.28
                    + sin(wrapped.x * 0.85 + wrapped.y * 0.72 + phase * 2.9) * 0.14;
         float bendAmt = hFrac * hFrac;
-        float sway = (0.30 + 0.70 * gust) * windStr * 0.20 * bendAmt * hMul;
+        float sway = (0.30 + 0.70 * gust) * windStr * 0.22 * bendAmt * hMul;
         float flutter = sin(wrapped.x * 4.2 + wrapped.y * 3.7 + phase * 4.1) * windStr * 0.025 * bendAmt * hMul;
+
+        // Fast analytical soft building shadow + sunlight gust sheen encoded cleanly into COLOR.g.
+        highp float2 sunXZ = materialParams.grassSunDir.xy;
+        float sunNegY = max(-materialParams.grassSunDir.y, 0.25);
+        float bldgH = max(materialParams.grassFootprint.w * 2.0, 2.5);
+        highp float2 pAtRoof = p + sunXZ * (bldgH * 0.45 / sunNegY);
+        float inBldgShadow = (1.0 - smoothstep(-0.6, 1.4, max(abs(pAtRoof.x) - fp.x, abs(pAtRoof.y) - fp.y))) * materialParams.grassLighting.w;
+        float sunShadeFactor = mix(1.0, materialParams.grassSunDir.w, inBldgShadow * 0.65);
+        float lightMod = sunShadeFactor * (0.86 + 0.26 * gust);
+        material.color.g = clamp(lightMod, 0.28, 1.35);
 
         float bladeY = localPos.y * hMul;
         highp float3 absWorld = float3(
@@ -383,6 +420,7 @@ internal class VisualizationGrassField(
         prepareMaterial(material);
         float4 vCol = getColor();
         float hFrac = vCol.r;
+        float lightMod = vCol.g;
         float shade = vCol.b;
         float dryMix = vCol.a * materialParams.grassParams.z;
         float frost = materialParams.seasonFrost;
@@ -391,18 +429,16 @@ internal class VisualizationGrassField(
         float3 lushTip = materialParams.seasonTip;
         float3 dryTip = float3(0.285, 0.195, 0.062);
         float3 tipCol = mix(lushTip, dryTip, clamp(dryMix * 1.25, 0.0, 1.0));
-        float3 color = mix(rootCol, tipCol, smoothstep(0.0, 0.90, hFrac)) * shade;
+        float ao = mix(0.42, 1.0, smoothstep(0.0, 0.72, hFrac));
+        float3 albedo = mix(rootCol, tipCol, smoothstep(0.0, 0.88, hFrac)) * shade * ao;
         if (frost > 0.01) {
-          color = mix(color, float3(0.76, 0.82, 0.90), smoothstep(0.45, 1.0, hFrac) * frost);
+          albedo = mix(albedo, float3(0.68, 0.74, 0.84), smoothstep(0.45, 1.0, hFrac) * frost);
         }
-
+        float3 color = albedo * materialParams.grassLighting.rgb * lightMod;
         material.baseColor = float4(color, 1.0);
-        material.roughness = mix(0.92, 0.56, hFrac);
-        material.metallic = 0.0;
-        material.reflectance = mix(0.10, 0.28, hFrac);
       }
     """
 
-    private const val GRASS_SIG = "grass3d|ds=1|opt=PERF|$GRASS_VERTEX_SHADER|$GRASS_FRAGMENT_SHADER"
+    private const val GRASS_SIG = "grass3d|v3|2tier|unlit|ds=0|opt=PERF|$GRASS_VERTEX_SHADER|$GRASS_FRAGMENT_SHADER"
   }
 }

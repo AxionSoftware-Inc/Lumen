@@ -102,7 +102,7 @@ internal object AtmosphereFogController {
     hasAnimatedWater: Boolean,
     baseSceneDistance: Double,
   ) {
-    val allowSsr = isExterior && enabled && !lightingPreview && (isCity || hasAnimatedWater || baseSceneDistance <= 150.0)
+    val allowSsr = isExterior && enabled && !lightingPreview && (isCity || hasAnimatedWater)
     view.screenSpaceReflectionsOptions = View.ScreenSpaceReflectionsOptions().apply {
       this.enabled = allowSsr
       bias = 0.04f

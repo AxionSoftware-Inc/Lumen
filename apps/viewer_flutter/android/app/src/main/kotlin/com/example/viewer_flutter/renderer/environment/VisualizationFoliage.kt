@@ -57,7 +57,7 @@ internal class VisualizationFoliage(
 
   private data class Geometry(val vb: VertexBuffer, val ib: IndexBuffer)
   private data class Model(val wood: Geometry, val leaves: Geometry, val bounds: Box)
-  private data class ModelKey(val form: PlantForm, val variant: Int)
+  private data class ModelKey(val form: PlantForm, val variant: Int, val lowDetail: Boolean)
 
   private data class TreeSlot(
     val x: Float,
@@ -72,6 +72,7 @@ internal class VisualizationFoliage(
     val densityRank: Float,
     val mixedForm: PlantForm,
     val variant: Int,
+    val lowDetail: Boolean,
   )
 
   private val models = mutableMapOf<ModelKey, Model>()
@@ -80,8 +81,8 @@ internal class VisualizationFoliage(
   private lateinit var bark: MaterialInstance
   private lateinit var leaves: MaterialInstance
 
-  private fun prototype(form: PlantForm, variant: Int): Model {
-    val mesh = PlantGenerator(form, variant)
+  private fun prototype(form: PlantForm, variant: Int, lowDetail: Boolean): Model {
+    val mesh = PlantGenerator(form, variant, lowDetail = lowDetail)
     mesh.generate()
     val b = mesh.foliage.bounds()
     val paddedBounds = Box(
@@ -170,7 +171,7 @@ internal class VisualizationFoliage(
     }
     for (slot in treeSlots) {
       val form = familyForm ?: slot.mixedForm
-      val model = models.getValue(ModelKey(form, slot.variant))
+      val model = models.getValue(ModelKey(form, slot.variant, slot.lowDetail))
       spawnInstance(
         model = model,
         x = slot.x,
@@ -247,7 +248,10 @@ internal class VisualizationFoliage(
     for (form in PlantForm.entries) {
       val vCount = if (form == PlantForm.SHRUB) PlantGenerator.VARIANTS_PER_SHRUB else PlantGenerator.VARIANTS_PER_TREE
       for (v in 0 until vCount) {
-        models[ModelKey(form, v)] = prototype(form, v)
+        models[ModelKey(form, v, lowDetail = false)] = prototype(form, v, lowDetail = false)
+        if (form != PlantForm.SHRUB) {
+          models[ModelKey(form, v, lowDetail = true)] = prototype(form, v, lowDetail = true)
+        }
       }
     }
 
@@ -273,7 +277,7 @@ internal class VisualizationFoliage(
       }
     }
 
-    fun recordTreeSlot(x: Float, z: Float, scale: Float, castShadows: Boolean, rank: Float) {
+    fun recordTreeSlot(x: Float, z: Float, scale: Float, castShadows: Boolean, rank: Float, lowDetail: Boolean) {
       val form = pickMixedForm()
       val variant = rng.nextInt(PlantGenerator.VARIANTS_PER_TREE)
       val aspectX = 0.82f + rng.nextFloat() * 0.38f
@@ -295,43 +299,47 @@ internal class VisualizationFoliage(
           densityRank = rank.coerceIn(0f, 1f),
           mixedForm = form,
           variant = variant,
+          lowDetail = lowDetail,
         ),
       )
     }
 
-    // 1. Inner & second staggered perimeter rows of lush 3D instanced trees.
+    // 1. Inner & second staggered perimeter rows of lush 3D instanced trees (denser hero ring).
     val isGiantSite = siteSize > 250f
     val placedTrees = mutableListOf<SitePlacement>()
     treeSlots.clear()
-    val heroSpacing = if (isGiantSite) 65f * treeUnit else 5.2f * treeUnit
+    val heroSpacing = if (isGiantSite) 60f * treeUnit else 4.25f * treeUnit
     var heroCount = 0
+    var treeShadowCasters = 0
     val maxRow = if (distantGarden || isGiantSite) 0 else 2
     for (row in 0..maxRow) {
       for (edge in 0..3) {
         val alongX = edge < 2
         val length = if (alongX) half[0] else half[2]
-        val count = (2 * length / heroSpacing).toInt().coerceIn(4, if (distantGarden || isGiantSite) 10 else 32)
+        val count = (2 * length / heroSpacing).toInt().coerceIn(4, if (distantGarden || isGiantSite) 10 else 36)
         val sign = if (edge % 2 == 0) -1f else 1f
         for (i in 0 until count) {
-          if (row >= 2 && rng.nextFloat() < 0.20f) continue
+          if (row >= 2 && rng.nextFloat() < 0.08f) continue
           val axis = (i - (count - 1) * .5f + row * .45f + (rng.nextFloat() - .5f) * .28f) *
             max(heroSpacing, 2 * length / count)
           val offset = if (distantGarden) 6.5f + rng.nextFloat() * 8f
-          else (3.8f + row * 6.0f + rng.nextFloat() * 2.2f) * treeUnit
+          else (3.6f + row * 5.4f + rng.nextFloat() * 2.0f) * treeUnit
           val x = if (alongX) axis else sign * (half[0] + offset)
-          val z = if (!alongX) axis else if (sign > 0) roadEdge + 6.2f + offset else -half[2] - offset
+          val z = if (!alongX) axis else if (sign > 0) roadEdge + 6.0f + offset else -half[2] - offset
           if (isInsideExcluded(x, z) || (z > roadEdge && abs(x) < 3.5f)) continue
           val scale = if (distantGarden) .74f + rng.nextFloat() * .55f
           else treeUnit * (.80f + rng.nextFloat() * .48f)
           if (placedTrees.any {
               val dx = it.x - x
               val dz = it.z - z
-              val clearance = 1.95f * (it.scale + scale)
+              val clearance = 1.65f * (it.scale + scale)
               dx * dx + dz * dz < clearance * clearance
             }) continue
           placedTrees.add(SitePlacement(x, z, scale))
           val rank = ((heroCount * 0.6180339f) % 1f) * 0.52f + (if (row == 0) 0f else 0.14f)
-          recordTreeSlot(x, z, scale, castShadows = castTreeShadows && row == 0 && (heroCount % 2 == 0), rank = rank)
+          val castShadowNow = castTreeShadows && row == 0 && (heroCount % 2 == 0) && treeShadowCasters < 14
+          if (castShadowNow) treeShadowCasters++
+          recordTreeSlot(x, z, scale, castShadows = castShadowNow, rank = rank, lowDetail = row >= 2)
           heroCount++
         }
       }
@@ -342,7 +350,7 @@ internal class VisualizationFoliage(
     var placedGrass = 0
     for ((tIdx, tree) in placedTrees.withIndex()) {
       val phase = rng.nextFloat() * 6.283f
-      val shrubs = if (distantGarden) 5 else if (rng.nextFloat() < .68f) 3 else 0
+      val shrubs = if (distantGarden) 6 else if (rng.nextFloat() < .75f) 3 else 1
       for (i in 0 until shrubs + 5) {
         val angle = phase + i * 1.18f
         val radius = tree.scale * (if (i < shrubs) 1.55f else 2.55f)
@@ -353,7 +361,7 @@ internal class VisualizationFoliage(
           val s = .50f + rng.nextFloat() * .38f
           val sVar = rng.nextInt(PlantGenerator.VARIANTS_PER_SHRUB)
           spawnInstance(
-            model = models.getValue(ModelKey(PlantForm.SHRUB, sVar)),
+            model = models.getValue(ModelKey(PlantForm.SHRUB, sVar, lowDetail = false)),
             x = center[0] + x,
             z = center[2] + z,
             scaleX = s * (.88f + rng.nextFloat() * .28f),
@@ -375,10 +383,10 @@ internal class VisualizationFoliage(
       }
     }
 
-    // 3. Outer park/grove forest: up to 340 lush instanced 3D trees (~1,000-1,600 tris each, zero impostors).
-    val outerTarget = if (isGiantSite) 24 else if (distantGarden) 48 else 340
-    val outerMinR = if (distantGarden) siteSize * 1.45f + 42f else siteSize + 17f * treeUnit
-    val outerMaxR = outerMinR + max(115f, siteSize * 2.4f)
+    // 3. Dense outer park/grove forest: up to 520 instanced low-detail 3D trees (~430 tris each, zero shadow cost).
+    val outerTarget = if (isGiantSite) 24 else if (distantGarden) 64 else 520
+    val outerMinR = if (distantGarden) siteSize * 1.45f + 42f else siteSize + 15f * treeUnit
+    val outerMaxR = outerMinR + max(125f, siteSize * 2.5f)
     var outerPlaced = 0
     var attempts = 0
     while (outerPlaced < outerTarget && attempts < outerTarget * 6) {
@@ -389,16 +397,16 @@ internal class VisualizationFoliage(
       val x = cos(angle) * r
       val z = sin(angle) * r
       if (isInsideExcluded(x, z)) continue
-      val scale = treeUnit * (0.88f + rng.nextFloat() * 0.78f)
+      val scale = treeUnit * (0.88f + rng.nextFloat() * 0.80f)
       if (placedTrees.any {
           val dx = it.x - x
           val dz = it.z - z
-          val clearance = 2.15f * (it.scale + scale)
+          val clearance = 1.75f * (it.scale + scale)
           dx * dx + dz * dz < clearance * clearance
         }) continue
       placedTrees.add(SitePlacement(x, z, scale))
-      val outerRank = 0.18f + ((outerPlaced * 0.6180339f) % 1f) * 0.82f
-      recordTreeSlot(x, z, scale, castShadows = false, rank = outerRank)
+      val outerRank = 0.14f + ((outerPlaced * 0.6180339f) % 1f) * 0.86f
+      recordTreeSlot(x, z, scale, castShadows = false, rank = outerRank, lowDetail = true)
       outerPlaced++
     }
 

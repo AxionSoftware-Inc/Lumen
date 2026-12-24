@@ -314,7 +314,7 @@ internal class VisualizationEnvironment(
       }
       syncGroundGrassUniform()
       foliageModule.updateLighting(season, altitude, cloudCover)
-      grassField?.setSeason(season)
+      grassField?.updateLighting(direction, altitude, season, horizon)
     }
     return horizon
   }

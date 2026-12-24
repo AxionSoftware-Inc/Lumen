@@ -144,8 +144,9 @@ internal class VisualizationPostProcessing(
         threshold = true
         blendMode = View.BloomOptions.BlendMode.ADD
         strength = 0.08f + 0.10f * fixtureGlow.coerceIn(0f, 1.4f)
-        resolution = 320
-        levels = 5
+        resolution = 256
+        levels = 3
+        quality = View.QualityLevel.LOW
         highlight = 24f
         haloThickness = 0.07f
         chromaticAberration = 0.001f

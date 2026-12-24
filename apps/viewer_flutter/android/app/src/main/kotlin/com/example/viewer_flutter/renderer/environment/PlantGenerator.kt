@@ -39,6 +39,7 @@ internal enum class PlantForm(val family: TreeFamily) {
 internal class PlantGenerator(
   private val form: PlantForm,
   private val variant: Int = 0,
+  private val lowDetail: Boolean = false,
 ) {
   companion object {
     const val VARIANTS_PER_TREE = 3
@@ -126,7 +127,8 @@ internal class PlantGenerator(
           else -> .22f
         }
         val overlapStart = if (i == 0) trunk else Node(trunk.x, trunk.y - 0.055f, trunk.z)
-        stem(overlapStart, joint, base * (1f - t) + .020f, base * (1f - t - 1f / count) + .020f, 6)
+        val trunkSides = if (lowDetail) 3 else 6
+        stem(overlapStart, joint, base * (1f - t) + .020f, base * (1f - t - 1f / count) + .020f, trunkSides)
         trunk = joint
         if (!conifer && splitNode == null && variant > 0 && t in 0.34f..0.52f) {
           splitNode = joint
@@ -150,7 +152,7 @@ internal class PlantGenerator(
       val droop = if (birch) -reach * .08f else rise * .42f
       val tip = elbow.grow(angle + (.14f + variant * .05f), reach * .46f, droop)
       val branchAnchor = if (shrub) trunk else trunk.grow(angle, -0.025f, -0.02f)
-      stem(branchAnchor, elbow, .068f * unit, .044f * unit, 4)
+      stem(branchAnchor, elbow, .068f * unit, .044f * unit, if (lowDetail) 3 else 4)
       stem(elbow, tip, .044f * unit, .024f * unit, 3)
       fork(tip, angle, if (conifer) reach * .38f + .16f else .62f * unit)
     }
@@ -177,7 +179,7 @@ internal class PlantGenerator(
   }
 
   private fun fork(base: Node, angle: Float, length: Float) {
-    val forks = if (conifer) 2 else 3
+    val forks = if (lowDetail) 2 else if (conifer) 2 else 3
     repeat(forks) { i ->
       val a = angle + (i - (forks - 1) * .5f) * 1.05f + random.nextFloat() * .44f - .22f
       val rise = when {
@@ -208,7 +210,11 @@ internal class PlantGenerator(
     val red = baseR * shade
     val green = baseG * shade
     val blue = baseB * shade
-    val blades = if (shrub) 4 else 5
+    val blades = when {
+      lowDetail -> 3
+      shrub -> 4
+      else -> 5
+    }
     repeat(blades) { b ->
       val rot = baseAngle + b * (6.283185f / blades) + (random.nextFloat() - .5f) * .45f
       val tiltUp = (.10f + random.nextFloat() * .32f) * size

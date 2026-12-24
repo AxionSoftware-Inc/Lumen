@@ -60,6 +60,7 @@ internal class VisualizationChannelBridge(
     fun dropLibraryAssetAt(assetId: String, nx: Float, ny: Float)
     fun placeLibraryBulkTest(assetId: String, count: Int): Map<String, Any?>?
     fun placeLibraryUniqueStressTest(count: Int): Map<String, Any?>
+    fun placeLibraryDiverseShowcase(): Map<String, Any?>
   }
 
   private val lightingChannel: MethodChannel? = messenger?.let {
@@ -525,6 +526,11 @@ internal class VisualizationChannelBridge(
         "libraryPlaceUniqueTest" -> {
           val count = (call.arguments as? Number)?.toInt() ?: 1000
           val snap = host.placeLibraryUniqueStressTest(count)
+          host.onSettleAndRender(4)
+          result.success(snap)
+        }
+        "libraryPlaceShowcase" -> {
+          val snap = host.placeLibraryDiverseShowcase()
           host.onSettleAndRender(4)
           result.success(snap)
         }

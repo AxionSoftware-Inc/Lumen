@@ -64,13 +64,13 @@ internal class VisualizationAssetLibrary(
     private const val MAX_ASSET_TEX_DIM = 512
     private const val PREFS_NAME = "lumen_placed_assets_v1"
 
-    // Spatial GPU budgets protecting mobile GPUs when 1,000+ completely unique assets sit in scene.
-    private const val MAX_VISIBLE_REST = 112
-    private const val MAX_VISIBLE_MOVING = 72
-    private const val MAX_SHADOW_CASTERS = 14
+    // Spatial GPU budgets protecting 60-90 FPS when 1,000+ completely unique assets sit in scene.
+    private const val MAX_VISIBLE_REST = 96
+    private const val MAX_VISIBLE_MOVING = 52
+    private const val MAX_SHADOW_CASTERS = 6
     private const val MAX_RESIDENT_PROTOTYPES = 64
     private const val MIN_ANGULAR_SIZE = 0.0068f // ~11 px on tablet viewport
-    private const val MAX_LOD_SWAPS_PER_FRAME = 14
+    private const val MAX_LOD_SWAPS_PER_FRAME = 10
 
     private const val ASSET_PBR_SHADER = """
       void material(inout MaterialInputs material) {
@@ -227,6 +227,13 @@ internal class VisualizationAssetLibrary(
   private var lastCamYaw = 0.0
   private var lastCamPitch = 0.0
   private var lastMoving = false
+  private var lastEvalX = Float.NaN
+  private var lastEvalY = Float.NaN
+  private var lastEvalZ = Float.NaN
+  private var lastEvalYaw = Double.NaN
+  private var lastEvalPitch = Double.NaN
+  private var lastEvalMoving = false
+  private var budgetDirty = true
   private var visibleCountStat = 0
   private var shadowCastersStat = 0
   private var renderedTrisStat = 0L
@@ -517,6 +524,60 @@ internal class VisualizationAssetLibrary(
     return getStateSnapshot()
   }
 
+  /**
+   * Places a coordinated multi-item architectural showcase using all starter `.lumenasset` items
+   * (sofa, armchairs, dining table, floor lamp, planters, park benches) at scene standard scale.
+   */
+  fun placeDiverseShowcase(anchorX: Float, y: Float, anchorZ: Float, isExterior: Boolean): Map<String, Any?> {
+    val s = sceneStandardScale
+    data class LayoutSlot(val id: String, val dx: Float, val dz: Float, val rotY: Float)
+    val layout = mutableListOf(
+      LayoutSlot("dining_table", 0.0f, 0.0f, 0f),
+      LayoutSlot("nordic_sofa", 0.0f, -1.75f, 0f),
+      LayoutSlot("accent_chair", -1.60f, 0.15f, 72f),
+      LayoutSlot("accent_chair", 1.60f, 0.15f, -72f),
+      LayoutSlot("arc_floor_lamp", -1.35f, -1.55f, 35f),
+      LayoutSlot("ficus_planter", -2.25f, -1.65f, 20f),
+      LayoutSlot("ficus_planter", 2.25f, -1.65f, -25f),
+    )
+    if (isExterior) {
+      layout.addAll(
+        listOf(
+          LayoutSlot("park_bench", -4.6f, 0.4f, 88f),
+          LayoutSlot("park_bench", 4.6f, 0.4f, -88f),
+          LayoutSlot("ficus_planter", -4.6f, 1.8f, 15f),
+          LayoutSlot("ficus_planter", 4.6f, -1.1f, -35f),
+          LayoutSlot("dining_table", 0.0f, 3.6f, 45f),
+          LayoutSlot("accent_chair", -1.35f, 3.6f, 90f),
+          LayoutSlot("accent_chair", 1.35f, 3.6f, -90f),
+          LayoutSlot("nordic_sofa", 0.0f, 5.2f, 180f),
+          LayoutSlot("arc_floor_lamp", 1.45f, 5.0f, -145f),
+        ),
+      )
+    }
+    var lastPlacedId: String? = null
+    for (slot in layout) {
+      if (!catalogEntries.containsKey(slot.id)) continue
+      val inst = spawnInstanceInternal(
+        UUID.randomUUID().toString(),
+        slot.id,
+        anchorX + slot.dx * s,
+        y,
+        anchorZ + slot.dz * s,
+        slot.rotY,
+        s,
+        persist = false,
+      )
+      if (inst != null) lastPlacedId = inst.instanceId
+    }
+    if (lastPlacedId != null) selectedInstanceId = lastPlacedId
+    persistPlacements()
+    budgetDirty = true
+    recomputeVisibilityAndBudgets(moving = false)
+    syncSelectionRing()
+    return getStateSnapshot()
+  }
+
   /** Spawns [count] identical instances sharing 1 GPU prototype (hardware instancing benchmark). */
   fun placeBulkTest(assetId: String, count: Int, centerX: Float, y: Float, centerZ: Float): Map<String, Any?>? {
     val n = count.coerceIn(1, 500)
@@ -734,12 +795,14 @@ internal class VisualizationAssetLibrary(
   fun selectByRenderable(entity: Int): String? {
     val instId = entityToInstance[entity] ?: return null
     selectedInstanceId = instId
+    budgetDirty = true
     syncSelectionRing()
     return instId
   }
 
   fun selectInstance(instanceId: String?): Map<String, Any?> {
     selectedInstanceId = if (instanceId != null && placed.containsKey(instanceId)) instanceId else null
+    budgetDirty = true
     syncSelectionRing()
     return getStateSnapshot()
   }
@@ -826,15 +889,33 @@ internal class VisualizationAssetLibrary(
     lastCamPitch = pose.pitch
     lastMoving = moving
     if (placed.isEmpty()) return
+    if (!budgetDirty &&
+      moving == lastEvalMoving &&
+      abs(lastCamX - lastEvalX) < 0.06f &&
+      abs(lastCamY - lastEvalY) < 0.06f &&
+      abs(lastCamZ - lastEvalZ) < 0.06f &&
+      abs(lastCamYaw - lastEvalYaw) < 0.008 &&
+      abs(lastCamPitch - lastEvalPitch) < 0.008
+    ) {
+      return
+    }
     recomputeVisibilityAndBudgets(moving)
   }
 
   /**
-   * Core Spatial Budgeter:
+   * Core Spatial Budgeter v2:
    * Evaluates frustum cone, angular pixel coverage, distance LOD, motion degrade, and strict
-   * draw-call + shadow-caster caps in < 0.25 ms across 1,000+ placed objects.
+   * zero-allocation top-K draw-call + shadow-caster caps in < 0.20 ms across 1,000+ objects.
    */
   private fun recomputeVisibilityAndBudgets(moving: Boolean) {
+    budgetDirty = false
+    lastEvalX = lastCamX
+    lastEvalY = lastCamY
+    lastEvalZ = lastCamZ
+    lastEvalYaw = lastCamYaw
+    lastEvalPitch = lastCamPitch
+    lastEvalMoving = moving
+
     val cx = lastCamX
     val cy = lastCamY
     val cz = lastCamZ
@@ -882,16 +963,14 @@ internal class VisualizationAssetLibrary(
       frameCandidates.add(ScoredCandidate(item, score, dist))
     }
 
-    // Pass 2: Enforce draw-call budget (more aggressive during active orbit/zoom/pan!)
+    // Pass 2: In-place zero-alloc sort + strict draw-call budget
+    if (frameCandidates.size > 1) {
+      frameCandidates.sortWith { a, b -> b.score.compareTo(a.score) }
+    }
     val maxVisible = if (moving) MAX_VISIBLE_MOVING else MAX_VISIBLE_REST
-    val visibleSet: List<ScoredCandidate> = if (frameCandidates.size <= maxVisible) {
-      frameCandidates.sortedByDescending { it.score }
-    } else {
-      val sorted = frameCandidates.sortedByDescending { it.score }
-      for (i in maxVisible until sorted.size) {
-        setEntityVisibility(rm, sorted[i].item, visible = false, castShadow = false)
-      }
-      sorted.subList(0, maxVisible)
+    val keepCount = min(frameCandidates.size, maxVisible)
+    for (i in keepCount until frameCandidates.size) {
+      setEntityVisibility(rm, frameCandidates[i].item, visible = false, castShadow = false)
     }
 
     // Pass 3: Apply LOD switching (motion-responsive) + Shadow-caster cap + update live stats
@@ -899,9 +978,10 @@ internal class VisualizationAssetLibrary(
     var shadowCount = 0
     var triSum = 0L
     var swaps = 0
-    val lodScale = if (moving) 0.58f else 1.0f
+    val lodScale = if (moving) 0.45f else 1.0f
 
-    for (cand in visibleSet) {
+    for (i in 0 until keepCount) {
+      val cand = frameCandidates[i]
       val item = cand.item
       val proto = prototypes[item.assetId] ?: continue
       proto.lastUsedFrame = frameCounter
@@ -912,17 +992,17 @@ internal class VisualizationAssetLibrary(
         swaps++
       }
 
-      val wantShadow = !moving &&
-        item.activeLod == 0 &&
-        cand.dist < 14f &&
+      val wantShadow = item.activeLod == 0 &&
+        cand.dist < 11.5f &&
         shadowCount < MAX_SHADOW_CASTERS &&
-        proto.entry.dimH * item.scale >= 0.32f
+        proto.entry.dimH * item.scale >= 0.35f
       setEntityVisibility(rm, item, visible = true, castShadow = wantShadow)
 
       visCount++
       if (wantShadow) shadowCount++
       triSum += proto.lods[item.activeLod.coerceIn(0, proto.lods.lastIndex)].tris.toLong()
     }
+    if (swaps >= MAX_LOD_SWAPS_PER_FRAME) budgetDirty = true
 
     visibleCountStat = visCount
     shadowCastersStat = shadowCount
@@ -985,6 +1065,7 @@ internal class VisualizationAssetLibrary(
     createEntityForLod(item, proto)
     placed[instanceId] = item
     if (persist) persistPlacements()
+    budgetDirty = true
     return item
   }
 

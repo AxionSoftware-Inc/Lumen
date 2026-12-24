@@ -279,6 +279,18 @@ internal class VisualizationSampleView(
   }
   private val channelBridge: VisualizationChannelBridge
 
+  private fun activeDisplayRefreshRate(): Float {
+    val active = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R) {
+      context.display?.refreshRate
+    } else {
+      @Suppress("DEPRECATION")
+      (context.getSystemService(Context.WINDOW_SERVICE) as? android.view.WindowManager)?.defaultDisplay?.refreshRate
+    }
+    return (active ?: targetDisplayRefreshRate).coerceIn(60f, 120f)
+  }
+
+  private var lastReportedRefreshRate: Float = 0f
+
   private val targetDisplayRefreshRate: Float = run {
     val rate = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R) {
       context.display?.supportedModes?.maxOfOrNull { it.refreshRate } ?: 120f
@@ -352,14 +364,16 @@ internal class VisualizationSampleView(
     engine = Engine.create(Engine.Backend.OPENGL)
     engine.setAutomaticInstancingEnabled(true)
     renderer = engine.createRenderer()
+    val initRate = activeDisplayRefreshRate()
+    lastReportedRefreshRate = initRate
     renderer.displayInfo = Renderer.DisplayInfo().apply {
-      refreshRate = targetDisplayRefreshRate
+      refreshRate = initRate
     }
     renderer.frameRateOptions = Renderer.FrameRateOptions().apply {
       interval = 1f
-      headRoomRatio = 0.08f
-      scaleRate = 0.40f
-      history = 3
+      headRoomRatio = 0.12f
+      scaleRate = 0.45f
+      history = 4
     }
     renderer.clearOptions = Renderer.ClearOptions().apply {
       clear = true
@@ -754,6 +768,26 @@ internal class VisualizationSampleView(
     return assetLibrary.placeUniqueStressTest(count, cx, cy, cz)
   }
 
+  override fun placeLibraryDiverseShowcase(): Map<String, Any?> {
+    val pose = cameraRig.currentPose()
+    val cy = cameraRig.sceneFloorY.toFloat()
+    val rawHalf = rawSceneBounds?.halfExtent
+    val anchorX: Float
+    val anchorZ: Float
+    if (isExterior && rawHalf != null) {
+      // Place curated patio furniture cluster just beside the entrance lawn cleanly outside building walls.
+      val rawCenter = rawSceneBounds!!.center
+      anchorX = rawCenter[0] - rawHalf[0] - 4.2f
+      anchorZ = rawCenter[2] + 0.5f
+    } else {
+      val fx = -kotlin.math.cos(pose.yaw).toFloat()
+      val fz = -kotlin.math.sin(pose.yaw).toFloat()
+      anchorX = pose.x.toFloat() + fx * 2.8f
+      anchorZ = pose.z.toFloat() + fz * 2.8f
+    }
+    return assetLibrary.placeDiverseShowcase(anchorX, cy, anchorZ, isExterior = isExterior)
+  }
+
   private fun persistModelTransform() {
     val prefs = context.getSharedPreferences("visualization_model_transforms", Context.MODE_PRIVATE)
     prefs.edit()
@@ -855,41 +889,44 @@ internal class VisualizationSampleView(
       // Lock scale steady during calm GPU ambient motion (clouds/water/swaying trees)
       // so dynamic resolution never oscillates and causes thin-edge or foliage shimmer.
       minScale = when {
-        drag -> if (isExterior) 0.58f else 0.56f
-        motion -> if (isExterior) 0.62f else 0.60f
-        ambientLocked -> if (isExterior) 0.85f else 0.85f
-        else -> if (isExterior) 0.68f else 0.78f
+        drag -> if (isExterior) 0.52f else 0.54f
+        motion -> if (isExterior) 0.54f else 0.56f
+        ambientLocked -> if (isExterior) 0.74f else 0.78f
+        else -> if (isExterior) 0.64f else 0.74f
       }
       maxScale = when {
-        drag -> if (isExterior) 0.80f else 0.78f
-        motion -> if (isExterior) 0.85f else 0.82f
-        ambientLocked -> if (isExterior) 0.85f else 0.85f
-        else -> if (isExterior) 1.0f else 0.90f
+        drag -> if (isExterior) 0.74f else 0.76f
+        motion -> if (isExterior) 0.78f else 0.78f
+        ambientLocked -> if (isExterior) 0.74f else 0.78f
+        else -> if (isExterior) 0.86f else 0.88f
       }
-      sharpness = 0.50f
+      sharpness = 0.55f
       quality = View.QualityLevel.MEDIUM
     }
     // Pause rotating temporal dithering during calm ambient idle so static concrete/plaster
-    // walls stay 100% still; use strong TAA history (low feedback = high stability) so thin
-    // window mullions never shimmer while clouds, water, and foliage keep moving smoothly.
+    // walls stay 100% still; use low-cost CLAMP box-clipping during rapid drag & ACCURATE at rest.
     view.dithering = if (ambientLocked) View.Dithering.NONE else View.Dithering.TEMPORAL
     view.temporalAntiAliasingOptions = View.TemporalAntiAliasingOptions().apply {
       enabled = true
       feedback = when {
-        drag -> 0.14f
+        drag -> 0.16f
         motion -> 0.24f
-        ambientLocked -> 0.06f
+        ambientLocked -> 0.08f
         else -> 0.16f
       }
       filterWidth = when {
         drag -> 1.0f
-        motion -> 1.08f
+        motion -> 1.05f
         ambientLocked -> 1.0f
         else -> 1.08f
       }
-      boxClipping = View.TemporalAntiAliasingOptions.BoxClipping.ACCURATE
+      boxClipping = if (drag || motion) {
+        View.TemporalAntiAliasingOptions.BoxClipping.CLAMP
+      } else {
+        View.TemporalAntiAliasingOptions.BoxClipping.ACCURATE
+      }
       preventFlickering = true
-      useYCoCg = true
+      useYCoCg = !(drag || motion)
     }
     val settleTarget = if (isExterior) 6 else 10
     if (!motion && !ambientLocked && settleFrames < settleTarget) settleFrames = settleTarget
@@ -948,17 +985,25 @@ internal class VisualizationSampleView(
     Choreographer.getInstance().postFrameCallback(this)
   }
 
-  /** Schedules a smooth ~60 FPS tick for pure GPU ambient life (clouds, water, swaying trees/grass). */
+  /** Schedules smooth VSync-paced ambient life (clouds, water, swaying trees/grass). */
   private fun requestAmbientRender() {
     if (isDisposed || frameScheduled || animationFrameScheduled || ambientFrameScheduled) return
     ambientFrameScheduled = true
-    Choreographer.getInstance().postFrameCallbackDelayed(this, 16L)
+    Choreographer.getInstance().postFrameCallback(this)
   }
 
   override fun getView(): AndroidView = container
 
   override fun onNativeWindowChanged(surface: Surface) {
-    if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R) {
+    if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
+      runCatching {
+        surface.setFrameRate(
+          targetDisplayRefreshRate,
+          Surface.FRAME_RATE_COMPATIBILITY_FIXED_SOURCE,
+          Surface.CHANGE_FRAME_RATE_ALWAYS,
+        )
+      }
+    } else if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R) {
       runCatching {
         surface.setFrameRate(targetDisplayRefreshRate, Surface.FRAME_RATE_COMPATIBILITY_DEFAULT)
       }
@@ -1076,6 +1121,11 @@ internal class VisualizationSampleView(
     } else if (taaResetStage == 1) {
       taaResetStage = 0
       applyMotionQuality()
+    }
+    val curRate = activeDisplayRefreshRate()
+    if (kotlin.math.abs(curRate - lastReportedRefreshRate) > 1.5f) {
+      lastReportedRefreshRate = curRate
+      renderer.displayInfo = Renderer.DisplayInfo().apply { refreshRate = curRate }
     }
     val frameCpuStartNs = System.nanoTime()
     if (renderer.beginFrame(chain, frameTimeNanos)) {

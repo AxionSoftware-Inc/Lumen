@@ -26,8 +26,8 @@ internal class SunLightController(
     currentMotionTier = false
     direction = floatArrayOf(-0.42f, -0.78f, -0.46f)
 
-    val settledRes = if (isExterior) 2048 else 768
-    val settledCascades = if (isExterior) 3 else 1
+    val settledRes = if (isExterior) 1024 else 768
+    val settledCascades = if (isExterior) 2 else 1
     buildSunEntity(sun, buildShadowOptions(baseSceneDistance, motion = false, resolution = settledRes, cascades = settledCascades))
 
     if (isExterior) {
@@ -96,21 +96,25 @@ internal class SunLightController(
     shadowCascades = cascades
     stable = true
     shadowFar = if (isExterior) {
-      val maxDist = if (motion) 120.0 else 5000.0
-      val factor = if (motion) 1.4 else 2.2
-      val minDist = if (motion) 30.0 else 45.0
+      val maxDist = if (motion) 95.0 else if (baseSceneDistance > 140.0) 1400.0 else 95.0
+      val factor = if (motion) 1.4 else 2.0
+      val minDist = if (motion) 30.0 else 38.0
       (baseSceneDistance * factor).coerceIn(minDist, maxDist).toFloat()
     } else {
       (baseSceneDistance * 3.5).coerceIn(18.0, 28.0).toFloat()
     }
-    cascadeSplitPositions = if (cascades >= 3) floatArrayOf(0.28f, 0.62f) else floatArrayOf(0.5f)
+    cascadeSplitPositions = when {
+      cascades >= 3 -> floatArrayOf(0.28f, 0.62f)
+      cascades == 2 -> floatArrayOf(0.32f)
+      else -> floatArrayOf(0.5f)
+    }
     normalBias = if (isExterior) (0.95 + baseSceneDistance * 0.003).coerceIn(0.95, 1.85).toFloat() else 0.58f
     constantBias = if (isExterior) (baseSceneDistance * 0.000018).coerceIn(0.00065, 0.0036).toFloat() else 0.00038f
     shadowBulbRadius = if (isExterior) 0.115f else 0.145f
     lispsm = false
     screenSpaceContactShadows = false
     elvsm = false
-    blurWidth = if (isExterior) (if (motion) 1.4f else 3.6f) else 4.8f
+    blurWidth = if (isExterior) 4.4f else 4.8f
   }
 
   fun destroy() {
