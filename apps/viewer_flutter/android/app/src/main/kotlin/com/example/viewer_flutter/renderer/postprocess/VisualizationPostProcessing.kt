@@ -134,8 +134,9 @@ internal class VisualizationPostProcessing(
     lowSun: Boolean,
     hasFixtures: Boolean,
     isExterior: Boolean = true,
+    studioExport: Boolean = false,
   ) {
-    val bloomKey = "$isExterior|$enabled|$lowSun|$hasFixtures|${(fixtureGlow * 100).toInt()}"
+    val bloomKey = "$isExterior|$enabled|$lowSun|$hasFixtures|${(fixtureGlow * 100).toInt()}|$studioExport"
     if (bloomKey == currentBloomKey) return
     currentBloomKey = bloomKey
     view.bloomOptions = View.BloomOptions().apply {
@@ -144,9 +145,9 @@ internal class VisualizationPostProcessing(
         threshold = true
         blendMode = View.BloomOptions.BlendMode.ADD
         strength = 0.08f + 0.10f * fixtureGlow.coerceIn(0f, 1.4f)
-        resolution = 256
-        levels = 3
-        quality = View.QualityLevel.LOW
+        resolution = if (studioExport) 384 else 256
+        levels = if (studioExport) 5 else 3
+        quality = if (studioExport) View.QualityLevel.HIGH else View.QualityLevel.LOW
         highlight = 24f
         haloThickness = 0.07f
         chromaticAberration = 0.001f
@@ -156,10 +157,10 @@ internal class VisualizationPostProcessing(
         blendMode = View.BloomOptions.BlendMode.ADD
         val baseStrength = if (hasFixtures) 0.11f else 0.075f
         strength = (baseStrength + 0.09f * fixtureGlow.coerceIn(0f, 1.4f)).coerceIn(0.06f, 0.24f)
-        resolution = 256
-        levels = 4
+        resolution = if (studioExport) 384 else 256
+        levels = if (studioExport) 5 else 4
         highlight = 16f
-        quality = View.QualityLevel.LOW
+        quality = if (studioExport) View.QualityLevel.HIGH else View.QualityLevel.LOW
         lensFlare = enabled && lowSun
         starburst = false
         ghostCount = 2

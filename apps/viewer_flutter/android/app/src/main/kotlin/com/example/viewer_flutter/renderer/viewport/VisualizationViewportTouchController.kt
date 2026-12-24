@@ -361,7 +361,7 @@ internal class VisualizationViewportTouchController(
         if (hy > cur.y + 0.55) return@pick
         // If user tapped a vertical exterior wall near eye height, step back slightly toward camera
         // so they land cleanly in front of the facade instead of clipping inside the wall.
-        if (isExterior && cameraRig.interiorNavigator == null && hy > floorY + 0.40) {
+        if (isExterior && cameraRig.walkNavigator == null && hy > floorY + 0.40) {
           val dx = model[12] - hx
           val dz = model[14] - hz
           val dLen = hypot(dx, dz)
@@ -381,7 +381,7 @@ internal class VisualizationViewportTouchController(
         hz = groundHit.second
       }
 
-      val nav = cameraRig.interiorNavigator
+      val nav = if (cameraRig.walking != null) cameraRig.walkNavigator else null
       val bc = cameraRig.movedBuildingCenter()
       val (tx, tz) = if (nav != null) {
         nav.resolveMove(cur.x, cur.z, hx, hz)

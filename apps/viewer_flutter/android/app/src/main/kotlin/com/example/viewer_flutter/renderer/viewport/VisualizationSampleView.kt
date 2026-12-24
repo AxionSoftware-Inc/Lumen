@@ -156,6 +156,9 @@ internal class VisualizationSampleView(
   private var wasAmbientOnly = false
   private var settleFrames = 0
   private var taaResetStage = 0
+  private var photoExportInProgress = false
+  private var photoWarmupFrames = 0
+  private var pendingPhotoCallback: ((Result<Map<String, Any>>) -> Unit)? = null
   private val settleRunnable = Runnable { if (!isDisposed) setInteractionResolution(false) }
 
   private val perfTracker = ViewportPerfTracker()
@@ -387,7 +390,29 @@ internal class VisualizationSampleView(
     camera.setExposure(16f, 1f / 125f, 100f)
     view.scene = scene
     view.camera = camera
-    mediaExporter = VisualizationMediaExporter(context, engine, renderer, view)
+    mediaExporter = VisualizationMediaExporter(
+      context = context,
+      engine = engine,
+      renderer = renderer,
+      view = view,
+      onStudioExportQuality = { active ->
+        lightingDirector.setStudioExportMode(active, isPhoto = false)
+        assetLibrary.setStudioExportMode(active)
+        assetLibrary.updateCamera(cameraRig.currentPose(), moving = false)
+        if (active) {
+          view.temporalAntiAliasingOptions = View.TemporalAntiAliasingOptions().apply {
+            enabled = true
+            feedback = 0.08f
+            filterWidth = 1.0f
+            boxClipping = View.TemporalAntiAliasingOptions.BoxClipping.ACCURATE
+            preventFlickering = true
+            useYCoCg = true
+          }
+        } else {
+          applyMotionQuality()
+        }
+      },
+    )
     view.setVisibleLayers(WATER_LAYER or PROCEDURAL_SKY_LAYER, WATER_LAYER or PROCEDURAL_SKY_LAYER)
     view.setScreenSpaceRefractionEnabled(false)
     view.dithering = View.Dithering.TEMPORAL
@@ -858,8 +883,61 @@ internal class VisualizationSampleView(
     applyMotionQuality()
   }
 
+  override fun captureStudioPhoto(onComplete: (Result<Map<String, Any>>) -> Unit) {
+    val exporter = mediaExporter
+    if (exporter == null || isDisposed || viewportWidth <= 1 || viewportHeight <= 1 || !surface.holder.surface.isValid) {
+      onComplete(Result.failure(IllegalStateException("Exporter yoki viewport tayyor emas")))
+      return
+    }
+    if (photoExportInProgress || isExporting) {
+      onComplete(Result.failure(IllegalStateException("Eksport allaqachon ketmoqda")))
+      return
+    }
+    photoExportInProgress = true
+    photoWarmupFrames = 2
+    pendingPhotoCallback = onComplete
+
+    lightingDirector.setStudioExportMode(true, isPhoto = true)
+    assetLibrary.setStudioExportMode(true)
+    assetLibrary.updateCamera(cameraRig.currentPose(), moving = false)
+    sample?.waterPlane?.let { plane ->
+      runCatching {
+        waterReflection?.invalidate()
+        waterReflection?.render(renderer, camera, plane, viewportWidth, viewportHeight, System.nanoTime(), sample!!::setPlanarReflection)
+      }
+    }
+    view.renderQuality = View.RenderQuality().apply { hdrColorBuffer = View.QualityLevel.MEDIUM }
+    view.dynamicResolutionOptions = View.DynamicResolutionOptions().apply { enabled = false }
+    view.dithering = View.Dithering.TEMPORAL
+    view.temporalAntiAliasingOptions = View.TemporalAntiAliasingOptions().apply {
+      enabled = true
+      feedback = 0.06f
+      filterWidth = 1.0f
+      boxClipping = View.TemporalAntiAliasingOptions.BoxClipping.ACCURATE
+      preventFlickering = true
+      useYCoCg = true
+    }
+    view.clearFrameHistory(engine)
+    requestRender()
+  }
+
+  private fun restoreViewportAfterPhotoExport() {
+    photoExportInProgress = false
+    photoWarmupFrames = 0
+    lightingDirector.setStudioExportMode(false, isPhoto = false)
+    assetLibrary.setStudioExportMode(false)
+    assetLibrary.updateCamera(cameraRig.currentPose(), moving = false)
+    view.renderQuality = View.RenderQuality().apply { hdrColorBuffer = View.QualityLevel.LOW }
+    applyMotionQuality()
+    requestRender()
+  }
+
   override fun onRestoreViewportAfterExport() {
+    lightingDirector.setStudioExportMode(false, isPhoto = false)
+    assetLibrary.setStudioExportMode(false)
+    view.renderQuality = View.RenderQuality().apply { hdrColorBuffer = View.QualityLevel.LOW }
     view.viewport = Viewport(0, 0, viewportWidth, viewportHeight)
+    applyMotionQuality()
     waterReflection?.invalidate()
     requestRender()
   }
@@ -880,6 +958,7 @@ internal class VisualizationSampleView(
   }
 
   private fun applyMotionQuality() {
+    if (photoExportInProgress || isExporting) return
     val drag = interactionResolution
     val motion = drag || cameraRig.isAnimating
     val ambientLocked = !drag && !motion && wasAmbientOnly
@@ -1131,6 +1210,28 @@ internal class VisualizationSampleView(
     if (renderer.beginFrame(chain, frameTimeNanos)) {
       renderer.render(view)
       renderer.endFrame()
+      if (photoExportInProgress && pendingPhotoCallback != null) {
+        if (photoWarmupFrames > 1) {
+          photoWarmupFrames--
+          requestRender()
+          return
+        }
+        val cb = pendingPhotoCallback
+        pendingPhotoCallback = null
+        photoWarmupFrames = 0
+        runCatching { engine.flushAndWait() }
+        val exporter = mediaExporter
+        if (cb != null && exporter != null && !isDisposed) {
+          exporter.capturePhoto(surface, viewportWidth, viewportHeight) { outcome ->
+            if (!isDisposed) restoreViewportAfterPhotoExport()
+            cb(outcome)
+          }
+        } else {
+          restoreViewportAfterPhotoExport()
+          cb?.invoke(Result.failure(IllegalStateException("Viewport yopildi")))
+        }
+        return
+      }
       val activeMotion = interactionResolution || cameraRig.isAnimating
       val hasAmbient = asset != null && !asset.isLoading && !insideInterior &&
         (windSnap.active || asset.waterPlane != null) &&
@@ -1162,6 +1263,9 @@ internal class VisualizationSampleView(
   override fun dispose() {
     if (isDisposed) return
     isDisposed = true
+    pendingPhotoCallback?.invoke(Result.failure(IllegalStateException("Viewport yopildi")))
+    pendingPhotoCallback = null
+    photoExportInProgress = false
     mediaExporter?.cancelExport()
     container.removeCallbacks(settleRunnable)
     channelBridge.dispose()

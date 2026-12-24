@@ -327,6 +327,7 @@ internal class SceneLightingDirector(
         sunDirection = if (isExterior) sunController.direction else interiorLightRig.primaryShadowDir,
         sceneDistance = baseSceneDistance,
         isExterior = isExterior,
+        studioQuality = studioExportQuality,
       )
     }
     waterReflectionProvider()?.invalidate()
@@ -467,8 +468,9 @@ internal class SceneLightingDirector(
       view = view,
       contactHardening = !isExterior || !motion,
       isExterior = isExterior,
+      studioQuality = studioExportQuality,
     )
-    setScreenSpaceReflections(ssrEnabled)
+    setScreenSpaceReflections(studioExportQuality > 0 || ssrEnabled)
     updateBloom()
     globalIllumination.applyGtao(
       view = view,
@@ -478,8 +480,32 @@ internal class SceneLightingDirector(
       sunDirection = if (isExterior) sunController.direction else interiorLightRig.primaryShadowDir,
       sceneDistance = baseSceneDistanceProvider(),
       isExterior = isExterior,
-      motionTier = motion,
+      motionTier = motion && studioExportQuality == 0,
+      studioQuality = studioExportQuality,
     )
+  }
+
+  private var studioExportQuality: Int = 0 // 0=viewport, 1=video, 2=photo
+
+  fun setStudioExportMode(enabled: Boolean, isPhoto: Boolean) {
+    val tier = if (!enabled) 0 else if (isPhoto) 2 else 1
+    if (studioExportQuality == tier) return
+    studioExportQuality = tier
+    sunController.setStudioExport(enabled)
+    globalIllumination.applySoftShadows(view, isExterior, studioQuality = tier)
+    globalIllumination.applyGtao(
+      view = view,
+      enabled = true,
+      radius = aoRadius,
+      intensity = aoIntensity,
+      sunDirection = if (isExterior) sunController.direction else interiorLightRig.primaryShadowDir,
+      sceneDistance = baseSceneDistanceProvider(),
+      isExterior = isExterior,
+      motionTier = false,
+      studioQuality = tier,
+    )
+    setScreenSpaceReflections(enabled || !isInteractingOrPresenting())
+    updateBloom()
   }
 
   fun setScreenSpaceReflections(enabled: Boolean) {
@@ -491,17 +517,19 @@ internal class SceneLightingDirector(
       lightingPreview = lightingPreview,
       hasAnimatedWater = sampleProvider()?.hasAnimatedWater == true,
       baseSceneDistance = baseSceneDistanceProvider(),
+      studioExport = studioExportQuality > 0,
     )
   }
 
   fun updateBloom() {
-    val motion = isInteractingOrPresenting()
+    val motion = isInteractingOrPresenting() && studioExportQuality == 0
     postProcessing.applyBloom(
       enabled = !lightingPreview && !(motion && isExterior),
       fixtureGlow = fixtureGlow,
       lowSun = lowSun,
       hasFixtures = bounceRig.isInstalled || (sampleProvider()?.interiorFixturePositions?.isNotEmpty() == true),
       isExterior = isExterior,
+      studioExport = studioExportQuality > 0,
     )
   }
 

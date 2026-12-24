@@ -20,13 +20,19 @@ internal class VisualizationInteriorNavigator(
   private val anchorX: Double,
   private val eyeY: Double,
   private val anchorZ: Double,
+  private val isExterior: Boolean = false,
+  private val sceneFloorY: Double = 0.0,
 ) {
   data class ColliderBox(
     val minX: Double,
     val maxX: Double,
     val minZ: Double,
     val maxZ: Double,
+    val topY: Double,
+    val walkableStep: Boolean,
   )
+
+  data class WalkMove(val x: Double, val y: Double, val z: Double)
 
   data class RoomWaypoint(
     val id: String,
@@ -42,15 +48,19 @@ internal class VisualizationInteriorNavigator(
   private val boundMaxZ: Double
   val rooms: List<RoomWaypoint>
 
+  private val maxStepHeight = (sceneHalf[1] * 0.16).coerceIn(0.22, 0.48)
+  private val maxDropHeight = (sceneHalf[1] * 0.55).coerceIn(0.75, 1.45)
+
   init {
     val span = max(sceneHalf[0], sceneHalf[2]).toDouble().coerceAtLeast(1.0)
     // Scale collision radius proportionally so both meter-scale and cm-scale GLBs behave naturally.
     walkRadius = (span * 0.045).coerceIn(0.22, 1.8)
-    val wallInset = (span * 0.06).coerceIn(0.3, 2.5)
-    boundMinX = sceneCenter[0] - sceneHalf[0] + wallInset
-    boundMaxX = sceneCenter[0] + sceneHalf[0] - wallInset
-    boundMinZ = sceneCenter[2] - sceneHalf[2] + wallInset
-    boundMaxZ = sceneCenter[2] + sceneHalf[2] - wallInset
+    val wallInset = if (isExterior) 0.0 else (span * 0.06).coerceIn(0.3, 2.5)
+    val walkRange = max(45.0, span * 6.0)
+    boundMinX = if (isExterior) sceneCenter[0] - walkRange else sceneCenter[0] - sceneHalf[0] + wallInset
+    boundMaxX = if (isExterior) sceneCenter[0] + walkRange else sceneCenter[0] + sceneHalf[0] - wallInset
+    boundMinZ = if (isExterior) sceneCenter[2] - walkRange else sceneCenter[2] - sceneHalf[2] + wallInset
+    boundMaxZ = if (isExterior) sceneCenter[2] + walkRange else sceneCenter[2] + sceneHalf[2] - wallInset
 
     val tm = engine.transformManager
     val rm = engine.renderableManager
@@ -90,7 +100,7 @@ internal class VisualizationInteriorNavigator(
 
       // Skip thin floor/ceiling slabs and giant outer shell wrappers.
       val isFlatSlab = hy < min(hx, hz) * 0.16f && max(hx, hz) > span * 0.25
-      val isOuterWrapper = hx > sceneHalf[0] * 0.65f && hz > sceneHalf[2] * 0.65f
+      val isOuterWrapper = !isExterior && hx > sceneHalf[0] * 0.65f && hz > sceneHalf[2] * 0.65f
       if (isFlatSlab || isOuterWrapper) continue
 
       // Keep obstacles that intersect human torso/leg height.
@@ -102,18 +112,27 @@ internal class VisualizationInteriorNavigator(
       val isFurniture = hx < sceneHalf[0] * 0.42f && hz < sceneHalf[2] * 0.42f &&
         max(hx, hz) > walkRadius * 0.5
       if (isWallLike || isFurniture) {
+        val entityName = asset.getName(entity).orEmpty().lowercase()
+        val topY = (wy + hy).toDouble()
+        val horizontal = hy < max(hx, hz) * 0.26f
+        val namedStep = entityName.contains("stair") || entityName.contains("step") ||
+          entityName.contains("riser") || entityName.contains("landing") || entityName.contains("ramp")
+        val lowStep = topY <= eyeY - WALK_EYE_HEIGHT + maxStepHeight + 0.08 &&
+          topY >= sceneFloorY - 0.20 && horizontal
         builtColliders.add(
           ColliderBox(
             minX = (wx - hx).toDouble(),
             maxX = (wx + hx).toDouble(),
             minZ = (wz - hz).toDouble(),
             maxZ = (wz + hz).toDouble(),
+            topY = topY,
+            walkableStep = namedStep || lowStep,
           ),
         )
       }
     }
     colliders = builtColliders
-    rooms = discoverRooms(engine, asset)
+    rooms = if (isExterior) emptyList() else discoverRooms(engine, asset)
   }
 
   /** Resolves `(toX, toZ)` from `(fromX, fromZ)` with smooth wall sliding. */
@@ -129,6 +148,24 @@ internal class VisualizationInteriorNavigator(
     return x to z
   }
 
+  /** Resolves first-person movement with wall collision and small step/stair climbing. */
+  fun resolveWalkMove(fromX: Double, fromY: Double, fromZ: Double, toX: Double, toZ: Double): WalkMove {
+    val currentGround = fromY - WALK_EYE_HEIGHT
+    val x = clampX(toX)
+    val z = clampZ(toZ)
+    val targetGround = walkableGroundAt(x, z, currentGround)
+    val canStep = targetGround != null &&
+      targetGround - currentGround <= maxStepHeight &&
+      targetGround - currentGround >= -maxDropHeight
+    val blocked = collides(x, z, currentGround, allowWalkableStep = canStep)
+    if (blocked) return WalkMove(fromX, fromY, fromZ)
+
+    val ground = if (canStep) targetGround!! else currentGround
+    val rise = ground - currentGround
+    if (rise > maxStepHeight || rise < -maxDropHeight) return WalkMove(fromX, fromY, fromZ)
+    return WalkMove(x, ground + WALK_EYE_HEIGHT, z)
+  }
+
   private fun clampX(x: Double): Double =
     if (boundMinX < boundMaxX) x.coerceIn(boundMinX, boundMaxX) else x
 
@@ -136,14 +173,34 @@ internal class VisualizationInteriorNavigator(
     if (boundMinZ < boundMaxZ) z.coerceIn(boundMinZ, boundMaxZ) else z
 
   private fun collides(x: Double, z: Double): Boolean {
+    return collides(x, z, Double.NaN, allowWalkableStep = false)
+  }
+
+  private fun collides(x: Double, z: Double, currentGround: Double, allowWalkableStep: Boolean): Boolean {
     for (c in colliders) {
       if (x + walkRadius > c.minX && x - walkRadius < c.maxX &&
         z + walkRadius > c.minZ && z - walkRadius < c.maxZ
       ) {
+        if (allowWalkableStep && c.walkableStep &&
+          c.topY - currentGround in -maxDropHeight..maxStepHeight
+        ) continue
         return true
       }
     }
     return false
+  }
+
+  private fun walkableGroundAt(x: Double, z: Double, currentGround: Double): Double? {
+    var best: Double? = null
+    for (c in colliders) {
+      if (!c.walkableStep || x + walkRadius > c.maxX || x - walkRadius < c.minX ||
+        z + walkRadius > c.maxZ || z - walkRadius < c.minZ
+      ) continue
+      val delta = c.topY - currentGround
+      if (delta < -maxDropHeight || delta > maxStepHeight) continue
+      if (best == null || c.topY > best!!) best = c.topY
+    }
+    return best
   }
 
   private fun discoverRooms(engine: Engine, asset: FilamentAsset): List<RoomWaypoint> {

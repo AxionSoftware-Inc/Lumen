@@ -34,6 +34,7 @@ internal class VisualizationMediaExporter(
   private val engine: Engine,
   private val renderer: Renderer,
   private val view: View,
+  private val onStudioExportQuality: ((Boolean) -> Unit)? = null,
 ) {
   private val mainHandler = Handler(Looper.getMainLooper())
   private var activeExport: VideoExport? = null
@@ -169,7 +170,7 @@ internal class VisualizationMediaExporter(
       try {
         this.format = format
         chain = engine.createSwapChain(surface)
-        quality = ExportQuality(engine, view)
+        quality = ExportQuality(engine, view, onStudioExportQuality)
         quality?.apply(format.width, format.height)
         presentationStart = System.nanoTime()
         schedule()
@@ -307,31 +308,33 @@ internal class VisualizationMediaExporter(
   }
 
   /** The preview is restored from the same options even when encoding is cancelled. */
-  private class ExportQuality(private val engine: Engine, private val view: View) {
+  private class ExportQuality(
+    private val engine: Engine,
+    private val view: View,
+    private val onStudioExportQuality: ((Boolean) -> Unit)?,
+  ) {
     private val viewport = view.viewport
     private val dynamic = view.dynamicResolutionOptions
     private val msaa = view.multiSampleAntiAliasingOptions
     private val ssr = view.screenSpaceReflectionsOptions
     private val ao = view.ambientOcclusionOptions
+    private val renderQuality = view.renderQuality
 
     fun apply(width: Int, height: Int) {
       view.viewport = Viewport(0, 0, width, height)
       view.clearFrameHistory(engine)
+      view.renderQuality = View.RenderQuality().apply {
+        hdrColorBuffer = View.QualityLevel.MEDIUM
+      }
       view.dynamicResolutionOptions = View.DynamicResolutionOptions().apply { enabled = false }
       view.multiSampleAntiAliasingOptions = View.MultiSampleAntiAliasingOptions().apply { enabled = false }
-      view.screenSpaceReflectionsOptions = View.ScreenSpaceReflectionsOptions().apply { enabled = false }
-      view.ambientOcclusionOptions = View.AmbientOcclusionOptions().apply {
-        enabled = ao.enabled
-        radius = ao.radius
-        intensity = ao.intensity
-        resolution = 0.5f
-        quality = View.QualityLevel.LOW
-        upsampling = View.QualityLevel.LOW
-      }
+      onStudioExportQuality?.invoke(true)
     }
 
     fun restore() {
+      onStudioExportQuality?.invoke(false)
       view.viewport = viewport
+      view.renderQuality = renderQuality
       view.dynamicResolutionOptions = dynamic
       view.multiSampleAntiAliasingOptions = msaa
       view.screenSpaceReflectionsOptions = ssr

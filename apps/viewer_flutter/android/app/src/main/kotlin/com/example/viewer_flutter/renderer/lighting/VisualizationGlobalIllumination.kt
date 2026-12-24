@@ -90,8 +90,9 @@ internal class VisualizationGlobalIllumination(
     sceneDistance: Double,
     isExterior: Boolean = true,
     motionTier: Boolean = false,
+    studioQuality: Int = 0, // 0=viewport fast, 1=video studio, 2=photo studio ultra
   ) {
-    val aoKey = "$isExterior|$enabled|$motionTier|${(radius * 100).toInt()}|${(intensity * 100).toInt()}|" +
+    val aoKey = "$isExterior|$enabled|$motionTier|$studioQuality|${(radius * 100).toInt()}|${(intensity * 100).toInt()}|" +
       "${(sunDirection[0] * 50).toInt()}_${(sunDirection[1] * 50).toInt()}_${(sunDirection[2] * 50).toInt()}|" +
       "${sceneDistance.toInt()}"
     if (aoKey == lastAoKey) return
@@ -105,14 +106,18 @@ internal class VisualizationGlobalIllumination(
       power = if (isExterior) 0.88f else 0.94f
       bias = if (isExterior) 0.0022f else 0.0018f
       resolution = 0.5f
-      quality = View.QualityLevel.LOW
-      lowPassFilter = View.QualityLevel.LOW
-      upsampling = View.QualityLevel.LOW
+      quality = when (studioQuality) {
+        2 -> View.QualityLevel.HIGH
+        1 -> View.QualityLevel.MEDIUM
+        else -> View.QualityLevel.LOW
+      }
+      lowPassFilter = if (studioQuality >= 2) View.QualityLevel.HIGH else View.QualityLevel.LOW
+      upsampling = if (studioQuality >= 1) View.QualityLevel.HIGH else View.QualityLevel.LOW
       bilateralThreshold = if (isExterior) 0.056f else 0.042f
-      bentNormals = false
-      gtaoSampleSliceCount = 2
-      gtaoSampleStepsPerSlice = 2
-      gtaoUseVisibilityBitmasks = false
+      bentNormals = studioQuality >= 1
+      gtaoSampleSliceCount = if (studioQuality >= 2) 3 else 2
+      gtaoSampleStepsPerSlice = if (studioQuality >= 2) 3 else 2
+      gtaoUseVisibilityBitmasks = studioQuality >= 1
       gtaoConstThickness = if (isExterior) 0.40f else 0.24f
       gtaoLinearThickness = false
       gtaoThicknessHeuristic = if (isExterior) 0.012f else 0.016f
@@ -150,19 +155,28 @@ internal class VisualizationGlobalIllumination(
     view: View,
     contactHardening: Boolean = true,
     isExterior: Boolean = true,
+    studioQuality: Int = 0,
   ) {
-    val shadowKey = "$isExterior|$contactHardening"
+    val shadowKey = "$isExterior|$contactHardening|$studioQuality"
     if (shadowKey == lastShadowKey) return
     lastShadowKey = shadowKey
-    if (!contactHardening) {
+    if (studioQuality >= 2 && isExterior) {
+      // Studio Photo Export: ultra-crisp contact-hardening DPCF soft shadows.
+      view.setShadowType(View.ShadowType.DPCF)
+      view.softShadowOptions = View.SoftShadowOptions().apply {
+        penumbraScale = 1.45f
+        penumbraRatioScale = 2.15f
+      }
+      return
+    }
+    if (!contactHardening && studioQuality == 0) {
       view.setShadowType(View.ShadowType.PCF)
       return
     }
-    // Use hardware mipmapped VSM globally: 1 trilinear fetch per pixel with creamy blurred
-    // penumbras and 3-5x faster GPU throughput than multi-sample DPCF on Adreno mobile GPUs.
+    // Live viewport (60-90 FPS) and offline video export: hardware mipmapped VSM.
     view.setShadowType(View.ShadowType.VSM)
     view.vsmShadowOptions = View.VsmShadowOptions().apply {
-      anisotropy = 2
+      anisotropy = if (studioQuality >= 1) 4 else 2
       mipmapping = true
       msaaSamples = 1
       highPrecision = false

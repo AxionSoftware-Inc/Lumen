@@ -364,9 +364,20 @@ internal class TexturedGltfAsset private constructor(
     eyeY: Double,
     anchorZ: Double,
     roomBounds: Box? = null,
+    isExterior: Boolean = false,
   ): VisualizationInteriorNavigator {
     val b = roomBounds ?: asset.boundingBox
-    return VisualizationInteriorNavigator(engine, asset, b.center, b.halfExtent, anchorX, eyeY, anchorZ)
+    return VisualizationInteriorNavigator(
+      engine = engine,
+      asset = asset,
+      sceneCenter = b.center,
+      sceneHalf = b.halfExtent,
+      anchorX = anchorX,
+      eyeY = eyeY,
+      anchorZ = anchorZ,
+      isExterior = isExterior,
+      sceneFloorY = (b.center[1] - b.halfExtent[1]).toDouble(),
+    )
   }
 
   fun selectMaterial(entity: Int, origin: FloatArray, direction: FloatArray, depth: Float): Map<String, Any>? =

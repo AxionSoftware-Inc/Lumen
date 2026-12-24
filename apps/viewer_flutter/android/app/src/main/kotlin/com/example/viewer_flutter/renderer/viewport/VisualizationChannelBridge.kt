@@ -61,6 +61,7 @@ internal class VisualizationChannelBridge(
     fun placeLibraryBulkTest(assetId: String, count: Int): Map<String, Any?>?
     fun placeLibraryUniqueStressTest(count: Int): Map<String, Any?>
     fun placeLibraryDiverseShowcase(): Map<String, Any?>
+    fun captureStudioPhoto(onComplete: (Result<Map<String, Any>>) -> Unit)
   }
 
   private val lightingChannel: MethodChannel? = messenger?.let {
@@ -384,14 +385,9 @@ internal class VisualizationChannelBridge(
           result.success(null)
         }
         "capturePhoto" -> {
-          val exporter = host.mediaExporter
-          if (exporter == null) {
-            result.error("unavailable", "Exporter tayyor emas", null)
-          } else {
-            exporter.capturePhoto(host.surface, host.viewportWidth, host.viewportHeight) { outcome ->
-              outcome.onSuccess { result.success(it) }
-                .onFailure { result.error("capture_failed", it.message, null) }
-            }
+          host.captureStudioPhoto { outcome ->
+            outcome.onSuccess { result.success(it) }
+              .onFailure { result.error("capture_failed", it.message, null) }
           }
         }
         "exportVideo" -> {

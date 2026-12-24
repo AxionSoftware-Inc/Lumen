@@ -74,6 +74,8 @@ internal class VisualizationCameraRig(
     private set
   var interiorNavigator: VisualizationInteriorNavigator? = null
     private set
+  var walkNavigator: VisualizationInteriorNavigator? = null
+    private set
   var entrance: VisualizationCameraPose? = null
     private set
   private var isTeleportFlight = false
@@ -151,8 +153,11 @@ internal class VisualizationCameraRig(
       val initialYaw = resolvedWindowAngle + Math.PI - 0.48
       val eyeY = (floor + WALK_EYE_HEIGHT).coerceIn(floor + 0.95, max(floor + 0.95, ceiling - 0.30))
       val roomMinSpan = min(half[0], half[2]).toDouble().coerceAtLeast(1.2)
-      val nav = asset.createInteriorNavigator(center[0].toDouble(), eyeY, center[2].toDouble(), bounds)
+      val nav = asset.createInteriorNavigator(
+        center[0].toDouble(), eyeY, center[2].toDouble(), bounds, isExterior = false,
+      )
       interiorNavigator = nav
+      walkNavigator = nav
 
       // Stand slightly behind room center away from the window so the whole room opens up comfortably.
       val backOffset = (roomMinSpan * 0.32).coerceIn(0.4, 1.8)
@@ -196,6 +201,9 @@ internal class VisualizationCameraRig(
         isExterior = true,
       )
       baseSceneDistance = orbit.distance
+      walkNavigator = asset.createInteriorNavigator(
+        center[0].toDouble(), floor + WALK_EYE_HEIGHT, center[2].toDouble(), rawBounds, isExterior = true,
+      )
       overview = orbitPose()
       entry = entranceCamera(center[0].toDouble(), floor, center[2].toDouble(), half[2], true)
     }
@@ -261,7 +269,7 @@ internal class VisualizationCameraRig(
     val fwdZ = -sin(base.yaw)
     val rawX = base.x + fwdX * stepMeters
     val rawZ = base.z + fwdZ * stepMeters
-    val nav = interiorNavigator
+    val nav = if (walking != null) walkNavigator else null
     val (sx, sz) = nav?.resolveMove(base.x, base.z, rawX, rawZ) ?: (rawX to rawZ)
     val next = base.copy(x = sx, z = sz)
     if (walking != null) walking = next else inRoomPose = next
@@ -274,7 +282,7 @@ internal class VisualizationCameraRig(
     val rightStep = -dxPixels * scale
     val fwdStep = dyPixels * scale
     val moved = base.moved(rightStep, fwdStep, 1.0, speed = 1.0)
-    val nav = interiorNavigator
+    val nav = if (walking != null) walkNavigator else null
     val (sx, sz) = nav?.resolveMove(base.x, base.z, moved.x, moved.z) ?: (moved.x to moved.z)
     val next = base.copy(x = sx, z = sz)
     if (walking != null) walking = next else inRoomPose = next
@@ -398,17 +406,16 @@ internal class VisualizationCameraRig(
     stopLookInertia()
     lastInertiaFrame = 0L
     if (enabled && walking == null) {
-      if (!isExterior) {
-        // Interior already starts safely inside the room at eye height; never teleport under floor.
-        val keep = (inRoomPose ?: entrance)?.copy(walk = true)
-        if (keep != null) {
-          orbitBeforeWalk = keep.copy(walk = false)
-          walking = keep
-        }
+      // Preserve the current camera location when entering walk mode. Older behavior
+      // used the saved room entry or an exterior spawn, which made Walk feel like a teleport.
+      val current = currentPose()
+      val keep = if (isExterior) {
+        current.copy(y = sceneFloorY + WALK_EYE_HEIGHT, walk = true)
       } else {
-        orbitBeforeWalk = orbitPose()
-        walking = computeExteriorWalkSpawn().copy(walk = true)
+        current.copy(walk = true)
       }
+      orbitBeforeWalk = current.copy(walk = false)
+      walking = keep
     } else if (!enabled && walking != null) {
       val lastWalk = walking!!
       walking = null
@@ -570,10 +577,10 @@ internal class VisualizationCameraRig(
         (baseSceneDistance * 0.16).coerceIn(2.4, 4.5)
       }
       val next = walk.moved(walkRight, walkForward, delta, walkSpeed)
-      val nav = interiorNavigator
+      val nav = walkNavigator
       if (nav != null) {
-        val (safeX, safeZ) = nav.resolveMove(walk.x, walk.z, next.x, next.z)
-        walking = next.copy(x = safeX, z = safeZ)
+        val resolved = nav.resolveWalkMove(walk.x, walk.y, walk.z, next.x, next.z)
+        walking = next.copy(x = resolved.x, y = resolved.y, z = resolved.z)
       } else {
         val bc = movedBuildingCenter()
         val range = max(45.0, baseSceneDistance * 1.6)

@@ -239,7 +239,15 @@ internal class VisualizationAssetLibrary(
   private var renderedTrisStat = 0L
   private var uniquePrototypesStat = 0
   private var sceneStandardScale = 1.0f
+  private var studioExportMode = false
   private var disposed = false
+
+  fun setStudioExportMode(enabled: Boolean) {
+    if (studioExportMode == enabled) return
+    studioExportMode = enabled
+    budgetDirty = true
+    recomputeVisibilityAndBudgets(moving = false)
+  }
 
   /**
    * Computes the architectural standard spawn scale (`1.0` for normal metric scenes) from
@@ -967,18 +975,29 @@ internal class VisualizationAssetLibrary(
     if (frameCandidates.size > 1) {
       frameCandidates.sortWith { a, b -> b.score.compareTo(a.score) }
     }
-    val maxVisible = if (moving) MAX_VISIBLE_MOVING else MAX_VISIBLE_REST
+    val maxVisible = when {
+      studioExportMode -> 256
+      moving -> MAX_VISIBLE_MOVING
+      else -> MAX_VISIBLE_REST
+    }
     val keepCount = min(frameCandidates.size, maxVisible)
     for (i in keepCount until frameCandidates.size) {
       setEntityVisibility(rm, frameCandidates[i].item, visible = false, castShadow = false)
     }
 
-    // Pass 3: Apply LOD switching (motion-responsive) + Shadow-caster cap + update live stats
+    // Pass 3: Apply LOD switching (motion-responsive, LOD0 forced during studio export) + Shadow-caster cap
     var visCount = 0
     var shadowCount = 0
     var triSum = 0L
     var swaps = 0
-    val lodScale = if (moving) 0.45f else 1.0f
+    val lodScale = when {
+      studioExportMode -> 3.0f
+      moving -> 0.45f
+      else -> 1.0f
+    }
+    val swapCap = if (studioExportMode) 256 else MAX_LOD_SWAPS_PER_FRAME
+    val shadowCap = if (studioExportMode) 24 else MAX_SHADOW_CASTERS
+    val shadowDistCap = if (studioExportMode) 28f else 11.5f
 
     for (i in 0 until keepCount) {
       val cand = frameCandidates[i]
@@ -987,14 +1006,14 @@ internal class VisualizationAssetLibrary(
       proto.lastUsedFrame = frameCounter
 
       val desired = desiredLod(proto, item, cand.dist, lodScale)
-      if (desired != item.activeLod && swaps < MAX_LOD_SWAPS_PER_FRAME) {
+      if (desired != item.activeLod && swaps < swapCap) {
         swapEntityLod(item, proto, desired)
         swaps++
       }
 
       val wantShadow = item.activeLod == 0 &&
-        cand.dist < 11.5f &&
-        shadowCount < MAX_SHADOW_CASTERS &&
+        cand.dist < shadowDistCap &&
+        shadowCount < shadowCap &&
         proto.entry.dimH * item.scale >= 0.35f
       setEntityVisibility(rm, item, visible = true, castShadow = wantShadow)
 
