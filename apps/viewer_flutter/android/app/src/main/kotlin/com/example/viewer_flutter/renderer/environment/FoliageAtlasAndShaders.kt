@@ -4,8 +4,9 @@ package com.example.viewer_flutter.renderer.environment
  * Pure opaque GPU foliage shaders driven by the unified WindController and
  * true world-anchored elastic tree bending (camera movement never scrubs wind phases).
  *
- * `windExtra = (groundY, camX, camZ, 0)` lets both BARK and LEAF shaders reconstruct
- * each tree instance's exact fixed world-space root from `getWorldFromModelMatrix()`.
+ * `windExtra.x` carries the ground height for the shared leaf/clump path. The tree root is
+ * already returned in world coordinates by `getWorldFromModelMatrix()`; keeping it camera
+ * independent prevents a camera move from changing the wind phase or stopping the sway.
  */
 internal object FoliageAtlasAndShaders {
   const val BARK_VERTEX_SHADER = """
@@ -13,7 +14,7 @@ internal object FoliageAtlasAndShaders {
       float strength = materialParams.windParams.z;
       if (strength > 0.004) {
         highp float3 origin = (getWorldFromModelMatrix() * float4(0.0, 0.0, 0.0, 1.0)).xyz;
-        highp float2 rootXZ = origin.xz + materialParams.windExtra.yz;
+        highp float2 rootXZ = origin.xz;
         float h = max(0.0, getPosition().y);
         float bend = pow(clamp(h * 0.17, 0.0, 1.0), 1.65);
         if (bend > 0.002) {
@@ -25,11 +26,13 @@ internal object FoliageAtlasAndShaders {
           // Rolling air-mass gust wave sweeping across the landscape + smooth natural back-sway.
           float gust = sin(dot(rootXZ, dir) * 0.075 - phase * 0.78) * 0.62
                      + sin(dot(rootXZ, perp) * 0.055 - phase * 0.44 + 1.4) * 0.38;
-          float sway = (0.36 + 0.64 * gust) * strength * 0.24 * bend;
-          float cross = sin(phase * 0.92 + treeSeed * 4.1) * strength * 0.055 * bend;
+          // Deliberately visible at the default breeze setting: a tree should not look frozen
+          // on a tablet, while the low-frequency wave keeps the motion broad and natural.
+          float sway = (0.36 + 0.64 * gust) * strength * 0.62 * bend;
+          float cross = sin(phase * 0.92 + treeSeed * 4.1) * strength * 0.16 * bend;
           material.worldPosition.x += dir.x * sway + perp.x * cross;
           material.worldPosition.z += dir.y * sway + perp.y * cross;
-          material.worldPosition.y -= (sway * sway) * 0.16;
+          material.worldPosition.y -= (sway * sway) * 0.26;
         }
       }
     }
@@ -67,7 +70,7 @@ internal object FoliageAtlasAndShaders {
       float w = material.color.a * materialParams.windScale;
       if (strength > 0.004 && w > 0.001) {
         highp float3 origin = (getWorldFromModelMatrix() * float4(0.0, 0.0, 0.0, 1.0)).xyz;
-        highp float2 rootXZ = origin.xz + materialParams.windExtra.yz;
+        highp float2 rootXZ = origin.xz;
         highp float3 lp = getPosition().xyz;
         // Tree prototypes sit in local y>=0; batched grass clumps sit at world groundY (`w <= 0.45`).
         float h = max(0.0, w < 0.49 ? (lp.y - materialParams.windExtra.x) : lp.y);
@@ -81,17 +84,17 @@ internal object FoliageAtlasAndShaders {
         float bend = pow(clamp(h * 0.17, 0.0, 1.0), 1.65);
         float gust = sin(dot(rootXZ, dir) * 0.075 - phase * 0.78) * 0.62
                    + sin(dot(rootXZ, perp) * 0.055 - phase * 0.44 + 1.4) * 0.38;
-        float trunkSway = (0.36 + 0.64 * gust) * strength * 0.24 * bend;
-        float trunkCross = sin(phase * 0.92 + treeSeed * 4.1) * strength * 0.055 * bend;
+        float trunkSway = (0.36 + 0.64 * gust) * strength * 0.62 * bend;
+        float trunkCross = sin(phase * 0.92 + treeSeed * 4.1) * strength * 0.16 * bend;
 
         // 2. Smooth coherent secondary bough sway (low spatial frequency, zero leaf polygon tearing).
         float boughPhase = dot(lp.xz, float2(0.85, 0.65)) + lp.y * 0.55 + phase * 1.45;
         float boughSway = sin(boughPhase) * 0.65 + sin(boughPhase * 1.62 + 0.9) * 0.35;
-        float leafDelta = (0.045 * (0.3 + 0.7 * gust) + 0.036 * boughSway) * w * strength;
+        float leafDelta = (0.10 * (0.3 + 0.7 * gust) + 0.072 * boughSway) * w * strength;
 
-        material.worldPosition.x += dir.x * (trunkSway + leafDelta) + perp.x * (trunkCross + boughSway * 0.024 * w * strength);
-        material.worldPosition.z += dir.y * (trunkSway + leafDelta) + perp.y * (trunkCross + boughSway * 0.024 * w * strength);
-        material.worldPosition.y -= (trunkSway * trunkSway) * 0.16 + boughSway * 0.016 * w * strength;
+        material.worldPosition.x += dir.x * (trunkSway + leafDelta) + perp.x * (trunkCross + boughSway * 0.06 * w * strength);
+        material.worldPosition.z += dir.y * (trunkSway + leafDelta) + perp.y * (trunkCross + boughSway * 0.06 * w * strength);
+        material.worldPosition.y -= (trunkSway * trunkSway) * 0.26 + boughSway * 0.03 * w * strength;
       }
     }
   """

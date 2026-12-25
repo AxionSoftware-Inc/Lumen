@@ -200,6 +200,12 @@ internal class VisualizationChannelBridge(
           host.onRequestRender()
           result.success(null)
         }
+        "setTreeHeight" -> {
+          val height = (call.arguments as? Number)?.toFloat() ?: 1.0f
+          host.exteriorEnvironment?.setTreeHeight(height)
+          host.onRequestRender()
+          result.success(null)
+        }
         "setTreeFamily" -> {
           val family = call.arguments as? String
           host.exteriorEnvironment?.setTreeFamily(family)

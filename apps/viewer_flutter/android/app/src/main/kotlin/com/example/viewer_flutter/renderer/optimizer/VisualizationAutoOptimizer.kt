@@ -41,7 +41,7 @@ internal object VisualizationAutoOptimizer {
     val preOptimized: Boolean,
   )
 
-  private const val CACHE_VERSION = "opt_v31_anim_webp_fix"
+  private const val CACHE_VERSION = "opt_v32_pkg_etc2_aniso"
   private const val MAX_CACHE_BYTES = 320L * 1024L * 1024L
 
   fun optimizeFromFile(

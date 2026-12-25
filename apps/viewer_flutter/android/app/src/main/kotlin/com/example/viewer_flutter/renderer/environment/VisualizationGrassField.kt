@@ -47,7 +47,7 @@ internal class VisualizationGrassField(
   private var density = 0.72f
   private var heightScale = 1.0f
   private var dryness = 0.20f
-  private var surfaceMode = 0f // 0 = site, 1 = grass, 2 = sand
+  private var surfaceMode = 0f // 0 = site, 1 = grass, 2 = sand, 3 = plaza, 4 = rock, 5 = clay, 6 = soil
   private var visibleByOccupancy = true
 
   fun load() {
@@ -103,14 +103,17 @@ internal class VisualizationGrassField(
     }
     instance = inst
 
-    // 2-tier plush 3D meadow carpet (1 draw call, single-sided 2-tri blades):
-    // - Tier 1 (Inner 0..9.5m): 76x76 tufts x 4 blades (23,104 lush turf blades, ~2x closer density!)
-    // - Tier 2 (Outer 9.5..26m): 52x52 tufts x 2 broad blades (5,408 meadow blades to horizon!)
-    val innerGrid = 76
-    val innerBlades = 4
-    val outerGrid = 52
+    // 3-tier plush 3D meadow carpet (1 draw call, single-sided 2-tri blades).
+    // LOD0 is dense and detailed near the camera, while LOD1/LOD2 keep a continuous
+    // low-cost carpet into the distance instead of leaving isolated 1-2 blade tufts.
+    val innerGrid = 128
+    val innerBlades = 6
+    val midGrid = 96
+    val midBlades = 4
+    val outerGrid = 72
     val outerBlades = 2
-    val totalBlades = innerGrid * innerGrid * innerBlades + outerGrid * outerGrid * outerBlades
+    val totalBlades =
+      innerGrid * innerGrid * innerBlades + midGrid * midGrid * midBlades + outerGrid * outerGrid * outerBlades
     val totalVerts = totalBlades * 4
     val totalIndices = totalBlades * 6
 
@@ -138,15 +141,19 @@ internal class VisualizationGrassField(
       vBuf.putFloat(hFrac); vBuf.putFloat(packedRingSeed); vBuf.putFloat(shade); vBuf.putFloat(dryMix)
     }
 
-    fun emitRing(grid: Int, radius: Float, bladesPerTuft: Int, widthMul: Float, isOuterRing: Boolean) {
+    fun emitRing(grid: Int, radius: Float, bladesPerTuft: Int, widthMul: Float, tier: Int) {
       val step = (radius * 2f) / grid
       for (gz in 0 until grid) {
         for (gx in 0 until grid) {
           val tuftX = -radius + (gx + rng.nextFloat()) * step
           val tuftZ = -radius + (gz + rng.nextFloat()) * step
-          // Pack ring tag (+1.0 offset for outer ring) with tuftSeed [0..0.99] in COLOR.g
-          val packedSeed = (rng.nextFloat() * 0.99f) + (if (isOuterRing) 1.0f else 0.0f)
-          val tuftHeight = (if (isOuterRing) 0.21f else 0.16f) + rng.nextFloat() * 0.19f
+          // Pack LOD tier (0/1/2) with tuftSeed [0..0.99] in COLOR.g.
+          val packedSeed = (rng.nextFloat() * 0.99f) + tier.toFloat()
+          val tuftHeight = when (tier) {
+            0 -> 0.22f + rng.nextFloat() * 0.24f
+            1 -> 0.19f + rng.nextFloat() * 0.19f
+            else -> 0.18f + rng.nextFloat() * 0.16f
+          }
           val tuftDry = rng.nextFloat()
           val baseYaw = rng.nextFloat() * (2f * PI.toFloat())
 
@@ -156,12 +163,14 @@ internal class VisualizationGrassField(
             val sz = sin(yaw)
             val fx = -sz
             val fz = sx
-            val fanDist = (0.032f + rng.nextFloat() * 0.095f) * widthMul
+            val fanDist = (0.038f + rng.nextFloat() * 0.115f) * widthMul
             val cx = fx * fanDist
             val cz = fz * fanDist
 
             val h = tuftHeight * (0.76f + rng.nextFloat() * 0.44f)
-            val halfW = (0.020f + rng.nextFloat() * 0.012f) * widthMul
+            // A real meadow needs blade mass, not hair-thin isolated spikes.
+            // LOD rings use their width multiplier to preserve coverage as detail drops.
+            val halfW = (0.030f + rng.nextFloat() * 0.018f) * widthMul
             val tipW = halfW * 0.22f
             val lean = (0.045f + rng.nextFloat() * 0.095f) * (h / 0.24f)
             val shade = 0.78f + rng.nextFloat() * 0.38f
@@ -182,8 +191,9 @@ internal class VisualizationGrassField(
       }
     }
 
-    emitRing(innerGrid, INNER_RADIUS, innerBlades, widthMul = 1.0f, isOuterRing = false)
-    emitRing(outerGrid, OUTER_RADIUS, outerBlades, widthMul = 1.75f, isOuterRing = true)
+    emitRing(innerGrid, INNER_RADIUS, innerBlades, widthMul = 1.0f, tier = 0)
+    emitRing(midGrid, MID_RADIUS, midBlades, widthMul = 1.35f, tier = 1)
+    emitRing(outerGrid, OUTER_RADIUS, outerBlades, widthMul = 1.85f, tier = 2)
     vBuf.flip()
     iBuf.flip()
 
@@ -217,7 +227,7 @@ internal class VisualizationGrassField(
     syncVisibility()
 
     val ms = (System.nanoTime() - startNs) / 1_000_000L
-    Log.i("LumenSample", "GPU 2-tier 3D grass ready: $totalBlades blades (${totalIndices / 3} tris, 1 draw call, UNLIT fast shader) in ${ms}ms")
+    Log.i("LumenSample", "GPU 3-tier 3D grass ready: $totalBlades blades (${totalIndices / 3} tris, 1 draw call, LOD0/LOD1/LOD2) in ${ms}ms")
   }
 
   fun updateCamera(camX: Double, camZ: Double) {
@@ -245,6 +255,9 @@ internal class VisualizationGrassField(
       "grass" -> 1f
       "sand" -> 2f
       "plaza" -> 3f
+      "rock" -> 4f
+      "clay" -> 5f
+      "soil" -> 6f
       else -> 0f
     }
     instance?.setParameter("grassOrigin", center[0], center[2], roadEdge, surfaceMode)
@@ -304,7 +317,8 @@ internal class VisualizationGrassField(
 
   private fun syncVisibility() {
     if (entity == 0) return
-    val show = visibleByOccupancy && grassEnabled && density > 0.01f && (surfaceMode < 0.5f || surfaceMode in 0.5f..1.5f)
+    val show = visibleByOccupancy && grassEnabled && density > 0.01f &&
+      (surfaceMode < 0.5f || surfaceMode in 0.5f..1.5f || surfaceMode in 4.5f..6.5f)
     val rm = engine.renderableManager
     val inst = rm.getInstance(entity)
     if (inst != 0) rm.setLayerMask(inst, 0xff, if (show) 1 else 0)
@@ -325,7 +339,8 @@ internal class VisualizationGrassField(
 
   companion object {
     private const val INNER_RADIUS = 9.5f
-    private const val OUTER_RADIUS = 26.0f
+    private const val MID_RADIUS = 22.0f
+    private const val OUTER_RADIUS = 42.0f
 
     private const val GRASS_VERTEX_SHADER = """
       void materialVertex(inout MaterialVertexInputs material) {
@@ -334,9 +349,10 @@ internal class VisualizationGrassField(
         highp float2 cam = materialParams.grassField.yz;
         highp float groundY = materialParams.grassField.w;
 
-        float isOuter = step(0.995, material.color.g);
+        float ringId = floor(material.color.g);
         float seed = fract(material.color.g);
-        highp float R = mix(R_inner, R_outer, isOuter);
+        highp float R_mid = mix(R_inner, R_outer, 0.40);
+        highp float R = ringId < 0.5 ? R_inner : (ringId < 1.5 ? R_mid : R_outer);
         highp float span = R * 2.0;
 
         // Filament's material.worldPosition is camera-relative; compute exact world origin offset.
@@ -349,10 +365,13 @@ internal class VisualizationGrassField(
         highp float2 p = wrapped - materialParams.grassOrigin.xy;
 
         float dist = length(wrapped - cam);
-        // Hollow inner radius out of the outer ring so Tier-1 and Tier-2 never double-stack triangles!
-        float ringMask = mix(1.0 - smoothstep(R_inner * 0.72, R_inner * 0.99, dist),
-                             smoothstep(R_inner * 0.78, R_inner * 1.02, dist) * (1.0 - smoothstep(R_outer * 0.68, R_outer * 0.98, dist)),
-                             isOuter);
+        // Three non-overlapping distance bands: dense LOD0, medium LOD1, broad LOD2.
+        float innerMask = 1.0 - smoothstep(R_inner * 0.72, R_inner * 0.99, dist);
+        float midMask = smoothstep(R_inner * 0.78, R_inner * 1.02, dist) *
+          (1.0 - smoothstep(R_mid * 0.70, R_mid * 0.98, dist));
+        float outerMask = smoothstep(R_mid * 0.78, R_mid * 1.02, dist) *
+          (1.0 - smoothstep(R_outer * 0.70, R_outer * 0.98, dist));
+        float ringMask = ringId < 0.5 ? innerMask : (ringId < 1.5 ? midMask : outerMask);
 
         float hFrac = material.color.r;
         float density = materialParams.grassParams.x;
@@ -376,7 +395,8 @@ internal class VisualizationGrassField(
           if (abs(p.x) < 1.15 && p.y >= 0.0 && road < 0.0) visible = 0.0;
         }
 
-        float hMul = visible * ringMask * heightScale;
+        float lodHeight = ringId < 0.5 ? 1.0 : (ringId < 1.5 ? 0.68 : 0.38);
+        float hMul = visible * ringMask * heightScale * lodHeight;
         if (hMul <= 0.005) {
           material.worldPosition = float4(worldOrigin + float3(wrapped.x, groundY - 0.20, wrapped.y), 1.0);
           return;
@@ -439,6 +459,6 @@ internal class VisualizationGrassField(
       }
     """
 
-    private const val GRASS_SIG = "grass3d|v3|2tier|unlit|ds=0|opt=PERF|$GRASS_VERTEX_SHADER|$GRASS_FRAGMENT_SHADER"
+    private const val GRASS_SIG = "grass3d|v5|3tier|dense-meadow|unlit|ds=0|opt=PERF|$GRASS_VERTEX_SHADER|$GRASS_FRAGMENT_SHADER"
   }
 }

@@ -44,6 +44,7 @@ internal class VisualizationFoliage(
   private val rankedShrubs = mutableListOf<RankedEntity>()
   private val groundBatches = mutableListOf<Int>()
   private var treeDensity = 0.68f
+  private var treeHeightScale = 1.0f
   private var activeFamily = TreeFamily.MIXED
   private var treesVisible = true
   private var camX = center[0]
@@ -138,9 +139,10 @@ internal class VisualizationFoliage(
     val m10 = 0f
     val m20 = -sy * scaleX
 
-    val m01 = leanX * scaleY
-    val m11 = scaleY
-    val m21 = leanZ * scaleY
+    val finalScaleY = if (isTree) scaleY * treeHeightScale else scaleY
+    val m01 = leanX * finalScaleY
+    val m11 = finalScaleY
+    val m21 = leanZ * finalScaleY
 
     val m02 = sy * scaleZ
     val m12 = 0f
@@ -192,8 +194,8 @@ internal class VisualizationFoliage(
   fun updateCamera(pose: VisualizationCameraPose) {
     camX = pose.x.toFloat()
     camZ = pose.z.toFloat()
-    barkMaterialInst?.setParameter("windExtra", groundY, camX, camZ, 0f)
-    leafMaterialInst?.setParameter("windExtra", groundY, camX, camZ, 0f)
+    barkMaterialInst?.setParameter("windExtra", groundY, 0f, 0f, 0f)
+    leafMaterialInst?.setParameter("windExtra", groundY, 0f, 0f, 0f)
   }
 
   fun load(distantGarden: Boolean = false) {
@@ -225,7 +227,7 @@ internal class VisualizationFoliage(
     }
     val barkInst = barkMat.createInstance().apply {
       setParameter("windParams", 0.67f, 0.74f, 0.38f, 0f)
-      setParameter("windExtra", groundY, camX, camZ, 0f)
+      setParameter("windExtra", groundY, 0f, 0f, 0f)
       setParameter("barkSeason", 0f, 0f, 0f, 0f)
     }.also {
       instances.add(it)
@@ -236,7 +238,7 @@ internal class VisualizationFoliage(
       setParameter("seasonState", 0f, 0f, 0f, 0f)
       setParameter("windScale", 1f)
       setParameter("windParams", 0.67f, 0.74f, 0.38f, 0f)
-      setParameter("windExtra", groundY, camX, camZ, 0f)
+      setParameter("windExtra", groundY, 0f, 0f, 0f)
     }.also {
       instances.add(it)
       leafMaterialInst = it
@@ -432,6 +434,23 @@ internal class VisualizationFoliage(
 
   fun setTreeDensity(density: Float) {
     treeDensity = density.coerceIn(0f, 1f)
+    syncVisibility()
+  }
+
+  fun setTreeHeight(heightScale: Float) {
+    val next = heightScale.coerceIn(0.45f, 2.40f)
+    if (kotlin.math.abs(next - treeHeightScale) < 0.01f) return
+    treeHeightScale = next
+    if (models.isEmpty() || treeSlots.isEmpty()) return
+    for (entity in treeEntities) {
+      scene.removeEntity(entity)
+      engine.destroyEntity(entity)
+      EntityManager.get().destroy(entity)
+      entities.remove(entity)
+    }
+    treeEntities.clear()
+    rankedTrees.clear()
+    populateTreeEntities()
     syncVisibility()
   }
 

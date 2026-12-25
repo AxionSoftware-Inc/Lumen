@@ -75,12 +75,19 @@ internal object GlbMaterialAnalyzer {
       if (gradSamples == 0) return VisualizationGlbMaterials.TextureClass.NONE
       val n = pixels.size.toFloat()
       onMean(sum.map { it / n }, sumGx > sumGy * 1.18f)
-      // Tiny <= 24px images are usually .ltex placeholder micro-thumbnails whose spatial gradients
-      // are completely blurred; do not misclassify them as SMOOTH_PAINT / POWDER_COAT.
-      if (maxDim <= 24) return VisualizationGlbMaterials.TextureClass.NONE
+      // Micro-thumbnails (16x16 `.ltex` cache placeholders) preserve reliable chroma/warmth
+      // even though spatial gradients are softened; still infer wood, mineral stone, or vivid labels.
       val avgSat = satSum / n
       val warmFrac = warmCount / n
       val vividFrac = vividCount / n
+      if (maxDim <= 24) {
+        return when {
+          vividFrac > 0.32f -> VisualizationGlbMaterials.TextureClass.PRINTED_LABEL
+          warmFrac >= 0.46f && avgSat in 0.14f..0.78f -> VisualizationGlbMaterials.TextureClass.WARM_WOOD
+          avgSat < 0.11f -> VisualizationGlbMaterials.TextureClass.MINERAL_STONE
+          else -> VisualizationGlbMaterials.TextureClass.NONE
+        }
+      }
       val sharpFrac = sharpEdges.toFloat() / gradSamples
       val avgGx = sumGx / gradSamples
       val avgGy = sumGy / gradSamples

@@ -93,7 +93,7 @@ internal object LumenPackageLoader {
           }
         }
 
-        val shellBindings = GlbCompressedTexturePipeline.deserializeBindings(manifest.optJSONArray("shellTex"))
+        var finalShellBindings = GlbCompressedTexturePipeline.deserializeBindings(manifest.optJSONArray("shellTex"))
 
         val hlodSectors = mutableListOf<ExteriorHlodStreamingController.HlodSectorMetadata>()
         val hlodArr = manifest.optJSONArray("hlodSectors")
@@ -148,13 +148,37 @@ internal object LumenPackageLoader {
 
         val levels = GroundLevelDetector.parseLevelJsonArray(manifest.optJSONArray("levels"))
 
+        if (finalShellBindings.isEmpty()) {
+          onProgress("GPU ETC2 va Anisotropy tayyorlanmoqda…", 0.78f)
+          val rawMapped = RandomAccessFile(cachedGlb, "r").use { raf ->
+            raf.channel.map(FileChannel.MapMode.READ_ONLY, 0, raf.length())
+          }
+          val texRes = runCatching {
+            GlbCompressedTexturePipeline.prepareCompressedTextures(context, rawMapped, maxDimension = 1024)
+          }.onFailure { err ->
+            Log.w(TAG, "LumenPackageLoader ETC2 compress skipped for ${pkgFile.name}", err)
+          }.getOrNull()
+          if (texRes != null && texRes.bindings.isNotEmpty()) {
+            val tmp = File(cachedGlb.parentFile, "${cachedGlb.name}.tmp")
+            val dup = texRes.buffer.duplicate()
+            dup.clear()
+            FileOutputStream(tmp).use { out ->
+              out.channel.write(dup)
+              out.fd.sync()
+            }
+            if (cachedGlb.exists()) cachedGlb.delete()
+            tmp.renameTo(cachedGlb)
+            finalShellBindings = texRes.bindings
+          }
+        }
+
         VisualizationAutoOptimizer.writeMetadataOnlyAtomically(
           anchorsTarget = cachedAnchors,
           texMapTarget = cachedTexMap,
           streamTarget = cachedStreamMeta,
           hlodTarget = cachedHlodMeta,
           anchors = emptyMap(),
-          bindings = shellBindings,
+          bindings = finalShellBindings,
           chunks = floorChunks,
           hlodSectors = hlodSectors,
           levelsTarget = cachedLevelsMeta,
@@ -169,13 +193,13 @@ internal object LumenPackageLoader {
         Log.i(
           TAG,
           "LumenPackageLoader instant-opened ${pkgFile.name} in ${ms}ms " +
-            "(shell=${cachedGlb.length() / 1024}KB, hlod=${hlodSectors.size}, floors=${floorChunks.size}, tex=${shellBindings.size}, levels=${levels.size})",
+            "(shell=${cachedGlb.length() / 1024}KB, hlod=${hlodSectors.size}, floors=${floorChunks.size}, tex=${finalShellBindings.size}, levels=${levels.size})",
         )
 
         VisualizationAutoOptimizer.OptimizedModel(
           buffer = mappedShell,
           floorAnchors = emptyMap(),
-          shellTexBindings = shellBindings,
+          shellTexBindings = finalShellBindings,
           streamingChunks = floorChunks,
           hlodSectors = hlodSectors,
           levels = levels,

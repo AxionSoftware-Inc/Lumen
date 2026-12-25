@@ -23,6 +23,7 @@ internal object VisualizationInteriorIbl {
     floorRgb: FloatArray? = null,
     wallRgb: FloatArray? = null,
     backdrop: String = "garden",
+    portals: List<InteriorWindowPortalDetector.WindowPortal> = emptyList(),
   ): Texture {
     val size = 64
     val levels = 7 // 64 -> 32 -> 16 -> 8 -> 4 -> 2 -> 1
@@ -30,12 +31,21 @@ internal object VisualizationInteriorIbl {
     val winZ = sin(windowYaw).toFloat()
     val sideX = -winZ
     val sideZ = winX
-    val flR = floorRgb?.getOrNull(0)?.coerceIn(0.18f, 0.78f) ?: 0.48f
-    val flG = floorRgb?.getOrNull(1)?.coerceIn(0.16f, 0.75f) ?: 0.41f
-    val flB = floorRgb?.getOrNull(2)?.coerceIn(0.12f, 0.72f) ?: 0.33f
-    val wlR = wallRgb?.getOrNull(0)?.coerceIn(0.24f, 0.82f) ?: 0.56f
-    val wlG = wallRgb?.getOrNull(1)?.coerceIn(0.22f, 0.80f) ?: 0.52f
-    val wlB = wallRgb?.getOrNull(2)?.coerceIn(0.20f, 0.78f) ?: 0.47f
+    val flR = floorRgb?.getOrNull(0)?.coerceIn(0.22f, 0.82f) ?: 0.54f
+    val flG = floorRgb?.getOrNull(1)?.coerceIn(0.20f, 0.80f) ?: 0.49f
+    val flB = floorRgb?.getOrNull(2)?.coerceIn(0.16f, 0.78f) ?: 0.42f
+    val wlR = wallRgb?.getOrNull(0)?.coerceIn(0.32f, 0.88f) ?: 0.74f
+    val wlG = wallRgb?.getOrNull(1)?.coerceIn(0.32f, 0.88f) ?: 0.73f
+    val wlB = wallRgb?.getOrNull(2)?.coerceIn(0.30f, 0.88f) ?: 0.71f
+    val wallPortals = portals.filter { !it.isSkylight }
+    val hasSkylight = portals.any { it.isSkylight }
+    val (bdR, bdG, bdB) = when (backdrop) {
+      "city" -> Triple(0.95f, 0.98f, 1.03f)
+      "mountain" -> Triple(0.92f, 0.98f, 1.06f)
+      "highrise" -> Triple(1.00f, 1.02f, 1.06f)
+      "overcast" -> Triple(1.00f, 1.01f, 1.03f)
+      else -> Triple(0.98f, 0.99f, 1.02f)
+    }
 
     val linearRgb = FloatArray(6 * size * size * 3)
     var outIdx = 0
@@ -66,53 +76,78 @@ internal object VisualizationInteriorIbl {
           var r: Float
           var g: Float
           var b: Float
+          // High-contrast architectural reflection cubemap: calm walls/ceiling keep dark stone,
+          // wood, and black-gold marble deep and rich while HDR window panels cast crisp reflections.
           when {
             y > 0.25f -> {
               val t = ((y - 0.25f) / 0.75f).coerceIn(0f, 1f)
-              r = 0.72f + t * 0.44f
-              g = 0.70f + t * 0.45f
-              b = 0.68f + t * 0.48f
+              r = 0.58f + t * 0.16f
+              g = 0.58f + t * 0.16f
+              b = 0.60f + t * 0.17f
             }
             y < -0.18f -> {
               val t = ((-0.18f - y) / 0.82f).coerceIn(0f, 1f)
-              r = flR * (1.0f - t * 0.35f)
-              g = flG * (1.0f - t * 0.35f)
-              b = flB * (1.0f - t * 0.35f)
+              r = flR * 0.56f * (1.0f - t * 0.22f)
+              g = flG * 0.56f * (1.0f - t * 0.22f)
+              b = flB * 0.56f * (1.0f - t * 0.22f)
             }
             else -> {
               val sideVar = 0.90f + 0.10f * cos(sDot * 4f)
-              val backBoost = 0.35f + 0.65f * ((wDot + 1f) * 0.5f)
-              r = (wlR + 0.18f * backBoost) * sideVar
-              g = (wlG + 0.17f * backBoost) * sideVar
-              b = (wlB + 0.18f * backBoost) * sideVar
+              val backBoost = 0.45f + 0.55f * ((wDot + 1f) * 0.5f)
+              val shade = (0.34f + 0.26f * backBoost) * sideVar
+              r = shade * (0.55f + 0.45f * wlR)
+              g = shade * (0.55f + 0.45f * wlG)
+              b = shade * (0.55f + 0.45f * wlB)
             }
           }
 
-          if (wDot > 0.45f && y in -0.18f..0.62f && abs(sDot) < 0.78f) {
-            val horizFade = ((wDot - 0.45f) / 0.25f).coerceIn(0f, 1f)
-            val vertEdge = if (y < 0f) ((y + 0.18f) / 0.12f).coerceIn(0f, 1f) else ((0.62f - y) / 0.12f).coerceIn(0f, 1f)
-            val mullion = if (abs(sDot) < 0.04f || abs(abs(sDot) - 0.42f) < 0.035f) 0.28f else 1f
-            val glow = horizFade * vertEdge * mullion
-            val skyGrad = ((y + 0.18f) / 0.80f).coerceIn(0f, 1f)
-            val (bdR, bdG, bdB) = when (backdrop) {
-              "city" -> Triple(0.95f, 0.98f, 1.03f)
-              "mountain" -> Triple(0.92f, 0.98f, 1.06f)
-              "highrise" -> Triple(1.00f, 1.02f, 1.06f)
-              "overcast" -> Triple(1.02f, 1.02f, 1.03f)
-              else -> Triple(1.02f, 0.99f, 0.94f)
+          if (wallPortals.isNotEmpty()) {
+            for (p in wallPortals) {
+              // Outward direction toward the sky is -inwardNormal.
+              val outX = -p.inwardNormal[0]
+              val outZ = -p.inwardNormal[2]
+              val pDot = x * outX + z * outZ
+              val pRight = x * p.tangentRight[0] + z * p.tangentRight[2]
+              val halfWidthCos = (p.width / 8.0f).coerceIn(0.26f, 0.58f)
+              val thresholdDot = (0.76f - (p.width / 22.0f)).coerceIn(0.52f, 0.76f)
+              val topY = (0.40f + p.height * 0.08f).coerceIn(0.46f, 0.70f)
+              if (pDot > thresholdDot && y in -0.18f..topY && abs(pRight) < halfWidthCos) {
+                val horizFade = ((pDot - thresholdDot) / 0.22f).coerceIn(0f, 1f)
+                val vertEdge = if (y < 0f) ((y + 0.18f) / 0.12f).coerceIn(0f, 1f) else ((topY - y) / 0.12f).coerceIn(0f, 1f)
+                val mullion = if (abs(pRight) < 0.025f) 0.32f else 1f
+                val glow = horizFade * vertEdge * mullion
+                val skyGrad = ((y + 0.18f) / (topY + 0.18f)).coerceIn(0f, 1f)
+                val visGain = 0.50f + 0.50f * p.skyVisibility
+                r += glow * (2.9f + 0.7f * skyGrad) * visGain * bdR
+                g += glow * (3.0f + 0.75f * skyGrad) * visGain * bdG
+                b += glow * (3.2f + 0.9f * skyGrad) * visGain * bdB
+              }
             }
-            r += glow * (3.8f + 0.9f * skyGrad) * bdR
-            g += glow * (4.1f + 1.1f * skyGrad) * bdG
-            b += glow * (4.5f + 1.5f * skyGrad) * bdB
+          } else if (wDot > 0.45f && y in -0.18f..0.64f && abs(sDot) < 0.78f) {
+            val horizFade = ((wDot - 0.45f) / 0.25f).coerceIn(0f, 1f)
+            val vertEdge = if (y < 0f) ((y + 0.18f) / 0.12f).coerceIn(0f, 1f) else ((0.64f - y) / 0.12f).coerceIn(0f, 1f)
+            val mullion = if (abs(sDot) < 0.035f || abs(abs(sDot) - 0.42f) < 0.03f) 0.30f else 1f
+            val glow = horizFade * vertEdge * mullion
+            val skyGrad = ((y + 0.18f) / 0.82f).coerceIn(0f, 1f)
+            r += glow * (2.7f + 0.7f * skyGrad) * bdR
+            g += glow * (2.8f + 0.75f * skyGrad) * bdG
+            b += glow * (3.0f + 0.85f * skyGrad) * bdB
+          }
+
+          if (hasSkylight && y > 0.72f) {
+            val skyPatch = ((y - 0.72f) / 0.18f).coerceIn(0f, 1f)
+            r += skyPatch * 3.1f * bdR
+            g += skyPatch * 3.2f * bdG
+            b += skyPatch * 3.5f * bdB
           }
 
           if (y > 0.65f) {
             val spotA = (1f - (abs(sDot - 0.28f) * 4.2f)).coerceIn(0f, 1f) * (1f - (abs(wDot) * 3.5f)).coerceIn(0f, 1f)
             val spotB = (1f - (abs(sDot + 0.28f) * 4.2f)).coerceIn(0f, 1f) * (1f - (abs(wDot) * 3.5f)).coerceIn(0f, 1f)
             val warm = spotA + spotB
-            r += warm * 2.1f
-            g += warm * 1.65f
-            b += warm * 1.10f
+            r += warm * 1.4f
+            g += warm * 1.25f
+            b += warm * 1.05f
           }
 
           linearRgb[outIdx++] = r

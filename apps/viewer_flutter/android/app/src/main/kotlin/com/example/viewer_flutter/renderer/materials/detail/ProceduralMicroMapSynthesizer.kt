@@ -144,10 +144,13 @@ internal object ProceduralMicroMapSynthesizer {
       VisualizationInteriorDetail.Category.BRUSHED_METAL -> 1.8f
       VisualizationInteriorDetail.Category.POLISHED_METAL -> 0.8f
       VisualizationInteriorDetail.Category.POWDER_COAT -> 1.7f
-      VisualizationInteriorDetail.Category.PLASTER -> 1.9f
+      VisualizationInteriorDetail.Category.PLASTER -> 1.1f
       VisualizationInteriorDetail.Category.STONE_TILE -> 1.6f
     }
 
+    val isMetalCategory = category == VisualizationInteriorDetail.Category.BRUSHED_METAL ||
+      category == VisualizationInteriorDetail.Category.POLISHED_METAL
+    val metallicByte: Byte = if (isMetalCategory) 255.toByte() else 0.toByte()
     for (y in 0 until size) {
       val ym = (y - 1 + size) % size
       val yp = (y + 1) % size
@@ -183,11 +186,12 @@ internal object ProceduralMicroMapSynthesizer {
         }
         val mappedR = minMult + (1f - minMult) * rawR
         val rByte = (mappedR * 255f).toInt().coerceIn(190, 255).toByte()
-        // glTF ORM: subtle cavity occlusion in red, gentle roughness in green, white metallic multiplier.
+        // glTF ORM: subtle cavity occlusion in red, gentle roughness in green, metallic mask in blue
+        // (0 for dielectrics so non-metals can never turn metallic even if metallicFactor was omitted/1.0).
         val cavity = (0.78f + 0.22f * h).coerceIn(0f, 1f)
         roughBuf.put((cavity * 255f).toInt().toByte())
         roughBuf.put(rByte)
-        roughBuf.put(255.toByte())
+        roughBuf.put(metallicByte)
         roughBuf.put(255.toByte())
       }
     }

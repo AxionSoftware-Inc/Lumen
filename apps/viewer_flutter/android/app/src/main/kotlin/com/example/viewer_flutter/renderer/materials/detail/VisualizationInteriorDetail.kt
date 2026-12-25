@@ -12,10 +12,9 @@ import kotlin.math.sqrt
 import com.example.viewer_flutter.renderer.materials.VisualizationGlbMaterials
 
 /**
- * Interior-only procedural material detail synthesizer.
+ * Scene-agnostic procedural material detail synthesizer.
  *
- * Activates exclusively when entering an interior scene (`!isExterior`) so exterior
- * environments stay untouched and lightweight. Automatically classifies interior materials
+ * Automatically classifies imported materials
  * via semantic tokens, PBR factors, base-color chroma, embedded color-texture pixel
  * frequency/anisotropy analysis, and mesh UV density, then binds shared seamless
  * normal and packed occlusion/roughness/metallic maps tiled in physical millimeters.
@@ -34,7 +33,7 @@ internal class VisualizationInteriorDetail(private val engine: Engine) {
     POLISHED_METAL(0.16f, 0.04f, 0.04f),
     POWDER_COAT(0.18f, 0.10f, 0.14f),
     WOOD(0.26f, 0.24f, 0.34f),
-    PLASTER(0.34f, 0.14f, 0.18f),
+    PLASTER(0.34f, 0.07f, 0.08f),
     STONE_TILE(0.25f, 0.18f, 0.24f),
   }
 
@@ -51,12 +50,11 @@ internal class VisualizationInteriorDetail(private val engine: Engine) {
     TextureSampler.WrapMode.REPEAT,
   )
 
-  fun applyIfInterior(
+  fun apply(
     asset: FilamentAsset,
     layout: VisualizationGlbMaterials?,
-    isExterior: Boolean,
   ): Set<Long> {
-    if (isExterior || layout == null) return emptySet()
+    if (layout == null) return emptySet()
     val started = System.nanoTime()
     var normals = 0
     var shaded = 0
@@ -98,22 +96,67 @@ internal class VisualizationInteriorDetail(private val engine: Engine) {
         val attrs = manager.getEnabledAttributesAt(rInst, pIndex)
         val hasUv0 = VertexBuffer.VertexAttribute.UV0 in attrs
         val hasTangents = VertexBuffer.VertexAttribute.TANGENTS in attrs
-        if (!hasUv0) continue
-
         val uvDensity = primitive?.uvDensity
-        if (uvDensity != null && (uvDensity.uvPerMeterU < 0.002f || uvDensity.uvPerMeterV < 0.002f)) continue
+        val validUvDensity = uvDensity == null || (uvDensity.uvPerMeterU >= 0.002f && uvDensity.uvPerMeterV >= 0.002f)
 
         val category = InteriorSurfaceClassifier.classify(entityName, names[pIndex], source) ?: continue
-        val addNormal = !source.hasNormalMap && hasTangents && mat.hasParameter("normalMap")
-        val addRoughness = !source.hasMetallicRoughnessMap && mat.hasParameter("metallicRoughnessMap")
-        val addOcclusion = !source.hasOcclusionMap && mat.hasParameter("aoIndex") &&
+
+        // Preserve authored normal maps and metallic-roughness maps on glossy/wood/metal surfaces,
+        // but ALWAYS override broken/noisy ORM maps on matte fabrics, carpets, plaster, and concrete
+        // so low-roughness pixels in poorly exported GLBs never produce wet SSR speckles on rugs.
+        val forceMatteOrm = category == Category.CARPET || category == Category.FABRIC ||
+          category == Category.PLASTER || category == Category.CONCRETE
+        val addNormal = hasUv0 && validUvDensity && !source.hasNormalMap && hasTangents && mat.hasParameter("normalMap")
+        val addRoughness = hasUv0 && validUvDensity &&
+          (!source.hasMetallicRoughnessMap || forceMatteOrm) &&
+          mat.hasParameter("metallicRoughnessMap")
+        val addOcclusion = hasUv0 && validUvDensity && !source.hasOcclusionMap && mat.hasParameter("aoIndex") &&
           mat.hasParameter("occlusionMap") &&
           mat.hasParameter("occlusionUvMatrix")
         var modified = false
 
+        // Always force dielectric metallicFactor = 0 on non-metal categories (fixes exporters that write 1.0).
+        if (category != Category.BRUSHED_METAL && category != Category.POLISHED_METAL &&
+          mat.hasParameter("metallicFactor")
+        ) {
+          inst.setParameter("metallicFactor", 0f)
+          modified = true
+        }
+        if (mat.hasParameter("roughnessFactor")) {
+          val rawR = source.roughnessFactor
+          val targetR = when (category) {
+            Category.POLISHED_METAL -> rawR.coerceIn(0.06f, 0.16f)
+            Category.BRUSHED_METAL -> rawR.coerceIn(0.24f, 0.42f)
+            Category.POWDER_COAT -> rawR.coerceIn(0.56f, 0.84f)
+            Category.CARPET -> rawR.coerceIn(0.94f, 1.0f)
+            Category.CONCRETE -> rawR.coerceIn(0.82f, 0.96f)
+            Category.FABRIC -> rawR.coerceIn(0.88f, 0.98f)
+            Category.LEATHER -> rawR.coerceIn(0.42f, 0.64f)
+            Category.WOOD -> rawR.coerceIn(0.52f, 0.74f)
+            Category.STONE_TILE -> rawR.coerceIn(0.28f, 0.56f)
+            Category.PLASTER -> rawR.coerceIn(0.86f, 0.96f)
+          }
+          if (addRoughness || kotlin.math.abs(targetR - rawR) > 0.02f) {
+            inst.setParameter("roughnessFactor", targetR)
+            modified = true
+          }
+        }
+        if (forceMatteOrm) {
+          if (setOptionalFloat(mat, inst, 0f, "clearcoatFactor", "clearCoatFactor")) {
+            modified = true
+          }
+        }
+
         if (addNormal || addRoughness || addOcclusion) {
           val (scaleU, scaleV) = computeUvScale(category, uvDensity, worldScale)
-          val vertical = source.verticalGrain && (category == Category.WOOD || category == Category.BRUSHED_METAL)
+          val woodAxisHint = entityName.contains("slat", ignoreCase = true) ||
+            entityName.contains("beam", ignoreCase = true) ||
+            entityName.contains("post", ignoreCase = true) ||
+            entityName.contains("column", ignoreCase = true) ||
+            names[pIndex].contains("slat", ignoreCase = true) ||
+            names[pIndex].contains("beam", ignoreCase = true)
+          val vertical = (source.verticalGrain || woodAxisHint) &&
+            (category == Category.WOOD || category == Category.BRUSHED_METAL)
           val maps = mapsFor(category, vertical)
           val uvMat = floatArrayOf(scaleU, 0f, 0f, 0f, scaleV, 0f, 0f, 0f, 1f)
 
@@ -134,22 +177,6 @@ internal class VisualizationInteriorDetail(private val engine: Engine) {
             if (mat.hasParameter("metallicRoughnessUvMatrix")) {
               inst.setParameter("metallicRoughnessUvMatrix", MaterialInstance.FloatElement.MAT3, uvMat, 0, 1)
             }
-            if (mat.hasParameter("roughnessFactor")) {
-              val rawR = source.roughnessFactor
-              val targetR = when (category) {
-                Category.POLISHED_METAL -> rawR.coerceIn(0.06f, 0.16f)
-                Category.BRUSHED_METAL -> rawR.coerceIn(0.24f, 0.42f)
-                Category.POWDER_COAT -> rawR.coerceIn(0.56f, 0.84f)
-                Category.CARPET -> rawR.coerceIn(0.88f, 1f)
-                Category.CONCRETE -> rawR.coerceIn(0.78f, 0.96f)
-                Category.FABRIC -> rawR.coerceIn(0.84f, 0.98f)
-                Category.LEATHER -> rawR.coerceIn(0.42f, 0.64f)
-                Category.WOOD -> rawR.coerceIn(0.44f, 0.72f)
-                Category.STONE_TILE -> rawR.coerceIn(0.34f, 0.62f)
-                Category.PLASTER -> rawR.coerceIn(0.82f, 0.96f)
-              }
-              inst.setParameter("roughnessFactor", targetR)
-            }
             modified = true
           }
 
@@ -164,50 +191,65 @@ internal class VisualizationInteriorDetail(private val engine: Engine) {
           }
         }
 
-        // Phase 2 Stage 6: Physical surface shading (sheen/fuzz, lacquer clearcoat, IOR, anisotropy).
+        // Phase 2 Stage 6: Physical surface shading (calibrated subtle sheen, lacquer clearcoat, Fresnel, anisotropy).
         var categoryShaded = false
+        val effR = source.baseColorR * (source.diffuseMean?.getOrNull(0) ?: 1f)
+        val effG = source.baseColorG * (source.diffuseMean?.getOrNull(1) ?: 1f)
+        val effB = source.baseColorB * (source.diffuseMean?.getOrNull(2) ?: 1f)
         when (category) {
           Category.FABRIC -> {
             if (mat.hasParameter("sheenColorFactor")) {
-              val sr = (source.baseColorR * 0.45f + 0.55f) * 0.44f
-              val sg = (source.baseColorG * 0.45f + 0.55f) * 0.44f
-              val sb = (source.baseColorB * 0.45f + 0.55f) * 0.44f
-              inst.setParameter("sheenColorFactor", sr, sg, sb)
-              if (mat.hasParameter("sheenRoughnessFactor")) inst.setParameter("sheenRoughnessFactor", 0.62f)
+              inst.setParameter(
+                "sheenColorFactor",
+                (effR * 0.28f + 0.06f).coerceIn(0.05f, 0.22f),
+                (effG * 0.28f + 0.06f).coerceIn(0.05f, 0.22f),
+                (effB * 0.28f + 0.06f).coerceIn(0.05f, 0.22f),
+              )
+              if (mat.hasParameter("sheenRoughnessFactor")) inst.setParameter("sheenRoughnessFactor", 0.78f)
+              categoryShaded = true
+            }
+            if (setOptionalFloat(mat, inst, 0.28f, "reflectance") || setOptionalFloat(mat, inst, 1.32f, "ior")) {
               categoryShaded = true
             }
           }
           Category.CARPET -> {
+            // Subtle albedo-tinted microfiber sheen without chalky haze or crushed shadows.
             if (mat.hasParameter("sheenColorFactor")) {
-              val sr = (source.baseColorR * 0.55f + 0.42f) * 0.34f
-              val sg = (source.baseColorG * 0.55f + 0.42f) * 0.34f
-              val sb = (source.baseColorB * 0.55f + 0.42f) * 0.34f
-              inst.setParameter("sheenColorFactor", sr, sg, sb)
-              if (mat.hasParameter("sheenRoughnessFactor")) inst.setParameter("sheenRoughnessFactor", 0.78f)
+              inst.setParameter(
+                "sheenColorFactor",
+                (effR * 0.20f + 0.04f).coerceIn(0.035f, 0.14f),
+                (effG * 0.20f + 0.04f).coerceIn(0.035f, 0.14f),
+                (effB * 0.20f + 0.04f).coerceIn(0.035f, 0.14f),
+              )
+              if (mat.hasParameter("sheenRoughnessFactor")) inst.setParameter("sheenRoughnessFactor", 0.86f)
+              categoryShaded = true
+            }
+            if (setOptionalFloat(mat, inst, 0.24f, "reflectance") || setOptionalFloat(mat, inst, 1.28f, "ior")) {
               categoryShaded = true
             }
           }
           Category.WOOD -> {
-            if (setOptionalFloat(mat, inst, 0.12f, "clearcoatFactor", "clearCoatFactor")) {
-              setOptionalFloat(mat, inst, 0.34f, "clearcoatRoughnessFactor", "clearCoatRoughnessFactor")
+            // Zero out glossy clearcoat on interior wood so bumped grain never turns into noisy SSR puddles.
+            if (setOptionalFloat(mat, inst, 0f, "clearcoatFactor", "clearCoatFactor")) {
+              categoryShaded = true
+            }
+            if (setOptionalFloat(mat, inst, 0.44f, "reflectance") || setOptionalFloat(mat, inst, 1.44f, "ior")) {
               categoryShaded = true
             }
           }
           Category.STONE_TILE -> {
-            if (setOptionalFloat(mat, inst, 0.14f, "clearcoatFactor", "clearCoatFactor")) {
-              setOptionalFloat(mat, inst, 0.28f, "clearcoatRoughnessFactor", "clearCoatRoughnessFactor")
+            if (setOptionalFloat(mat, inst, 0.50f, "reflectance") || setOptionalFloat(mat, inst, 1.50f, "ior")) {
               categoryShaded = true
             }
-            if (setOptionalFloat(mat, inst, 1.48f, "ior")) categoryShaded = true
           }
           Category.LEATHER -> {
-            if (setOptionalFloat(mat, inst, 0.16f, "clearcoatFactor", "clearCoatFactor")) {
-              setOptionalFloat(mat, inst, 0.36f, "clearcoatRoughnessFactor", "clearCoatRoughnessFactor")
+            if (setOptionalFloat(mat, inst, 0.14f, "clearcoatFactor", "clearCoatFactor")) {
+              setOptionalFloat(mat, inst, 0.34f, "clearcoatRoughnessFactor", "clearCoatRoughnessFactor")
               categoryShaded = true
             }
             if (mat.hasParameter("sheenColorFactor")) {
-              inst.setParameter("sheenColorFactor", 0.14f, 0.13f, 0.12f)
-              if (mat.hasParameter("sheenRoughnessFactor")) inst.setParameter("sheenRoughnessFactor", 0.58f)
+              inst.setParameter("sheenColorFactor", 0.08f, 0.075f, 0.07f)
+              if (mat.hasParameter("sheenRoughnessFactor")) inst.setParameter("sheenRoughnessFactor", 0.62f)
               categoryShaded = true
             }
           }
@@ -217,11 +259,14 @@ internal class VisualizationInteriorDetail(private val engine: Engine) {
             }
           }
           Category.POWDER_COAT -> {
-            // Subtle dielectric IOR only — no glossy automotive clearcoat on matte painted surfaces.
-            if (setOptionalFloat(mat, inst, 1.45f, "ior")) categoryShaded = true
+            if (setOptionalFloat(mat, inst, 0.36f, "reflectance") || setOptionalFloat(mat, inst, 1.42f, "ior")) {
+              categoryShaded = true
+            }
           }
           Category.PLASTER, Category.CONCRETE -> {
-            if (setOptionalFloat(mat, inst, 1.38f, "ior")) categoryShaded = true
+            if (setOptionalFloat(mat, inst, 0.18f, "reflectance") || setOptionalFloat(mat, inst, 1.24f, "ior")) {
+              categoryShaded = true
+            }
           }
           Category.POLISHED_METAL -> Unit
         }

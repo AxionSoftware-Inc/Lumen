@@ -37,10 +37,21 @@ internal class InteriorGiCoordinator(
     center: FloatArray,
     half: FloatArray,
     detectedWindowAngle: Double,
+    floorY: Float = center[1] - half[1],
+    ceilingY: Float = center[1] + half[1],
   ): List<InteriorWindowPortalDetector.WindowPortal> {
     windowAngle = detectedWindowAngle
-    val detected = InteriorWindowPortalDetector.detect(engine, asset, center, half, detectedWindowAngle)
+    val detected = InteriorWindowPortalDetector.detect(
+      engine = engine,
+      asset = asset,
+      roomCenter = center,
+      roomHalf = half,
+      fallbackWindowYaw = detectedWindowAngle,
+      floorY = floorY,
+      ceilingY = ceilingY,
+    )
     portals = detected
+    globalIllumination.usePortals(detected)
     return detected
   }
 
@@ -79,6 +90,7 @@ internal class InteriorGiCoordinator(
     skyTint: String,
     currentIblIntensity: Float,
     forceRebake: Boolean,
+    dominantLightDir: FloatArray = sunDirection,
     onCubemapBuilt: (Texture) -> Unit,
   ) {
     val roomCenter = bounds.center
@@ -133,9 +145,15 @@ internal class InteriorGiCoordinator(
         asset = asset,
         bounds = bounds,
         floorY = floorY,
-        sunDirection = sunDirection,
+        dominantLightDir = dominantLightDir,
         lightKey = lightKey,
         isExterior = false,
+        portals = portals,
+        fixturePositions = asset.interiorFixturePositions,
+        sunDirection = sunDirection,
+        sunStrength = sunStrength,
+        skyStrength = skyStrength,
+        preset = preset,
       )
     }.onFailure {
       Log.w("LumenSample", "Shadow cache bake failed", it)
@@ -161,6 +179,7 @@ internal class InteriorGiCoordinator(
         floorRgb = floorRgb,
         wallRgb = wallRgb,
         backdrop = backdrop,
+        portals = portals,
       )
     }.onSuccess { cubemap ->
       onCubemapBuilt(cubemap)

@@ -7,7 +7,6 @@ import 'visualization_style.dart';
 class VisualizationNavigationControls extends StatefulWidget {
   const VisualizationNavigationControls({
     required this.viewId,
-    required this.panControl,
     this.tools = const [],
     this.compact = false,
     this.inspectorOpen = false,
@@ -23,7 +22,6 @@ class VisualizationNavigationControls extends StatefulWidget {
   });
 
   final int viewId;
-  final Widget panControl;
   final List<Widget> tools;
   final bool compact;
   final bool inspectorOpen;
@@ -257,7 +255,6 @@ class _VisualizationNavigationControlsState
         ViewportDock(
           tools: [
             ...widget.tools,
-            if (!_walking && !_flying) widget.panControl,
             _toolbarButton(
               text: _walking ? 'Orbit' : 'Yurish',
               icon: _walking ? Icons.threesixty : Icons.directions_walk_rounded,

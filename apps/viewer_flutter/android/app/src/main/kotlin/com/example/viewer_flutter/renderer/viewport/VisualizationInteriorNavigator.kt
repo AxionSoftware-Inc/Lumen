@@ -98,9 +98,24 @@ internal class VisualizationInteriorNavigator(
         hx = lh[0]; hy = lh[1]; hz = lh[2]
       }
 
-      // Skip thin floor/ceiling slabs and giant outer shell wrappers.
+      val entityName = asset.getName(entity).orEmpty().lowercase()
+      if (!isExterior && (
+        entityName.contains("glass") || entityName.contains("glaz") || entityName.contains("oyna") ||
+        entityName.contains("window") || entityName.contains("curtain") || entityName.contains("parda") ||
+        entityName.contains("drape") || entityName.contains("door") || entityName.contains("eshik") ||
+        entityName.contains("ceiling") || entityName.contains("roof") || entityName.contains("floor") ||
+        entityName.contains("rug") || entityName.contains("carpet") || entityName.contains("lamp") ||
+        entityName.contains("light") || entityName.contains("chandelier") ||
+        (entityName.contains("stair") && hy > maxStepHeight)
+      )) continue
+
+      // Skip thin floor/ceiling slabs and giant outer shell wrappers or L-shaped room walls
+      // whose single axis-aligned box spans across open interior walkways.
       val isFlatSlab = hy < min(hx, hz) * 0.16f && max(hx, hz) > span * 0.25
-      val isOuterWrapper = !isExterior && hx > sceneHalf[0] * 0.65f && hz > sceneHalf[2] * 0.65f
+      val isOuterWrapper = !isExterior && (
+        (hx > sceneHalf[0] * 0.55f && hz > sceneHalf[2] * 0.55f) ||
+        (min(hx, hz) > 0.70f * heightScale && max(hx, hz) > span * 0.28)
+      )
       if (isFlatSlab || isOuterWrapper) continue
 
       // Keep obstacles that intersect human torso/leg height.
@@ -108,11 +123,11 @@ internal class VisualizationInteriorNavigator(
       val boxMaxY = (wy + hy).toDouble()
       if (boxMaxY < bodyMinY || boxMinY > bodyMaxY) continue
 
-      val isWallLike = min(hx, hz) < max(hx, hz) * 0.35f && max(hx, hz) > span * 0.12
-      val isFurniture = hx < sceneHalf[0] * 0.42f && hz < sceneHalf[2] * 0.42f &&
-        max(hx, hz) > walkRadius * 0.5
+      val isWallLike = min(hx, hz) <= 0.45f * heightScale && min(hx, hz) < max(hx, hz) * 0.28f &&
+        max(hx, hz) > span * 0.12 && boxMinY <= sceneFloorY + 0.85 * heightScale
+      val isFurniture = hx < sceneHalf[0] * 0.35f && hz < sceneHalf[2] * 0.35f &&
+        max(hx, hz) > walkRadius * 0.5 && min(hx, hz) < 2.2f * heightScale
       if (isWallLike || isFurniture) {
-        val entityName = asset.getName(entity).orEmpty().lowercase()
         val topY = (wy + hy).toDouble()
         val horizontal = hy < max(hx, hz) * 0.26f
         val namedStep = entityName.contains("stair") || entityName.contains("step") ||

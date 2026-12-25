@@ -156,8 +156,8 @@ internal class VisualizationOptics(private val engine: Engine) {
       }
       when (surface) {
         OpticalSurface.GLASS -> {
-          setParameter("roughness", 0.065f)
-          setParameter("transmission", 0.97f)
+          setParameter("roughness", 0.022f)
+          setParameter("transmission", 0.96f)
           setParameter("absorption", 1.5f, 0.32f, 0.48f)
         }
         OpticalSurface.TINTED_GLASS -> {
@@ -302,16 +302,17 @@ internal class VisualizationOptics(private val engine: Engine) {
 private const val GLASS_SHADER = OFFICE_INTERIOR_SHADER + """
   void material(inout MaterialInputs material) {
     prepareMaterial(material);
-    float fresnel = 0.04 + 0.96 * pow(1.0 - clamp(getNdotV(), 0.0, 1.0), 5.0);
+    float ndv = clamp(getNdotV(), 0.0, 1.0);
+    float fresnel = 0.055 + 0.945 * pow(1.0 - ndv, 3.8);
     bool mapped = materialParams.officeInterior > 0.5;
     float baseAlpha = mapped
-      ? clamp(1.0 - materialParams.transmission * 0.78 + fresnel * 0.42, 0.14, 0.92)
-      : clamp((1.0 - materialParams.transmission) * 0.30 + 0.02 + fresnel * 0.46, 0.03, 0.52);
-    float3 glassTint = mix(float3(0.92, 0.96, 0.99), float3(0.32, 0.44, 0.52),
+      ? clamp(1.0 - materialParams.transmission * 0.78 + fresnel * 0.44, 0.14, 0.92)
+      : clamp((1.0 - materialParams.transmission) * 0.34 + 0.04 + fresnel * 0.58, 0.05, 0.64);
+    float3 glassTint = mix(float3(0.88, 0.95, 0.99), float3(0.32, 0.44, 0.52),
       clamp(materialParams.absorption.x * 0.04, 0.0, 1.0));
-    material.baseColor = float4(glassTint * ((mapped ? 0.16 : 0.42) * baseAlpha), baseAlpha);
+    material.baseColor = float4(glassTint * ((mapped ? 0.16 : 0.48) * baseAlpha), baseAlpha);
     material.roughness = materialParams.roughness;
-    material.reflectance = 0.65;
+    material.reflectance = mapped ? 0.65 : 0.92;
     if (!mapped || materialParams.fastMotion > 0.5) {
       if (materialParams.buildingLight.x <= 0.01) return;
     }

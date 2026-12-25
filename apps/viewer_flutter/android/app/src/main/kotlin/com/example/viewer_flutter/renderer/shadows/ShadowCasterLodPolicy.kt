@@ -23,7 +23,7 @@ internal object ShadowCasterLodPolicy {
     isExterior: Boolean,
     glazingOnly: Boolean,
     passWindowLight: Boolean,
-    minorCutoff: Float = 0.22f,
+    minorCutoff: Float = 0.28f,
     exteriorMinorCutoff: Float = 0.35f,
     scratchBox: Box,
     scratchWorld: FloatArray,

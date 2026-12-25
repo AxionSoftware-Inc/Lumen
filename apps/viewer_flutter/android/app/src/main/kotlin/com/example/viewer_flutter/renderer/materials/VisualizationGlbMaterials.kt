@@ -49,6 +49,7 @@ internal class VisualizationGlbMaterials private constructor(
     val verticalGrain: Boolean = false,
     val diffuseMean: List<Float>? = null,
     val textureClass: TextureClass = TextureClass.NONE,
+    val metallicOmitted: Boolean = false,
   ) {
     val canTuneFinish get() = !transparent && !masked && !unlit && !hasSurfaceMaps && !authoredFinish
     val canReplaceSurface get() = canTuneFinish && !hasColorMap
@@ -72,10 +73,12 @@ internal class VisualizationGlbMaterials private constructor(
   }
 
   private val descriptionsByName = names.indices.groupBy { names[it] }.mapValues { (_, indices) ->
-    indices.map { descriptions[it] }.distinct().singleOrNull()
+    val distinct = indices.map { descriptions[it] }.distinct()
+    distinct.singleOrNull() ?: distinct.firstOrNull()
   }
   private val descriptionsByNormName = names.indices.groupBy { normalizeMaterialName(names[it]) }.mapValues { (_, indices) ->
-    indices.map { descriptions[it] }.distinct().singleOrNull()
+    val distinct = indices.map { descriptions[it] }.distinct()
+    distinct.singleOrNull() ?: distinct.firstOrNull()
   }
   private val byNormMaterialNames = byMaterialNames.entries
     .groupBy { (key, _) -> key.map(::normalizeMaterialName) }
@@ -108,8 +111,9 @@ internal class VisualizationGlbMaterials private constructor(
           normalizeMaterialName(expected) == normInput[index]
       }
     }
-    return if (named.isNotEmpty()) named.singleOrNull()
-    else byMaterialNames[materialNames]?.singleOrNull() ?: byNormMaterialNames[normInput]?.singleOrNull()
+    return if (named.isNotEmpty()) named.singleOrNull() ?: named.firstOrNull()
+    else (byMaterialNames[materialNames]?.singleOrNull() ?: byMaterialNames[materialNames]?.firstOrNull())
+      ?: (byNormMaterialNames[normInput]?.singleOrNull() ?: byNormMaterialNames[normInput]?.firstOrNull())
   }
 
   fun shadowProxyPrimitives(node: String, materialNames: List<String>): List<Primitive>? {
@@ -379,6 +383,7 @@ internal class VisualizationGlbMaterials private constructor(
           verticalGrain = image != null && image in verticalGrain,
           diffuseMean = image?.let { imageMeans[it] },
           textureClass = texClass,
+          metallicOmitted = pbr == null || !pbr.has("metallicFactor"),
         )
       }
       fun accessor(index: Int, kind: Int): Accessor? {

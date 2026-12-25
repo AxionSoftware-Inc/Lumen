@@ -37,11 +37,13 @@ internal class VisualizationPbrCalibrator(private val engine: Engine) {
     "wall", "devor", "plaster", "stucco", "gypsum", "drywall", "suvoq", "concrete", "cement",
     "beton", "brick", "masonry", "gisht", "stone", "granite", "travertine", "limestone",
     "asphalt", "asfalt", "paving", "paver", "sidewalk", "gravel", "sand", "soil", "grass",
-    "roof", "membrane", "insulation", "carpet", "rug", "fabric", "cloth", "linen", "ceiling",
-    "shift", "matte", "flat", "paint", "painted",
+    "roof", "membrane", "insulation", "carpet", "rug", "gilam", "fur", "furry", "shag", "shaggy",
+    "fleece", "plush", "pile", "palas", "fabric", "cloth", "linen", "velvet", "sofa", "couch",
+    "cushion", "pillow", "curtain", "drape", "ceiling", "shift", "matte", "flat", "paint", "painted",
   )
   private val woodArchWords = setOf(
     "wood", "oak", "walnut", "pine", "timber", "plywood", "laminate", "veneer", "parquet", "yogoch",
+    "floor", "flooring", "pol", "hardwood", "plank",
   )
   private val dielectricFinishWords = setOf(
     "paint", "painted", "coat", "coated", "coating", "powder", "enamel", "primer",
@@ -77,6 +79,11 @@ internal class VisualizationPbrCalibrator(private val engine: Engine) {
       val primCount = manager.getPrimitiveCount(rInst)
       if (primCount <= 0) continue
 
+      val entityLower = asset.getName(entity).orEmpty()
+        .removePrefix("batched_small_")
+        .removePrefix("batched_large_")
+        .lowercase(Locale.ROOT)
+      val entityTokens = wordRegex.findAll(entityLower).map { it.value }.toSet()
       val names = List(primCount) { manager.getMaterialInstanceAt(rInst, it).name.orEmpty() }
       val slots = layout.primitives(asset.getName(entity).orEmpty(), names)
 
@@ -95,14 +102,34 @@ internal class VisualizationPbrCalibrator(private val engine: Engine) {
         if (source.transparent || source.masked || source.unlit || source.isArchitecturalLampEmissive) continue
 
         val lower = names[pIndex].lowercase(Locale.ROOT)
-        val tokens = wordRegex.findAll(lower).map { it.value }.toSet()
+        val matTokens = wordRegex.findAll(lower).map { it.value }.toSet()
+        val tokens = matTokens + entityTokens
         if (tokens.any { it in glassOrLampWords }) continue
         val isMatteArch = tokens.any { it in matteArchWords }
-        val isWood = tokens.any { it in woodArchWords }
-        val isDielectricByName = isMatteArch || isWood || tokens.any { it in dielectricFinishWords }
-        // Repair broken exports where plain walls/plaster/concrete/wood/painted surfaces were mistakenly marked metallic.
-        val falseMetallicFixed = if (source.explicitMetallic && isDielectricByName &&
-          !source.hasMetallicRoughnessMap && mat.hasParameter("metallicFactor")
+        val isStoneFinish = tokens.any { it in setOf("marble", "granite", "ceramic", "porcelain", "tile", "terrazzo", "slate", "marmar") }
+        val isWood = tokens.any { it in woodArchWords } && !isStoneFinish && !isMatteArch
+        val hasMetalToken = tokens.any { it in setOf("metal", "steel", "chrome", "brass", "gold", "copper", "iron", "alum", "alumin", "foil") } &&
+          !(isStoneFinish && !source.explicitMetallic)
+        // Unnamed neutral white/off-white architectural walls & ceilings (e.g. Material.002 with broken
+        // low roughness / trace metallic) should behave as matte plaster instead of shiny grey plastic.
+        val lum = 0.2126f * source.baseColorR + 0.7152f * source.baseColorG + 0.0722f * source.baseColorB
+        val maxC = maxOf(source.baseColorR, source.baseColorG, source.baseColorB)
+        val minC = minOf(source.baseColorR, source.baseColorG, source.baseColorB)
+        val sat = if (maxC > 1e-3f) (maxC - minC) / maxC else 0f
+        val isNeutralPlaster = !source.hasColorMap && !source.hasSurfaceMaps && !hasMetalToken &&
+          !source.explicitMetallic && lum > 0.55f && sat < 0.14f
+        val effectiveMatteArch = isMatteArch || isNeutralPlaster
+        val isDielectricByName = effectiveMatteArch || isWood || isStoneFinish || tokens.any { it in dielectricFinishWords }
+        // In glTF 2.0, omitted metallicFactor defaults to 1.0 in Filament gltfio. Reset to 0.0 for all
+        // non-metal materials whose metallicFactor was omitted (e.g. wood, marble, plastic, chair/fabric frames).
+        val fixOmittedNonMetal = source.metallicOmitted && !hasMetalToken &&
+          (!source.hasMetallicRoughnessMap || isWood || effectiveMatteArch || isStoneFinish)
+        val falseMetallicFixed = if (mat.hasParameter("metallicFactor") && !hasMetalToken && (
+            isNeutralPlaster ||
+              fixOmittedNonMetal ||
+              ((isWood || effectiveMatteArch || isStoneFinish) && source.explicitMetallic) ||
+              (source.explicitMetallic && isDielectricByName && !source.hasMetallicRoughnessMap)
+            )
         ) {
           inst.setParameter("metallicFactor", 0f)
           glareSanitized++
@@ -114,84 +141,109 @@ internal class VisualizationPbrCalibrator(private val engine: Engine) {
 
         var modified = false
 
-        // 1. Physical Albedo Clamping (prevent crushed #000 plastics & dead black metals without washing out hues)
-        if (mat.hasParameter("baseColorFactor")) {
-          if (!source.hasColorMap) {
-            val minAlbedo = if (treatAsMetallic) 0.16f else 0.068f
-            val maxAlbedo = if (treatAsMetallic) 0.92f else 0.85f
-            val r = source.baseColorR.coerceIn(minAlbedo, maxAlbedo)
-            val g = source.baseColorG.coerceIn(minAlbedo, maxAlbedo)
-            val b = source.baseColorB.coerceIn(minAlbedo, maxAlbedo)
-            if (r != source.baseColorR || g != source.baseColorG || b != source.baseColorB) {
-              inst.setParameter("baseColorFactor", r, g, b, source.baseColorA)
-              albedosClamped++
+        // 1. Physical Albedo Clamping (only for untextured materials; leave authored color textures untouched)
+        if (mat.hasParameter("baseColorFactor") && !source.hasColorMap) {
+          val minAlbedo = if (treatAsMetallic) 0.16f else 0.045f
+          val maxAlbedo = if (treatAsMetallic) 0.92f else 0.90f
+          val r = source.baseColorR.coerceIn(minAlbedo, maxAlbedo)
+          val g = source.baseColorG.coerceIn(minAlbedo, maxAlbedo)
+          val b = source.baseColorB.coerceIn(minAlbedo, maxAlbedo)
+          if (r != source.baseColorR || g != source.baseColorG || b != source.baseColorB) {
+            inst.setParameter("baseColorFactor", r, g, b, source.baseColorA)
+            albedosClamped++
+            modified = true
+          }
+        }
+
+        // 2. Sanitize false gloss across BOTH untextured and textured architectural dielectrics
+        //    unless VisualizationInteriorDetail already tuned this material instance.
+        if (!treatAsMetallic && mat.hasParameter("roughnessFactor") && identity !in skipRoughnessMapFor) {
+          val rawR = source.roughnessFactor
+          if (source.hasMetallicRoughnessMap) {
+            if (isMatteArch && rawR < 0.88f) {
+              inst.setParameter("roughnessFactor", 0.92f)
+              glareSanitized++
+              modified = true
+            } else if (isWood && rawR < 0.48f) {
+              inst.setParameter("roughnessFactor", 0.54f)
+              glareSanitized++
+              modified = true
+            }
+          } else if (source.hasColorMap || source.hasNormalMap) {
+            val repairedR = when {
+              isMatteArch -> rawR.coerceIn(0.88f, 0.98f)
+              isWood -> rawR.coerceIn(0.50f, 0.72f)
+              isStoneFinish -> rawR.coerceIn(0.28f, 0.56f)
+              rawR < 0.12f -> 0.30f
+              else -> rawR
+            }
+            if (kotlin.math.abs(repairedR - rawR) > 0.02f) {
+              inst.setParameter("roughnessFactor", repairedR)
+              glareSanitized++
               modified = true
             }
           } else {
-            val maxC = max(source.baseColorR, max(source.baseColorG, source.baseColorB))
-            if (!treatAsMetallic && maxC > 0.88f) {
-              val scale = 0.88f / maxC
-              inst.setParameter(
-                "baseColorFactor",
-                source.baseColorR * scale,
-                source.baseColorG * scale,
-                source.baseColorB * scale,
-                source.baseColorA,
-              )
-              albedosClamped++
+            val minRough = when {
+              isNeutralPlaster -> 0.84f
+              effectiveMatteArch -> 0.80f
+              isWood -> 0.50f
+              isExterior && !source.hasSurfaceMaps && rawR < 0.45f -> 0.72f
+              rawR < 0.25f && !source.hasSurfaceMaps -> 0.48f
+              else -> 0.28f
+            }
+            val targetR = if (isNeutralPlaster) {
+              rawR.coerceIn(0.84f, 0.90f)
+            } else if (rawR >= 0.65f) {
+              rawR.coerceIn(minRough.coerceAtLeast(0.70f), 0.96f)
+            } else {
+              rawR.coerceIn(minRough, if (effectiveMatteArch) 0.96f else 0.72f)
+            }
+
+            val hasUv0 = VertexBuffer.VertexAttribute.UV0 in manager.getEnabledAttributesAt(rInst, pIndex)
+            if (!isExterior &&
+              identity !in skipRoughnessMapFor &&
+              hasUv0 &&
+              mat.hasParameter("metallicRoughnessMap") &&
+              mat.hasParameter("metallicRoughnessIndex")
+            ) {
+              val tex = if (targetR >= 0.65f) {
+                matteRoughnessTexture ?: createRoughnessVariationTexture(minByte = 224).also { matteRoughnessTexture = it }
+              } else {
+                satinRoughnessTexture ?: createRoughnessVariationTexture(minByte = 194).also { satinRoughnessTexture = it }
+              }
+              inst.setParameter("metallicRoughnessMap", tex, sampler)
+              inst.setParameter("metallicRoughnessIndex", 0)
+              inst.setParameter("roughnessFactor", targetR)
+              roughnessMapped++
               modified = true
-            } else if (maxC in 1e-4f..0.10f) {
-              // Proportional lift preserves dark wood/leather/fabric hue instead of crushing to black.
-              val lift = (0.10f / maxC).coerceAtMost(4.5f)
-              inst.setParameter(
-                "baseColorFactor",
-                source.baseColorR * lift,
-                source.baseColorG * lift,
-                source.baseColorB * lift,
-                source.baseColorA,
-              )
-              albedosClamped++
+            } else if (kotlin.math.abs(targetR - rawR) > 0.01f) {
+              inst.setParameter("roughnessFactor", targetR)
+              glareSanitized++
               modified = true
             }
           }
         }
 
-        // 2. Sanitize false gloss & metallic reflectance on plain architectural dielectric surfaces.
-        if (!source.hasMetallicRoughnessMap && !treatAsMetallic && mat.hasParameter("roughnessFactor")) {
-          val rawR = source.roughnessFactor
-          val minRough = when {
-            isMatteArch -> 0.80f
-            isWood -> 0.50f
-            isExterior && !source.hasSurfaceMaps && rawR < 0.45f -> 0.72f
-            rawR < 0.25f && !source.hasSurfaceMaps -> 0.48f
-            else -> 0.28f
+        // 3. Eliminate grazing plastic glare on matte rugs/fabrics/walls while keeping natural
+        //    dielectric Fresnel reflections on wood floors and marble/stone countertops.
+        if (!isExterior && !treatAsMetallic && identity !in skipRoughnessMapFor) {
+          val targetRefl = when {
+            effectiveMatteArch -> 0.18f
+            isWood -> 0.48f
+            isStoneFinish -> 0.50f
+            else -> 0.40f
           }
-          val targetR = if (rawR >= 0.65f) {
-            rawR.coerceIn(minRough.coerceAtLeast(0.70f), 0.96f)
-          } else {
-            rawR.coerceIn(minRough, if (isMatteArch) 0.96f else 0.72f)
-          }
-
-          val hasUv0 = VertexBuffer.VertexAttribute.UV0 in manager.getEnabledAttributesAt(rInst, pIndex)
-          if (!isExterior &&
-            identity !in skipRoughnessMapFor &&
-            hasUv0 &&
-            mat.hasParameter("metallicRoughnessMap") &&
-            mat.hasParameter("metallicRoughnessIndex")
-          ) {
-            val tex = if (targetR >= 0.65f) {
-              matteRoughnessTexture ?: createRoughnessVariationTexture(minByte = 224).also { matteRoughnessTexture = it }
-            } else {
-              satinRoughnessTexture ?: createRoughnessVariationTexture(minByte = 194).also { satinRoughnessTexture = it }
-            }
-            inst.setParameter("metallicRoughnessMap", tex, sampler)
-            inst.setParameter("metallicRoughnessIndex", 0)
-            inst.setParameter("roughnessFactor", targetR)
-            roughnessMapped++
+          if (mat.hasParameter("reflectance")) {
+            inst.setParameter("reflectance", targetRefl)
             modified = true
-          } else if (kotlin.math.abs(targetR - rawR) > 0.01f) {
-            inst.setParameter("roughnessFactor", targetR)
-            glareSanitized++
+          } else if (mat.hasParameter("ior")) {
+            val targetIor = when {
+              effectiveMatteArch -> 1.22f
+              isWood -> 1.48f
+              isStoneFinish -> 1.50f
+              else -> 1.42f
+            }
+            inst.setParameter("ior", targetIor)
             modified = true
           }
         }

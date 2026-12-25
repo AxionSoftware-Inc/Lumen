@@ -124,7 +124,15 @@ class _VisualizationProjectItem {
       };
 }
 
-enum _ViewportInspector { lighting, materials, library, floors, move, presentation }
+enum _ViewportInspector {
+  lighting,
+  environment,
+  materials,
+  library,
+  floors,
+  move,
+  presentation,
+}
 
 class _VisualizationSamplePage extends StatefulWidget {
   const _VisualizationSamplePage({
@@ -147,22 +155,14 @@ class _VisualizationSamplePageState extends State<_VisualizationSamplePage> {
   static const List<_VisualizationProjectItem> _bundledProjects =
       <_VisualizationProjectItem>[
     _VisualizationProjectItem(
-      id: 'interior',
+      id: 'interyer1',
       title: 'Interyer 1',
-      subtitle: 'Zamonaviy oshxona va yashash xonasi interyeri',
+      subtitle:
+          'Yuqori sifatli Lumen paketi — zamonaviy oshxona va yashash xonasi',
       category: 'Interyer',
-      sizeLabel: '25.5 MB',
+      sizeLabel: '120.1 MB',
       isExterior: false,
-      assetPath: 'assets/visualization/interior.glb',
-    ),
-    _VisualizationProjectItem(
-      id: 'interior2',
-      title: 'Interyer 2',
-      subtitle: 'Yorug‘ yog‘och va zamonaviy mebel interyeri',
-      category: 'Interyer',
-      sizeLabel: '8.9 MB',
-      isExterior: false,
-      assetPath: 'assets/visualization/interior2.glb',
+      assetPath: 'assets/visualization/interyer1.lumenpkg',
     ),
     _VisualizationProjectItem(
       id: 'interior3',
@@ -219,7 +219,6 @@ class _VisualizationSamplePageState extends State<_VisualizationSamplePage> {
   double _exportProgress = 0.0;
   String _exportResolution = '1080p';
   int _exportDuration = 10;
-  bool _panMode = false;
   int? _visualizationViewId;
   MethodChannel? _materialChannel;
   bool get _materialsOpen => _inspector == _ViewportInspector.materials;
@@ -276,7 +275,8 @@ class _VisualizationSamplePageState extends State<_VisualizationSamplePage> {
 
   Future<void> _syncOrbitPreferences() async {
     try {
-      await _lightingChannel.invokeMethod<void>('setOrbitPreferences', <String, Object>{
+      await _lightingChannel
+          .invokeMethod<void>('setOrbitPreferences', <String, Object>{
         'orbitMode': widget.settings.orbitMode,
         'orbitSensitivity': widget.settings.orbitSensitivity,
         'invertZoom': widget.settings.invertZoom,
@@ -295,7 +295,6 @@ class _VisualizationSamplePageState extends State<_VisualizationSamplePage> {
       _presentationMode = false;
       _exportingVideo = false;
       _exportCooling = false;
-      _panMode = false;
       _visualizationViewId = null;
       _materialSelection = null;
       _materialError = null;
@@ -494,14 +493,6 @@ class _VisualizationSamplePageState extends State<_VisualizationSamplePage> {
     setState(() => _activeProject = null);
   }
 
-  Widget _panControl(bool compact) => ViewportTool(
-        label: _panMode ? 'Orbit' : 'Pan',
-        icon: _panMode ? Icons.threesixty : Icons.open_with_rounded,
-        selected: _panMode,
-        compact: compact,
-        onPressed: _exportingVideo ? null : _togglePanMode,
-      );
-
   @override
   void dispose() {
     _lightingPreviewTimer?.cancel();
@@ -575,8 +566,8 @@ class _VisualizationSamplePageState extends State<_VisualizationSamplePage> {
       moveSelected: _libraryMoveSelected,
     );
     try {
-      final snap =
-          await _navChannel?.invokeMapMethod<Object?, Object?>('libraryGetState');
+      final snap = await _navChannel
+          ?.invokeMapMethod<Object?, Object?>('libraryGetState');
       if (mounted && snap != null) {
         setState(() => _libraryState = LibraryStateSnapshot.fromMap(snap));
       }
@@ -753,6 +744,14 @@ class _VisualizationSamplePageState extends State<_VisualizationSamplePage> {
     }
   }
 
+  Future<void> _applyTreeHeight(double height) async {
+    try {
+      await _lightingChannel.invokeMethod<void>('setTreeHeight', height);
+    } on MissingPluginException {
+      // The platform view can be disposed while adjusting tree height.
+    }
+  }
+
   Future<void> _applyTreeFamily(String family) async {
     try {
       await _lightingChannel.invokeMethod<void>('setTreeFamily', family);
@@ -857,7 +856,8 @@ class _VisualizationSamplePageState extends State<_VisualizationSamplePage> {
     final now = DateTime.now();
     if (!force && now.difference(_lastMovePush).inMilliseconds < 24) return;
     _lastMovePush = now;
-    unawaited(_navChannel?.invokeMethod<void>('setModelTransform', <String, Object>{
+    unawaited(
+        _navChannel?.invokeMethod<void>('setModelTransform', <String, Object>{
       'x': _modelX,
       'y': _modelY,
       'z': _modelZ,
@@ -868,8 +868,8 @@ class _VisualizationSamplePageState extends State<_VisualizationSamplePage> {
 
   Future<void> _snapModelToGround() async {
     try {
-      final info =
-          await _navChannel?.invokeMapMethod<Object?, Object?>('snapModelToGround');
+      final info = await _navChannel
+          ?.invokeMapMethod<Object?, Object?>('snapModelToGround');
       if (mounted && info != null) _applyModelTransformMap(info);
     } catch (_) {}
   }
@@ -880,19 +880,6 @@ class _VisualizationSamplePageState extends State<_VisualizationSamplePage> {
           ?.invokeMapMethod<Object?, Object?>('resetModelTransform');
       if (mounted && info != null) _applyModelTransformMap(info);
     } catch (_) {}
-  }
-
-  Future<void> _togglePanMode() async {
-    final active = _activeProject;
-    final next = !_panMode;
-    try {
-      await _lightingChannel.invokeMethod<void>('setPanMode', next);
-      if (mounted && _activeProject == active) {
-        setState(() => _panMode = next);
-      }
-    } on MissingPluginException {
-      // The platform view is still opening or has closed.
-    }
   }
 
   void _showToast(String message) {
@@ -990,6 +977,7 @@ class _VisualizationSamplePageState extends State<_VisualizationSamplePage> {
     final tools = <Widget>[
       for (final (inspector, label, icon) in [
         (_ViewportInspector.lighting, 'Yoritish', Icons.wb_sunny_outlined),
+        (_ViewportInspector.environment, 'Muhit', Icons.landscape_outlined),
         (_ViewportInspector.materials, 'Materiallar', Icons.palette_outlined),
         (_ViewportInspector.library, 'Kutubxona', Icons.weekend_outlined),
         (_ViewportInspector.floors, 'Qavatlar', Icons.stairs_outlined),
@@ -1003,7 +991,7 @@ class _VisualizationSamplePageState extends State<_VisualizationSamplePage> {
           onPressed: _exportingVideo ? null : () => _toggleInspector(inspector),
         ),
       ViewportTool(
-        label: 'Clay',
+        label: 'Oq maket',
         icon: Icons.contrast_rounded,
         compact: compact,
         selected: _lighting.clayRender,
@@ -1025,6 +1013,7 @@ class _VisualizationSamplePageState extends State<_VisualizationSamplePage> {
       _ViewportInspector.lighting => VisualizationLightingPanel(
           values: _lighting,
           exterior: active.isExterior,
+          environmentOnly: false,
           onPreview: _previewLighting,
           onCommit: _commitLighting,
           onGround: (ground) => unawaited(_applyGround(ground)),
@@ -1037,6 +1026,26 @@ class _VisualizationSamplePageState extends State<_VisualizationSamplePage> {
           onWind: (config) => unawaited(_applyWind(config)),
           onGrass: (config) => unawaited(_applyGrass(config)),
           onTreeDensity: (d) => unawaited(_applyTreeDensity(d)),
+          onTreeHeight: (h) => unawaited(_applyTreeHeight(h)),
+          onTreeFamily: (f) => unawaited(_applyTreeFamily(f)),
+        ),
+      _ViewportInspector.environment => VisualizationLightingPanel(
+          values: _lighting,
+          exterior: active.isExterior,
+          environmentOnly: true,
+          onPreview: _previewLighting,
+          onCommit: _commitLighting,
+          onGround: (ground) => unawaited(_applyGround(ground)),
+          onBackgroundCity: (enabled) =>
+              unawaited(_applyBackgroundCity(enabled)),
+          onCityConfig: (config) => unawaited(_applyCityConfig(config)),
+          onClayRender: (enabled) => unawaited(_setClayRender(enabled)),
+          onInteriorBackdrop: (mode) => unawaited(
+              _lightingChannel.invokeMethod<void>('setInteriorBackdrop', mode)),
+          onWind: (config) => unawaited(_applyWind(config)),
+          onGrass: (config) => unawaited(_applyGrass(config)),
+          onTreeDensity: (d) => unawaited(_applyTreeDensity(d)),
+          onTreeHeight: (h) => unawaited(_applyTreeHeight(h)),
           onTreeFamily: (f) => unawaited(_applyTreeFamily(f)),
         ),
       _ViewportInspector.materials => VisualizationMaterialPanel(
@@ -1103,8 +1112,8 @@ class _VisualizationSamplePageState extends State<_VisualizationSamplePage> {
             if (mounted && snap != null) _applyLibraryStateMap(snap);
           }()),
           onPlaceShowcase: () => unawaited(() async {
-            final snap = await _navChannel?.invokeMapMethod<Object?, Object?>(
-                'libraryPlaceShowcase');
+            final snap = await _navChannel
+                ?.invokeMapMethod<Object?, Object?>('libraryPlaceShowcase');
             if (mounted && snap != null) _applyLibraryStateMap(snap);
           }()),
           onDragActivity: _setLibraryDrag,
@@ -1129,15 +1138,15 @@ class _VisualizationSamplePageState extends State<_VisualizationSamplePage> {
             if (mounted && snap != null) _applyLibraryStateMap(snap);
           }()),
           onDuplicateSelected: () => unawaited(() async {
-            final snap = await _navChannel?.invokeMapMethod<Object?, Object?>(
-                'libraryDuplicateSelected');
+            final snap = await _navChannel
+                ?.invokeMapMethod<Object?, Object?>('libraryDuplicateSelected');
             if (mounted && snap != null) _applyLibraryStateMap(snap);
           }()),
           onDeleteSelected: () => unawaited(() async {
             setState(() => _libraryMoveSelected = false);
             await _syncLibraryMode(moveSelected: false);
-            final snap = await _navChannel?.invokeMapMethod<Object?, Object?>(
-                'libraryDeleteSelected');
+            final snap = await _navChannel
+                ?.invokeMapMethod<Object?, Object?>('libraryDeleteSelected');
             if (mounted && snap != null) _applyLibraryStateMap(snap);
           }()),
           onClearSelection: () => unawaited(() async {
@@ -1232,11 +1241,10 @@ class _VisualizationSamplePageState extends State<_VisualizationSamplePage> {
           Align(
             alignment: Alignment.bottomCenter,
             child: _visualizationViewId == null
-                ? ViewportDock(tools: [_panControl(compact)])
+                ? const SizedBox.shrink()
                 : VisualizationNavigationControls(
                     key: ValueKey<int>(_visualizationViewId!),
                     viewId: _visualizationViewId!,
-                    panControl: _panControl(compact),
                     tools: const [],
                     compact: compact,
                     inspectorOpen: inspector != null,
@@ -1290,8 +1298,7 @@ class _VisualizationSamplePageState extends State<_VisualizationSamplePage> {
   }
 
   Widget _movePanel() {
-    String fmt(double v) =>
-        '${v >= 0 ? '+' : ''}${v.toStringAsFixed(1)} m';
+    String fmt(double v) => '${v >= 0 ? '+' : ''}${v.toStringAsFixed(1)} m';
     final hasChange = _modelX.abs() > 0.01 ||
         _modelY.abs() > 0.01 ||
         _modelZ.abs() > 0.01 ||
@@ -1457,8 +1464,8 @@ class _VisualizationSamplePageState extends State<_VisualizationSamplePage> {
                 ),
                 const SizedBox(height: 8),
                 OutlinedButton.icon(
-                  onPressed: () =>
-                      unawaited(_setFloorExplode(_floorExplode >= 0.5 ? 0.0 : 1.0)),
+                  onPressed: () => unawaited(
+                      _setFloorExplode(_floorExplode >= 0.5 ? 0.0 : 1.0)),
                   icon: Icon(
                     _floorExplode >= 0.5
                         ? Icons.layers_clear_outlined
@@ -1528,7 +1535,8 @@ class _VisualizationSamplePageState extends State<_VisualizationSamplePage> {
       await _projectStore.delete(project);
       if (!mounted) return;
       setState(() {
-        _savedProjects = _savedProjects.where((p) => p.id != project.id).toList();
+        _savedProjects =
+            _savedProjects.where((p) => p.id != project.id).toList();
       });
       _showToast('Loyiha o‘chirildi.');
     } catch (_) {
@@ -1672,10 +1680,32 @@ class _VisualizationSamplePageState extends State<_VisualizationSamplePage> {
           final name = LumenModelImporter.stripExtension(selected.name);
           final lower = name.toLowerCase();
           final exterior = ![
-            'interior', 'interyer', 'apartment', 'bedroom', 'room', 'xona',
-            'oshxona', 'mehmonxona', 'zal', 'office', 'ofis', 'kitchen',
-            'living', 'lobby', 'salon', 'hall', 'showroom', 'studio', 'kabinet',
-            'cafe', 'kafe', 'shop', 'store', 'boutique', 'reception', 'corridor',
+            'interior',
+            'interyer',
+            'apartment',
+            'bedroom',
+            'room',
+            'xona',
+            'oshxona',
+            'mehmonxona',
+            'zal',
+            'office',
+            'ofis',
+            'kitchen',
+            'living',
+            'lobby',
+            'salon',
+            'hall',
+            'showroom',
+            'studio',
+            'kabinet',
+            'cafe',
+            'kafe',
+            'shop',
+            'store',
+            'boutique',
+            'reception',
+            'corridor',
           ].any(lower.contains);
           return await _projectStore.create(
             name: name.isEmpty
@@ -1789,10 +1819,32 @@ class _VisualizationSamplePageState extends State<_VisualizationSamplePage> {
         if (name.isEmpty || path.isEmpty) continue;
         final lower = name.toLowerCase();
         final isExterior = ![
-          'interior', 'interyer', 'apartment', 'bedroom', 'room', 'xona',
-          'oshxona', 'mehmonxona', 'zal', 'office', 'ofis', 'kitchen',
-          'living', 'lobby', 'salon', 'hall', 'showroom', 'studio', 'kabinet',
-          'cafe', 'kafe', 'shop', 'store', 'boutique', 'reception', 'corridor',
+          'interior',
+          'interyer',
+          'apartment',
+          'bedroom',
+          'room',
+          'xona',
+          'oshxona',
+          'mehmonxona',
+          'zal',
+          'office',
+          'ofis',
+          'kitchen',
+          'living',
+          'lobby',
+          'salon',
+          'hall',
+          'showroom',
+          'studio',
+          'kabinet',
+          'cafe',
+          'kafe',
+          'shop',
+          'store',
+          'boutique',
+          'reception',
+          'corridor',
         ].any(lower.contains);
         final isPkg = lower.endsWith('.lumenpkg');
         final mb = (bytes / (1024 * 1024)).toStringAsFixed(1);
@@ -1848,13 +1900,16 @@ class _VisualizationSamplePageState extends State<_VisualizationSamplePage> {
                   viewType: 'lumen/visualization_sample',
                   surfaceFactory: (context, controller) => AndroidViewSurface(
                     controller: controller as AndroidViewController,
-                    gestureRecognizers: const <Factory<OneSequenceGestureRecognizer>>{
-                      Factory<OneSequenceGestureRecognizer>(EagerGestureRecognizer.new),
+                    gestureRecognizers: const <Factory<
+                        OneSequenceGestureRecognizer>>{
+                      Factory<OneSequenceGestureRecognizer>(
+                          EagerGestureRecognizer.new),
                     },
                     hitTestBehavior: PlatformViewHitTestBehavior.opaque,
                   ),
                   onCreatePlatformView: (params) {
-                    final controller = PlatformViewsService.initExpensiveAndroidView(
+                    final controller =
+                        PlatformViewsService.initExpensiveAndroidView(
                       id: params.id,
                       viewType: 'lumen/visualization_sample',
                       layoutDirection: TextDirection.ltr,

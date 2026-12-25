@@ -147,6 +147,9 @@ internal class VisualizationEnvironment(
       "plaza" -> 3f
       "grass" -> 1f
       "sand" -> 2f
+      "rock" -> 4f
+      "clay" -> 5f
+      "soil" -> 6f
       else -> 0f
     })
     if (!includeEntourage) return
@@ -276,6 +279,10 @@ internal class VisualizationEnvironment(
 
   fun setTreeDensity(density: Float) {
     if (includeEntourage) foliageModule.setTreeDensity(density)
+  }
+
+  fun setTreeHeight(heightScale: Float) {
+    if (includeEntourage) foliageModule.setTreeHeight(heightScale)
   }
 
   fun setTreeFamily(familyId: String?) {
@@ -600,7 +607,26 @@ private const val GROUND_SHADER = SURFACE_RELIEF_SHADER + """
     slope = slope + grit.yz * (0.014 * bladeFade) + waveSlope * grassActive;
 
     highp float road = p.y - materialParams.roadEdge;
-    if (materialParams.surface > 2.5) {
+    if (materialParams.surface > 5.5) {
+      // Loose dark soil: allow a visible but not overwhelming grass overlay.
+      grassSurfaceMask = grassActive * 0.72;
+      color = mix(float3(0.18, 0.105, 0.052), float3(0.34, 0.205, 0.11), broad) * (0.84 + 0.26 * micro);
+      slope = grit.yz * 0.012;
+      roughness = 0.94;
+    } else if (materialParams.surface > 4.5) {
+      // Clay / compacted earth: warm red-brown mineral surface with sparse grass.
+      grassSurfaceMask = grassActive * 0.42;
+      color = mix(float3(0.24, 0.105, 0.052), float3(0.48, 0.235, 0.12), broad) * (0.86 + 0.22 * micro);
+      slope = grit.yz * 0.018;
+      roughness = 0.92;
+    } else if (materialParams.surface > 3.5) {
+      // Rock / gravel: cool grey fractured ground, only a trace of grass between stones.
+      grassSurfaceMask = grassActive * 0.10;
+      float3 rock = surfaceGrain(p, 7.0, pixel);
+      color = mix(float3(0.20, 0.205, 0.19), float3(0.43, 0.445, 0.42), broad) * (0.84 + 0.22 * rock.x);
+      slope = rock.yz * 0.055 + grit.yz * 0.018;
+      roughness = 0.94;
+    } else if (materialParams.surface > 2.5) {
       grassSurfaceMask = 0.0;
       color = mix(float3(0.42, 0.44, 0.45), float3(0.56, 0.58, 0.59), broad) * (0.90 + 0.18 * micro);
       slope = grit.yz * 0.003;

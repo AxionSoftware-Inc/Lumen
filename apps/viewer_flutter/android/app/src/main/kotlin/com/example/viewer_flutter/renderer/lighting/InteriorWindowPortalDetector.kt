@@ -7,16 +7,19 @@ import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.atan2
 import kotlin.math.cos
+import kotlin.math.floor
 import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.sin
+import kotlin.math.PI
 import com.example.viewer_flutter.renderer.geometry.TexturedGltfAsset
 
 /**
- * Detects interior window/glazing openings in 3D world space (center, inward normal,
- * tangent width vector, width, height, and surface area) so Window Area Portals and
- * spatial GI solvers inject diffuse sky energy across the true physical window plane.
+ * Detects interior window/glazing openings and ceiling skylights in 3D world space
+ * using material optical properties, structural gap probing, and optional name hints,
+ * so Window Area Portals and spatial GI solvers inject diffuse sky energy across the
+ * true physical openings of ANY imported 3D project.
  */
 internal object InteriorWindowPortalDetector {
   data class WindowPortal(
@@ -26,6 +29,9 @@ internal object InteriorWindowPortalDetector {
     val width: Float,
     val height: Float,
     val area: Float,
+    val isSkylight: Boolean = false,
+    val skyVisibility: Float = 1.0f,
+    val isGlazedWindow: Boolean = false,
   )
 
   private data class Candidate(
@@ -47,6 +53,10 @@ internal object InteriorWindowPortalDetector {
     "window", "oyna", "glaz", "curtain", "parda", "tulle", "vitraj", "okno", "fenetre",
   )
   private val secondaryKeywords = arrayOf("glass", "shisha", "steklo")
+  private val excludeKeywords = arrayOf(
+    "rail", "balustr", "stair", "banister", "partition", "shower",
+    "table", "shelf", "cabinet", "vase", "lamp", "mirror", "door_int", "railing",
+  )
 
   fun detect(
     engine: Engine,
@@ -54,33 +64,80 @@ internal object InteriorWindowPortalDetector {
     roomCenter: FloatArray,
     roomHalf: FloatArray,
     fallbackWindowYaw: Double,
+    floorY: Float = roomCenter[1] - roomHalf[1],
+    ceilingY: Float = roomCenter[1] + roomHalf[1],
   ): List<WindowPortal> {
     val rm = engine.renderableManager
     val tm = engine.transformManager
+    val layout = asset.materialsLayout
     val localBox = Box()
     val xform = FloatArray(16)
     val candidates = mutableListOf<Candidate>()
+    val opaqueObstacles = mutableListOf<FloatArray>()
+
+    val sectorCount = 36
+    val wallOccupied = BooleanArray(sectorCount)
+    val probeY = floorY + (ceilingY - floorY) * 0.48f
+    val probeTriangles = FloatArray(32_768 * 9)
+    var probeTriCount = 0
+    val ceilGrid = 4
+    val ceilOccupied = BooleanArray(ceilGrid * ceilGrid)
+    val ceilHalfX = (roomHalf[0] * 0.85f).coerceAtLeast(0.5f)
+    val ceilHalfZ = (roomHalf[2] * 0.85f).coerceAtLeast(0.5f)
+    val minRoomRadius = min(roomHalf[0], roomHalf[2]).coerceAtLeast(0.5f)
+    val ceilBandY = ceilingY - 0.38f
+
+    fun roomRadiusAt(angle: Double): Float {
+      val ca = abs(cos(angle)).toFloat()
+      val sa = abs(sin(angle)).toFloat()
+      val rx = if (ca > 1e-3f) roomHalf[0] / ca else Float.POSITIVE_INFINITY
+      val rz = if (sa > 1e-3f) roomHalf[2] / sa else Float.POSITIVE_INFINITY
+      return min(rx, rz).coerceAtLeast(0.5f)
+    }
+
+    fun markCeilingSpan(minX: Float, maxX: Float, minZ: Float, maxZ: Float) {
+      val x0 = (((minX - (roomCenter[0] - ceilHalfX)) / (ceilHalfX * 2f)) * ceilGrid).let { floor(it).toInt() }.coerceIn(0, ceilGrid - 1)
+      val x1 = (((maxX - (roomCenter[0] - ceilHalfX)) / (ceilHalfX * 2f)) * ceilGrid).let { floor(it).toInt() }.coerceIn(0, ceilGrid - 1)
+      val z0 = (((minZ - (roomCenter[2] - ceilHalfZ)) / (ceilHalfZ * 2f)) * ceilGrid).let { floor(it).toInt() }.coerceIn(0, ceilGrid - 1)
+      val z1 = (((maxZ - (roomCenter[2] - ceilHalfZ)) / (ceilHalfZ * 2f)) * ceilGrid).let { floor(it).toInt() }.coerceIn(0, ceilGrid - 1)
+      for (cz in z0..z1) {
+        val row = cz * ceilGrid
+        for (cx in x0..x1) {
+          ceilOccupied[row + cx] = true
+        }
+      }
+    }
 
     for (entity in asset.renderableEntities) {
       val rInst = rm.getInstance(entity)
       if (rInst == 0) continue
       val nodeName = asset.nameOf(entity).lowercase(Locale.ROOT)
+      var isExcluded = excludeKeywords.any { nodeName.contains(it) }
       var score = 0f
-      if (primaryKeywords.any { nodeName.contains(it) }) {
-        score = 2.0f
-      } else if (secondaryKeywords.any { nodeName.contains(it) }) {
-        score = 0.8f
-      }
-      val primCount = rm.getPrimitiveCount(rInst)
-      for (p in 0 until primCount) {
-        val matName = rm.getMaterialInstanceAt(rInst, p).name.orEmpty().lowercase(Locale.ROOT)
-        if (primaryKeywords.any { matName.contains(it) }) {
-          score = max(score, 2.5f)
-        } else if (secondaryKeywords.any { matName.contains(it) }) {
-          score = max(score, 0.9f)
+      if (!isExcluded) {
+        if (primaryKeywords.any { nodeName.contains(it) }) {
+          score = 2.0f
+        } else if (secondaryKeywords.any { nodeName.contains(it) }) {
+          score = 0.8f
         }
       }
-      if (score <= 0f) continue
+      val primCount = rm.getPrimitiveCount(rInst)
+      val matNames = ArrayList<String>(primCount)
+      for (p in 0 until primCount) {
+        val matName = rm.getMaterialInstanceAt(rInst, p).name.orEmpty()
+        matNames.add(matName)
+        val lower = matName.lowercase(Locale.ROOT)
+        if (excludeKeywords.any { lower.contains(it) }) {
+          isExcluded = true
+          score = 0f
+        } else if (!isExcluded) {
+          if (primaryKeywords.any { lower.contains(it) }) {
+            score = max(score, 2.5f)
+          } else if (secondaryKeywords.any { lower.contains(it) }) {
+            score = max(score, 0.9f)
+          }
+        }
+      }
 
       rm.getAxisAlignedBoundingBox(rInst, localBox)
       val lc = localBox.center
@@ -121,15 +178,94 @@ internal object InteriorWindowPortalDetector {
       val height = wMaxY - wMinY
       val spanX = wMaxX - wMinX
       val spanZ = wMaxZ - wMinZ
-      if (height < 0.45f || max(spanX, spanZ) < 0.35f) continue
-
       val cx = (wMinX + wMaxX) * 0.5f
       val cy = (wMinY + wMaxY) * 0.5f
       val cz = (wMinZ + wMaxZ) * 0.5f
       val dx = cx - roomCenter[0]
       val dz = cz - roomCenter[2]
       val dist = hypot(dx.toDouble(), dz.toDouble()).toFloat()
-      if (dist < 0.25f) continue
+
+      // Collect large opaque structural obstacles (e.g. neighboring buildings / tall walls) for 3D sky-visibility checks.
+      if (!isExcluded && score <= 0f && height >= 1.5f && max(spanX, max(height, spanZ)) >= 2.0f) {
+        opaqueObstacles.add(floatArrayOf(wMinX, wMinY, wMinZ, wMaxX, wMaxY, wMaxZ))
+      }
+
+      val entityAngle = atan2(dz.toDouble(), dx.toDouble())
+      val radAtAngle = roomRadiusAt(entityAngle)
+      val inRoomPerimeter = dist in (0.45f * radAtAngle)..(1.30f * radAtAngle)
+      // Allow tall multi-level glass curtain walls to register as openings on the active floor
+      // instead of rejecting them when their upper glazing extends above ceilingY.
+      val inRoomVertical = wMinY < ceilingY - 0.35f && wMaxY > floorY + 0.45f &&
+        (score > 0f || (cy in (floorY + 0.25f)..(ceilingY - 0.15f) && height <= (ceilingY - floorY) + 0.85f))
+
+      // Pass A (transparent/transmissive perimeter glazing) + Pass B (opaque structural occupancy probe).
+      val slots = if (layout != null) {
+        asset.giPrimitives(entity) ?: layout.primitives(asset.nameOf(entity), matNames)
+      } else {
+        null
+      }
+      if (layout != null && slots != null) {
+        val verticalArea = height * max(spanX, spanZ)
+        for (p in 0 until primCount) {
+          val prim = slots.getOrNull(p) ?: continue
+          val desc = layout.description(prim.material) ?: continue
+          val isGlazing = desc.transparent || desc.transmission
+          if (isGlazing) {
+            if (!isExcluded && inRoomPerimeter && inRoomVertical && height >= 0.45f && max(spanX, spanZ) >= 0.35f && verticalArea >= 0.65f) {
+              score = max(score, 2.4f)
+            }
+            continue
+          }
+          if (desc.masked || desc.unlit) continue
+          val mLower = matNames.getOrElse(p) { "" }.lowercase(Locale.ROOT)
+          val skipForWallRay = mLower.contains("glass") || mLower.contains("window") ||
+            mLower.contains("oyna") || mLower.contains("glaz") ||
+            mLower.contains("curtain") || mLower.contains("tulle")
+          if (prim.positions == null) continue
+          layout.forEachShadowTriangle(prim, maxTriangles = 2400) { ax, ay, az, bx, by, bz, cxT, cyT, czT ->
+            val wax = xform[0] * ax + xform[4] * ay + xform[8] * az + xform[12]
+            val way = xform[1] * ax + xform[5] * ay + xform[9] * az + xform[13]
+            val waz = xform[2] * ax + xform[6] * ay + xform[10] * az + xform[14]
+            val wbx = xform[0] * bx + xform[4] * by + xform[8] * bz + xform[12]
+            val wby = xform[1] * bx + xform[5] * by + xform[9] * bz + xform[13]
+            val wbz = xform[2] * bx + xform[6] * by + xform[10] * bz + xform[14]
+            val wcx = xform[0] * cxT + xform[4] * cyT + xform[8] * czT + xform[12]
+            val wcy = xform[1] * cxT + xform[5] * cyT + xform[9] * czT + xform[13]
+            val wcz = xform[2] * cxT + xform[6] * cyT + xform[10] * czT + xform[14]
+
+            val tMinY = min(way, min(wby, wcy))
+            val tMaxY = max(way, max(wby, wcy))
+            if (!skipForWallRay && tMinY <= probeY && tMaxY >= probeY && probeTriCount < 32_768) {
+              val base = probeTriCount * 9
+              probeTriangles[base] = wax
+              probeTriangles[base + 1] = way
+              probeTriangles[base + 2] = waz
+              probeTriangles[base + 3] = wbx
+              probeTriangles[base + 4] = wby
+              probeTriangles[base + 5] = wbz
+              probeTriangles[base + 6] = wcx
+              probeTriangles[base + 7] = wcy
+              probeTriangles[base + 8] = wcz
+              probeTriCount++
+            }
+            if (tMaxY >= ceilBandY && tMinY <= ceilingY + 0.50f) {
+              val tMinX = min(wax, min(wbx, wcx))
+              val tMaxX = max(wax, max(wbx, wcx))
+              val tMinZ = min(waz, min(wbz, wcz))
+              val tMaxZ = max(waz, max(wbz, wcz))
+              if (tMaxX >= roomCenter[0] - ceilHalfX && tMinX <= roomCenter[0] + ceilHalfX &&
+                tMaxZ >= roomCenter[2] - ceilHalfZ && tMinZ <= roomCenter[2] + ceilHalfZ
+              ) {
+                markCeilingSpan(tMinX, tMaxX, tMinZ, tMaxZ)
+              }
+            }
+          }
+        }
+      }
+
+      if (isExcluded || score <= 0f) continue
+      if (height < 0.45f || max(spanX, spanZ) < 0.35f) continue
+      if (dist < 0.25f || !inRoomPerimeter || !inRoomVertical) continue
 
       // Inward normal points from window center back into the room.
       val nx = -dx / dist
@@ -151,7 +287,7 @@ internal object InteriorWindowPortalDetector {
       val idx = merged.indexOfFirst { existing ->
         val dot = existing.nx * cand.nx + existing.nz * cand.nz
         val normalOffset = abs((cand.cx - existing.cx) * existing.nx + (cand.cz - existing.cz) * existing.nz)
-        dot > 0.85f && normalOffset < 0.75f
+        dot > 0.82f && normalOffset < 1.35f
       }
       if (idx >= 0) {
         val prev = merged[idx]
@@ -180,10 +316,15 @@ internal object InteriorWindowPortalDetector {
       }
     }
 
-    val portals = merged.mapNotNull { c ->
+    val fallbackDirX = cos(fallbackWindowYaw).toFloat()
+    val fallbackDirZ = sin(fallbackWindowYaw).toFloat()
+    val wallPortals = merged.mapNotNull { c ->
       val spanX = c.maxX - c.minX
       val spanZ = c.maxZ - c.minZ
-      val height = (c.maxY - c.minY).coerceIn(0.6f, roomHalf[1] * 2.2f)
+      val clampedMinY = max(c.minY, floorY)
+      val clampedMaxY = min(c.maxY, ceilingY)
+      val height = (clampedMaxY - clampedMinY).coerceIn(0.6f, (ceilingY - floorY).coerceAtLeast(1.8f))
+      val cyClamped = (clampedMinY + clampedMaxY) * 0.5f
       // Tangent right in XZ plane perpendicular to horizontal inwardNormal.
       val tx = -c.nz
       val tz = c.nx
@@ -192,17 +333,143 @@ internal object InteriorWindowPortalDetector {
       val area = width * height
       if (area < 0.35f) return@mapNotNull null
       WindowPortal(
-        center = floatArrayOf(c.cx, c.cy, c.cz),
+        center = floatArrayOf(c.cx, cyClamped, c.cz),
         inwardNormal = floatArrayOf(c.nx, 0f, c.nz),
         tangentRight = floatArrayOf(tx, 0f, tz),
         width = width,
         height = height,
         area = area,
+        isSkylight = false,
+        isGlazedWindow = true,
       )
-    }.sortedByDescending { it.area }.take(2)
+    }.toMutableList()
 
-    val result = if (portals.isNotEmpty()) {
-      portals
+    // Pass B structural perimeter gap scan via exact 36-ray horizontal raycast at probeY.
+    if (probeTriCount > 0) {
+      val sectorStep = (2.0 * PI) / sectorCount
+      for (s in 0 until sectorCount) {
+        val ang = s * sectorStep
+        val rdx = cos(ang).toFloat()
+        val rdz = sin(ang).toFloat()
+        val maxT = roomRadiusAt(ang) * 1.15f
+        var hit = false
+        for (ti in 0 until probeTriCount) {
+          val base = ti * 9
+          if (rayIntersectsTriangleHoriz(
+              roomCenter[0], probeY, roomCenter[2],
+              rdx, rdz,
+              probeTriangles[base], probeTriangles[base + 1], probeTriangles[base + 2],
+              probeTriangles[base + 3], probeTriangles[base + 4], probeTriangles[base + 5],
+              probeTriangles[base + 6], probeTriangles[base + 7], probeTriangles[base + 8],
+              0.4f, maxT,
+            )
+          ) {
+            hit = true
+            break
+          }
+        }
+        wallOccupied[s] = hit
+      }
+    }
+
+    // ALWAYS runs alongside Pass A so wide-open sky facades are discovered even alongside glazing.
+    if (wallOccupied.any { it }) {
+      val runs = mutableListOf<Pair<Int, Int>>() // (startSector, length)
+      val visited = BooleanArray(sectorCount)
+      for (start in 0 until sectorCount) {
+        if (wallOccupied[start] || visited[start]) continue
+        val prev = (start - 1 + sectorCount) % sectorCount
+        if (!wallOccupied[prev]) continue
+        var len = 0
+        while (len < sectorCount && !wallOccupied[(start + len) % sectorCount]) {
+          visited[(start + len) % sectorCount] = true
+          len++
+        }
+        if (len in 1..18) {
+          runs.add(start to len)
+        }
+      }
+      val sectorStep = (2.0 * PI) / sectorCount
+      for ((start, len) in runs.sortedByDescending { it.second }.take(3)) {
+        val midAngle = (start + len * 0.5) * sectorStep
+        val wx = cos(midAngle).toFloat()
+        val wz = sin(midAngle).toFloat()
+        val inX = -wx
+        val inZ = -wz
+        val duplicatesPassA = wallPortals.any { existing ->
+          existing.inwardNormal[0] * inX + existing.inwardNormal[2] * inZ > 0.72f
+        }
+        if (duplicatesPassA) continue
+        val rad = roomRadiusAt(midAngle) * 0.94f
+        val px = roomCenter[0] + wx * rad
+        val pz = roomCenter[2] + wz * rad
+        val py = floorY + (ceilingY - floorY) * 0.54f
+        val arcWidth = (len * sectorStep * rad).toFloat().coerceIn(1.8f, max(roomHalf[0], roomHalf[2]) * 1.9f)
+        val openHeight = ((ceilingY - floorY) * 0.78f).coerceIn(1.5f, 3.6f)
+        wallPortals.add(
+          WindowPortal(
+            center = floatArrayOf(px, py, pz),
+            inwardNormal = floatArrayOf(inX, 0f, inZ),
+            tangentRight = floatArrayOf(wz, 0f, -wx),
+            width = arcWidth,
+            height = openHeight,
+            area = arcWidth * openHeight,
+            isSkylight = false,
+          ),
+        )
+      }
+    }
+
+    // Score each wall portal by 3D sky visibility so unobstructed open sky facades beat blocked windows.
+    val scoredWallPortals = wallPortals.map { p ->
+      p.copy(skyVisibility = computeSkyVisibility(p, opaqueObstacles))
+    }.sortedByDescending { p ->
+      val glazingPriority = if (p.isGlazedWindow && p.skyVisibility >= 0.12f) 2.6f else 1.0f
+      p.area * (0.28f + 0.72f * p.skyVisibility) * (0.80f + 0.40f * p.skyVisibility) * glazingPriority
+    }
+
+    // Pass B ceiling skylight detection: localized open cells surrounded by ceiling geometry.
+    val skylightPortals = mutableListOf<WindowPortal>()
+    val ceilClosedCount = ceilOccupied.count { it }
+    val ceilOpenCount = ceilOccupied.size - ceilClosedCount
+    if (ceilClosedCount >= 8 && ceilOpenCount in 1..6) {
+      val cellW = (ceilHalfX * 2f) / ceilGrid
+      val cellD = (ceilHalfZ * 2f) / ceilGrid
+      var minCx = ceilGrid; var maxCx = -1
+      var minCz = ceilGrid; var maxCz = -1
+      var sumX = 0f; var sumZ = 0f
+      for (cz in 0 until ceilGrid) {
+        for (cx in 0 until ceilGrid) {
+          if (!ceilOccupied[cz * ceilGrid + cx]) {
+            if (cx < minCx) minCx = cx
+            if (cx > maxCx) maxCx = cx
+            if (cz < minCz) minCz = cz
+            if (cz > maxCz) maxCz = cz
+            sumX += (roomCenter[0] - ceilHalfX) + (cx + 0.5f) * cellW
+            sumZ += (roomCenter[2] - ceilHalfZ) + (cz + 0.5f) * cellD
+          }
+        }
+      }
+      val sx = sumX / ceilOpenCount
+      val sz = sumZ / ceilOpenCount
+      val sw = ((maxCx - minCx + 1) * cellW).coerceAtLeast(0.6f)
+      val sh = ((maxCz - minCz + 1) * cellD).coerceAtLeast(0.6f)
+      skylightPortals.add(
+        WindowPortal(
+          center = floatArrayOf(sx, ceilingY - 0.12f, sz),
+          inwardNormal = floatArrayOf(0f, -1f, 0f),
+          tangentRight = floatArrayOf(1f, 0f, 0f),
+          width = sw,
+          height = sh,
+          area = sw * sh,
+          isSkylight = true,
+        ),
+      )
+    }
+
+    val combined = (scoredWallPortals + skylightPortals).take(4)
+    val result = if (combined.isNotEmpty()) {
+      combined
     } else {
       val winDirX = cos(fallbackWindowYaw).toFloat()
       val winDirZ = sin(fallbackWindowYaw).toFloat()
@@ -224,19 +491,117 @@ internal object InteriorWindowPortalDetector {
           width = width,
           height = height,
           area = width * height,
+          isSkylight = false,
         ),
       )
     }
 
-    val p = result.first()
-    val angleDeg = Math.toDegrees(atan2(-p.inwardNormal[2].toDouble(), -p.inwardNormal[0].toDouble())).toInt()
+    val skyCount = result.count { it.isSkylight }
+    val summary = result.take(2).joinToString(" | ") { pt ->
+      val yaw = Math.toDegrees(atan2(-pt.inwardNormal[2].toDouble(), -pt.inwardNormal[0].toDouble())).toInt()
+      val tag = if (pt.isSkylight) "sky" else "wall"
+      "$tag c=[${"%.1f".format(Locale.US, pt.center[0])},${"%.1f".format(Locale.US, pt.center[1])},${"%.1f".format(Locale.US, pt.center[2])}] " +
+        "${"%.1f".format(Locale.US, pt.width)}x${"%.1f".format(Locale.US, pt.height)}m " +
+        "yaw=${yaw}° in=[${"%.2f".format(Locale.US, pt.inwardNormal[0])},${"%.2f".format(Locale.US, pt.inwardNormal[2])}] " +
+        "skyVis=${"%.2f".format(Locale.US, pt.skyVisibility)}"
+    }
     Log.i(
       "LumenSample",
-      "WindowPortals detected ${result.size} opening(s) " +
-        "(primary ${"%.1f".format(Locale.US, p.width)}x${"%.1f".format(Locale.US, p.height)}m, " +
-        "yaw=${angleDeg}°, inward=[${"%.2f".format(Locale.US, p.inwardNormal[0])}, " +
-        "${"%.2f".format(Locale.US, p.inwardNormal[2])}])",
+      "WindowPortals detected ${result.size} opening(s) (skylights=$skyCount, obs=${opaqueObstacles.size}): $summary",
     )
     return result
+  }
+
+  private fun computeSkyVisibility(
+    portal: WindowPortal,
+    obstacles: List<FloatArray>,
+  ): Float {
+    if (portal.isSkylight) return 1.0f
+    val ox = -portal.inwardNormal[0]
+    val oz = -portal.inwardNormal[2]
+    val startX = portal.center[0] + ox * 1.2f
+    val startY = portal.center[1] + 0.25f
+    val startZ = portal.center[2] + oz * 1.2f
+    val elevations = floatArrayOf(15f, 28f, 42f)
+    var unoccluded = 0
+    for (deg in elevations) {
+      val rad = Math.toRadians(deg.toDouble())
+      val cosE = cos(rad).toFloat()
+      val sinE = sin(rad).toFloat()
+      val dx = ox * cosE
+      val dy = sinE
+      val dz = oz * cosE
+      var blocked = false
+      for (box in obstacles) {
+        if (startX in box[0]..box[3] && startY in box[1]..box[4] && startZ in box[2]..box[5]) continue
+        if (rayIntersectsAabb(startX, startY, startZ, dx, dy, dz, box, 1.5f, 90.0f)) {
+          blocked = true
+          break
+        }
+      }
+      if (!blocked) unoccluded++
+    }
+    return (unoccluded / 3f).coerceIn(0.20f, 1.0f)
+  }
+
+  private fun rayIntersectsAabb(
+    ox: Float, oy: Float, oz: Float,
+    dx: Float, dy: Float, dz: Float,
+    box: FloatArray,
+    tMinLimit: Float,
+    tMaxLimit: Float,
+  ): Boolean {
+    var tMin = tMinLimit
+    var tMax = tMaxLimit
+    val origins = floatArrayOf(ox, oy, oz)
+    val dirs = floatArrayOf(dx, dy, dz)
+    for (axis in 0..2) {
+      val d = dirs[axis]
+      val o = origins[axis]
+      val lo = box[axis]
+      val hi = box[axis + 3]
+      if (abs(d) < 1e-6f) {
+        if (o < lo || o > hi) return false
+      } else {
+        val inv = 1f / d
+        var t1 = (lo - o) * inv
+        var t2 = (hi - o) * inv
+        if (t1 > t2) { val tmp = t1; t1 = t2; t2 = tmp }
+        tMin = max(tMin, t1)
+        tMax = min(tMax, t2)
+        if (tMin > tMax) return false
+      }
+    }
+    return true
+  }
+
+  private fun rayIntersectsTriangleHoriz(
+    rox: Float, roy: Float, roz: Float,
+    rdx: Float, rdz: Float,
+    v0x: Float, v0y: Float, v0z: Float,
+    v1x: Float, v1y: Float, v1z: Float,
+    v2x: Float, v2y: Float, v2z: Float,
+    minT: Float,
+    maxT: Float,
+  ): Boolean {
+    val e1x = v1x - v0x; val e1y = v1y - v0y; val e1z = v1z - v0z
+    val e2x = v2x - v0x; val e2y = v2y - v0y; val e2z = v2z - v0z
+    // rd = (rdx, 0, rdz), h = rd x e2
+    val hx = -rdz * e2y
+    val hy = rdz * e2x - rdx * e2z
+    val hz = rdx * e2y
+    val a = e1x * hx + e1y * hy + e1z * hz
+    if (abs(a) < 1e-6f) return false
+    val f = 1f / a
+    val sx = rox - v0x; val sy = roy - v0y; val sz = roz - v0z
+    val u = f * (sx * hx + sy * hy + sz * hz)
+    if (u < 0f || u > 1f) return false
+    val qx = sy * e1z - sz * e1y
+    val qy = sz * e1x - sx * e1z
+    val qz = sx * e1y - sy * e1x
+    val v = f * (rdx * qx + rdz * qz)
+    if (v < 0f || u + v > 1f) return false
+    val t = f * (e2x * qx + e2y * qy + e2z * qz)
+    return t in minT..maxT
   }
 }

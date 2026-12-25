@@ -17,6 +17,7 @@ internal object InteriorRoomBoundsAnalyzer {
     val bounds: Box,
     val floorY: Float,
     val ceilingY: Float,
+    val envelopeBounds: Box = bounds,
   )
 
   fun computeRoomBounds(engine: Engine, asset: TexturedGltfAsset, fallback: Box): RoomBoundsResult {
@@ -37,8 +38,12 @@ internal object InteriorRoomBoundsAnalyzer {
     val zs = ArrayList<Float>(entities.size)
     val wCentersX = ArrayList<Float>(entities.size)
     val wCentersZ = ArrayList<Float>(entities.size)
+    val wMinXs = ArrayList<Float>(entities.size)
+    val wMaxXs = ArrayList<Float>(entities.size)
     val wMinYs = ArrayList<Float>(entities.size)
     val wMaxYs = ArrayList<Float>(entities.size)
+    val wMinZs = ArrayList<Float>(entities.size)
+    val wMaxZs = ArrayList<Float>(entities.size)
     var roomAnchorX: Float? = null
     var roomAnchorZ: Float? = null
     var roomAnchorArea = 4.0f
@@ -52,8 +57,12 @@ internal object InteriorRoomBoundsAnalyzer {
       val wx: Float
       val wyCenter: Float
       val wz: Float
+      var wMinX = Float.POSITIVE_INFINITY
+      var wMaxX = Float.NEGATIVE_INFINITY
       var wMinY = Float.POSITIVE_INFINITY
       var wMaxY = Float.NEGATIVE_INFINITY
+      var wMinZ = Float.POSITIVE_INFINITY
+      var wMaxZ = Float.NEGATIVE_INFINITY
       if (tInst != 0) {
         tm.getWorldTransform(tInst, xform)
         wx = xform[0] * lc[0] + xform[4] * lc[1] + xform[8] * lc[2] + xform[12]
@@ -62,18 +71,29 @@ internal object InteriorRoomBoundsAnalyzer {
         for (sx in -1..1 step 2) {
           for (sy in -1..1 step 2) {
             for (sz in -1..1 step 2) {
-              val wy = xform[1] * (lc[0] + lh[0] * sx) +
-                xform[5] * (lc[1] + lh[1] * sy) +
-                xform[9] * (lc[2] + lh[2] * sz) + xform[13]
-              if (wy < wMinY) wMinY = wy
-              if (wy > wMaxY) wMaxY = wy
+              val px = lc[0] + lh[0] * sx
+              val py = lc[1] + lh[1] * sy
+              val pz = lc[2] + lh[2] * sz
+              val vx = xform[0] * px + xform[4] * py + xform[8] * pz + xform[12]
+              val vy = xform[1] * px + xform[5] * py + xform[9] * pz + xform[13]
+              val vz = xform[2] * px + xform[6] * py + xform[10] * pz + xform[14]
+              if (vx < wMinX) wMinX = vx
+              if (vx > wMaxX) wMaxX = vx
+              if (vy < wMinY) wMinY = vy
+              if (vy > wMaxY) wMaxY = vy
+              if (vz < wMinZ) wMinZ = vz
+              if (vz > wMaxZ) wMaxZ = vz
             }
           }
         }
       } else {
         wx = lc[0]; wyCenter = lc[1]; wz = lc[2]
+        wMinX = lc[0] - lh[0]
+        wMaxX = lc[0] + lh[0]
         wMinY = lc[1] - lh[1]
         wMaxY = lc[1] + lh[1]
+        wMinZ = lc[2] - lh[2]
+        wMaxZ = lc[2] + lh[2]
       }
       val eName = asset.nameOf(entity).lowercase()
       if (eName == "floor" || eName.contains("main room")) {
@@ -86,7 +106,9 @@ internal object InteriorRoomBoundsAnalyzer {
       }
       xs.add(wx); ys.add(wyCenter); zs.add(wz)
       wCentersX.add(wx); wCentersZ.add(wz)
+      wMinXs.add(wMinX); wMaxXs.add(wMaxX)
       wMinYs.add(wMinY); wMaxYs.add(wMaxY)
+      wMinZs.add(wMinZ); wMaxZs.add(wMaxZ)
     }
     if (xs.size < 8) {
       return RoomBoundsResult(
@@ -120,8 +142,62 @@ internal object InteriorRoomBoundsAnalyzer {
       roomMaxYs.addAll(wMaxYs)
     }
     roomMinYs.sort(); roomMaxYs.sort()
-    val floorY = pct(roomMinYs, 0.05f)
-    val ceilingY = pct(roomMaxYs, 0.95f).coerceAtLeast(floorY + 2.2f)
+    val rawFloor = pct(roomMinYs, 0.05f)
+    val ceilingY = pct(roomMaxYs, 0.95f).coerceAtLeast(rawFloor + 2.2f)
+    // Restrict floor histogram to within 28cm of rawFloor so kitchen countertops (+0.78m)
+    // can never outvote the true occupied floor surface (e.g. 1.196m vs slab underside 1.156m).
+    val maxFloorBand = rawFloor + 0.28f
+    val binSize = 0.04f
+    val bins = HashMap<Int, MutableList<Float>>()
+    for (v in roomMinYs) {
+      if (v in (rawFloor - 0.02f)..maxFloorBand) {
+        val bin = ((v - rawFloor) / binSize).toInt()
+        bins.getOrPut(bin) { mutableListOf() }.add(v)
+      }
+    }
+    var bestBin = Int.MIN_VALUE
+    var bestCount = 0
+    for ((b, list) in bins) {
+      if (list.size > bestCount) {
+        bestCount = list.size
+        bestBin = b
+      }
+    }
+    val fallbackFloorY = if (bestCount >= 4) {
+      // Break ties toward the lower bucket if within 80% of max count so tabletops never beat floor bases.
+      val chosenBin = bins.entries
+        .filter { it.value.size >= (bestCount * 0.8f).toInt() }
+        .minByOrNull { it.key }?.key ?: bestBin
+      val values = bins[chosenBin]!!.sorted()
+      values[((values.size - 1) * 0.88f).toInt().coerceIn(0, values.lastIndex)]
+    } else {
+      rawFloor + 0.03f
+    }
+
+    // Detect the largest qualifying horizontal interior floor slab so floorY lands on the exact
+    // top surface (never buried beneath a thick floor slab) and envelopeBounds spans the full room.
+    var bestSlabIdx = -1
+    var bestSlabArea = 0f
+    for (i in wMinXs.indices) {
+      val sMinX = wMinXs[i]; val sMaxX = wMaxXs[i]
+      val sMinY = wMinYs[i]; val sMaxY = wMaxYs[i]
+      val sMinZ = wMinZs[i]; val sMaxZ = wMaxZs[i]
+      val spanX = sMaxX - sMinX
+      val spanZ = sMaxZ - sMinZ
+      val spanY = sMaxY - sMinY
+      if (spanX < 2.0f || spanZ < 2.0f || spanY > 0.70f) continue
+      val area = spanX * spanZ
+      if (area !in 4.0f..350.0f) continue
+      if (sMaxY !in (rawFloor - 0.05f)..(rawFloor + 0.55f)) continue
+      val overlapsXZ = sMaxX >= x10 && sMinX <= x90 && sMaxZ >= z10 && sMinZ <= z90
+      if (!overlapsXZ) continue
+      if (area > bestSlabArea) {
+        bestSlabArea = area
+        bestSlabIdx = i
+      }
+    }
+
+    val floorY = if (bestSlabIdx >= 0) wMaxYs[bestSlabIdx] else fallbackFloorY
     val cx = roomAnchorX ?: ((x10 + x90) * 0.5f)
     // Keep camera orbit center at furniture/eye height rather than near high ceilings.
     val cy = ((y10 + y90) * 0.5f).coerceIn(floorY + 0.9f, floorY + 2.0f)
@@ -129,14 +205,34 @@ internal object InteriorRoomBoundsAnalyzer {
     val hx = ((x90 - x10) * 0.62f).coerceAtLeast(1.0f)
     val hy = ((y90 - y10) * 0.62f).coerceAtLeast(1.1f)
     val hz = ((z90 - z10) * 0.62f).coerceAtLeast(1.0f)
+    val bounds = Box(cx, cy, cz, hx, hy, hz)
+    val envelopeBounds = if (bestSlabIdx >= 0) {
+      val envMinX = kotlin.math.min(cx - hx, wMinXs[bestSlabIdx])
+      val envMaxX = kotlin.math.max(cx + hx, wMaxXs[bestSlabIdx])
+      val envMinZ = kotlin.math.min(cz - hz, wMinZs[bestSlabIdx])
+      val envMaxZ = kotlin.math.max(cz + hz, wMaxZs[bestSlabIdx])
+      val envCx = (envMinX + envMaxX) * 0.5f
+      val envCz = (envMinZ + envMaxZ) * 0.5f
+      val envHx = ((envMaxX - envMinX) * 0.5f).coerceIn(1.0f, 12.0f)
+      val envHz = ((envMaxZ - envMinZ) * 0.5f).coerceIn(1.0f, 12.0f)
+      val envCy = (floorY + ceilingY) * 0.5f
+      val envHy = ((ceilingY - floorY) * 0.5f).coerceAtLeast(1.2f)
+      Box(envCx, envCy, envCz, envHx, envHy, envHz)
+    } else {
+      bounds
+    }
     Log.i(
       "LumenSample",
-      "Robust interior room bounds: center=[$cx, $cy, $cz] half=[$hx, $hy, $hz] floorY=$floorY ceilingY=$ceilingY",
+      "Robust interior room bounds: center=[$cx, $cy, $cz] half=[$hx, $hy, $hz] " +
+        "floorY=$floorY (slab=$bestSlabIdx) ceilingY=$ceilingY " +
+        "envelope=[${envelopeBounds.center[0]}, ${envelopeBounds.center[1]}, ${envelopeBounds.center[2]}] " +
+        "envHalf=[${envelopeBounds.halfExtent[0]}, ${envelopeBounds.halfExtent[1]}, ${envelopeBounds.halfExtent[2]}]",
     )
     return RoomBoundsResult(
-      bounds = Box(cx, cy, cz, hx, hy, hz),
+      bounds = bounds,
       floorY = floorY,
       ceilingY = ceilingY,
+      envelopeBounds = envelopeBounds,
     )
   }
 

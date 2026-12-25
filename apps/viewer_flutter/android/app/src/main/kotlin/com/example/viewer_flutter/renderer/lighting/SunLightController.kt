@@ -17,9 +17,11 @@ internal class SunLightController(
   private val sun: Int = EntityManager.get().create()
   private val sunMotion: Int = EntityManager.get().create()
   private val sunStudio: Int = EntityManager.get().create()
+  private val sunNoShadow: Int = EntityManager.get().create()
   private var installed = false
   private var currentMotionTier = false
   private var studioExportActive = false
+  private var shadowsActive = true
 
   private var lastSunR = 1.0f
   private var lastSunG = 0.95f
@@ -36,7 +38,7 @@ internal class SunLightController(
     studioExportActive = false
     direction = floatArrayOf(-0.42f, -0.78f, -0.46f)
 
-    val settledRes = if (isExterior) 1024 else 768
+    val settledRes = if (isExterior) 1024 else 1536
     val settledCascades = if (isExterior) 2 else 1
     buildSunEntity(sun, buildShadowOptions(baseSceneDistance, motion = false, resolution = settledRes, cascades = settledCascades))
 
@@ -55,8 +57,19 @@ internal class SunLightController(
 
     if (isExterior) {
       buildSunEntity(sunMotion, buildShadowOptions(baseSceneDistance, motion = true, resolution = 256, cascades = 1))
+    } else {
+      LightManager.Builder(LightManager.Type.SUN)
+        .color(1.0f, 0.95f, 0.86f)
+        .intensity(0f)
+        .direction(direction[0], direction[1], direction[2])
+        .sunAngularRadius(3.2f)
+        .sunHaloSize(10.0f)
+        .sunHaloFalloff(80.0f)
+        .castShadows(false)
+        .build(engine, sunNoShadow)
     }
 
+    shadowsActive = true
     scene.addEntity(sun)
     installed = true
   }
@@ -94,7 +107,11 @@ internal class SunLightController(
     lastAngularRadius = baseAngularRadius
     val lm = engine.lightManager
     val direct = if (isExterior) 1f else 1f - 0.94f * cloudCover * cloudCover
-    val dynamicAngularRadius = (baseAngularRadius + cloudCover * 3.2f).coerceIn(2.0f, 10.0f)
+    val dynamicAngularRadius = if (isExterior) {
+      (baseAngularRadius + cloudCover * 3.2f).coerceIn(2.0f, 10.0f)
+    } else {
+      (baseAngularRadius + 3.4f + cloudCover * 3.5f).coerceIn(6.5f, 11.5f)
+    }
 
     fun syncEntity(entity: Int) {
       val inst = lm.getInstance(entity)
@@ -107,14 +124,36 @@ internal class SunLightController(
     }
     syncEntity(sun)
     syncEntity(sunStudio)
-    if (isExterior) syncEntity(sunMotion)
+    if (isExterior) {
+      syncEntity(sunMotion)
+    } else {
+      syncEntity(sunNoShadow)
+    }
+  }
+
+  fun setShadowsEnabled(enabled: Boolean) {
+    if (!installed || isExterior || studioExportActive || shadowsActive == enabled) return
+    shadowsActive = enabled
+    if (enabled) {
+      scene.removeEntity(sunNoShadow)
+      scene.addEntity(sun)
+    } else {
+      scene.removeEntity(sun)
+      scene.addEntity(sunNoShadow)
+    }
+    update(
+      direction[0], direction[1], direction[2],
+      lastSunR, lastSunG, lastSunB,
+      lastSunIntensity, lastCloudCover, lastAngularRadius,
+    )
   }
 
   fun setStudioExport(enabled: Boolean) {
     if (!installed || studioExportActive == enabled) return
     studioExportActive = enabled
+    val liveEntity = if (!isExterior && !shadowsActive) sunNoShadow else sun
     if (enabled) {
-      scene.removeEntity(sun)
+      scene.removeEntity(liveEntity)
       scene.addEntity(sunStudio)
       update(
         direction[0], direction[1], direction[2],
@@ -123,7 +162,7 @@ internal class SunLightController(
       )
     } else {
       scene.removeEntity(sunStudio)
-      scene.addEntity(sun)
+      scene.addEntity(liveEntity)
     }
   }
 
@@ -154,25 +193,40 @@ internal class SunLightController(
       val minDist = if (studioExport) 55.0 else if (motion) 30.0 else 38.0
       (baseSceneDistance * factor).coerceIn(minDist, maxDist).toFloat()
     } else {
-      (baseSceneDistance * 3.5).coerceIn(18.0, 28.0).toFloat()
+      (baseSceneDistance * 3.2).coerceIn(14.0, 22.0).toFloat()
     }
     cascadeSplitPositions = when {
       cascades >= 3 -> floatArrayOf(0.26f, 0.60f)
       cascades == 2 -> floatArrayOf(0.32f)
       else -> floatArrayOf(0.5f)
     }
-    normalBias = if (isExterior) (0.95 + baseSceneDistance * 0.003).coerceIn(0.95, 1.85).toFloat() else 0.58f
-    constantBias = if (isExterior) (baseSceneDistance * 0.000018).coerceIn(0.00065, 0.0036).toFloat() else 0.00038f
-    shadowBulbRadius = if (studioExport) (if (isExterior) 0.095f else 0.125f) else (if (isExterior) 0.115f else 0.145f)
+    normalBias = if (isExterior) {
+      (0.95 + baseSceneDistance * 0.003).coerceIn(0.95, 1.85).toFloat()
+    } else if (studioExport) {
+      0.22f
+    } else {
+      0.16f
+    }
+    constantBias = if (isExterior) {
+      (baseSceneDistance * 0.000018).coerceIn(0.00065, 0.0036).toFloat()
+    } else {
+      0.00018f
+    }
+    shadowBulbRadius = if (studioExport) (if (isExterior) 0.10f else 0.14f) else (if (isExterior) 0.11f else 0.13f)
     lispsm = false
     screenSpaceContactShadows = false
     elvsm = false
-    blurWidth = if (studioExport) (if (isExterior) 3.4f else 4.2f) else (if (isExterior) 4.4f else 4.8f)
+    blurWidth = if (studioExport) (if (isExterior) 3.4f else 3.5f) else (if (isExterior) 4.4f else 0.0f)
   }
 
   fun destroy() {
     if (installed) {
-      scene.removeEntity(if (studioExportActive) sunStudio else sun)
+      val liveEntity = when {
+        studioExportActive -> sunStudio
+        !isExterior && !shadowsActive -> sunNoShadow
+        else -> sun
+      }
+      scene.removeEntity(liveEntity)
       installed = false
     }
     engine.destroyEntity(sun)
@@ -181,5 +235,7 @@ internal class SunLightController(
     EntityManager.get().destroy(sunStudio)
     engine.destroyEntity(sunMotion)
     EntityManager.get().destroy(sunMotion)
+    engine.destroyEntity(sunNoShadow)
+    EntityManager.get().destroy(sunNoShadow)
   }
 }

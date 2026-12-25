@@ -87,8 +87,7 @@ internal class ShadowProxyController(private val engine: Engine, private val sce
         bounds.halfExtent[axis] * 2f * scale
       }.apply { sort() }
       val structural = STRUCTURE.containsMatchIn(node) || names.any(STRUCTURE::containsMatchIn)
-      if (width[1] < 0.55f || width[2] < 1.4f ||
-        (!structural && !isExterior && width[0] > width[1] * 0.22f)) return@mapNotNull null
+      if (width[1] < 0.55f || width[2] < 1.4f || (!structural && !isExterior)) return@mapNotNull null
 
       // sqrt(||M||1 * ||M||inf) bounds local-to-world distance even under shear.
       val row = (0..2).maxOf { i -> abs(world[i]) + abs(world[i + 4]) + abs(world[i + 8]) }

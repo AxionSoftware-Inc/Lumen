@@ -457,21 +457,20 @@ private const val PROCEDURAL_SKY_SHADER = """
       float h = ray.y;
 
       if (mode < 1.5) {
-        // 1: Garden (Bog') — sunlit distant tree-line bokeh + soft sunlit meadow mist below horizon
-        float foliageTop = 0.015 + 0.095 * n1 + 0.045 * n2;
-        float canopyMask = 1.0 - smoothstep(foliageTop - 0.025, foliageTop + 0.025, h);
-        float3 canopyTone = mix(
-          float3(0.08, 0.14, 0.07),
-          float3(0.24, 0.34, 0.17) * mix(0.22, 1.0, daylight) + materialParams.sunset * lowSun * 0.18,
-          0.35 + 0.65 * n2
-        );
-        float horizonMist = exp(-abs(h - 0.01) * 14.0) * (0.45 + 0.35 * daylight);
-        float3 below = mix(canopyTone * 0.88, materialParams.horizon * 1.15, clamp(-h * 3.0, 0.0, 0.55));
+        // 1: Garden (Bog') — sunlit distant tree-line bokeh + airy sunlit exterior mist (no muddy dark green band)
+        float foliageTop = 0.012 + 0.085 * n1 + 0.040 * n2;
+        float canopyMask = 1.0 - smoothstep(foliageTop - 0.032, foliageTop + 0.032, h);
+        float3 foliageDay = float3(0.34, 0.42, 0.28) * mix(0.24, 1.05, daylight) + materialParams.sunset * lowSun * 0.20;
+        float3 canopyTone = mix(float3(0.18, 0.24, 0.16) * mix(0.24, 1.0, daylight), foliageDay, 0.38 + 0.62 * n2);
+        // Aerial perspective haze softens foliage so exterior daylight reads 1-2 stops brighter than indoor rooms.
+        canopyTone = mix(canopyTone, materialParams.horizon * 1.12, 0.46 + 0.24 * daylight);
+        float horizonMist = exp(-abs(h - 0.008) * 10.5) * (0.55 + 0.40 * daylight);
+        float3 below = mix(canopyTone * 0.94, materialParams.horizon * 1.22, clamp(-h * 2.8, 0.0, 0.68));
         float3 gardenCol = mix(sky, canopyTone, canopyMask * smoothstep(-0.08, 0.01, h));
         if (h < -0.04) {
           gardenCol = mix(gardenCol, below, smoothstep(-0.04, -0.18, h));
         }
-        sky = mix(gardenCol, materialParams.horizon * 1.08, horizonMist * 0.52);
+        sky = mix(gardenCol, materialParams.horizon * 1.18, horizonMist * 0.64);
       } else if (mode < 2.5) {
         // 2: City (Shahar) — clean 2-layer architectural skyline with aerial haze & evening glass glow
         highp float cellAz = mod(floor((az / 6.2831853 + 0.5) * 44.0), 44.0);
@@ -511,8 +510,8 @@ private const val PROCEDURAL_SKY_SHADER = """
         sky = mix(studioHorizon, studioWhite, smoothstep(-0.12, 0.45, h));
       }
 
-      // Luminous camera-matched daylight headroom for interior windows
-      sky *= mix(1.0, 1.38, daylight);
+      // Luminous camera-matched daylight headroom for interior windows (+1 to +1.5 stops brighter than room walls)
+      sky *= mix(1.0, 2.05, daylight);
     }
 
     // Spatial dithering reduces gradient bands without scheduling extra frames.

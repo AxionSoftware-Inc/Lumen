@@ -18,7 +18,12 @@ internal object InteriorSurfaceClassifier {
     "milk", "bread", "food", "baguette", "croissant", "leaf", "ivy", "fern", "flower",
     "plant", "grass", "driedflower", "adora",
   )
-  private val carpetWords = setOf("rug", "carpet", "gilam", "ковер", "ковёр", "ковролин")
+  private val carpetWords = setOf(
+    "rug", "carpet", "gilam", "ковер", "ковёр", "ковролин",
+    "fur", "furry", "shag", "shaggy", "fleece", "plush", "pile", "tuft", "tufted",
+    "runner", "doormat", "bathmat", "floormat", "moquette", "kover", "kovrolin",
+    "palas", "vors", "мех", "пушистый", "ворс", "ворсовый", "палас",
+  )
   private val concreteWords = setOf("concrete", "cement", "beton", "бетон", "цемент", "microcement")
   private val fabricWords = setOf(
     "ткань", "диван", "шторы", "подушка", "бархат", "лён", "обивка", "yostiq", "baxmal",
@@ -50,6 +55,11 @@ internal object InteriorSurfaceClassifier {
     "counter", "table", "shelf", "cabinet", "desk", "stool", "chair",
     "door", "frame", "basket", "mebel", "stul", "stol", "eshik", "tokcha",
   )
+  private val floorCandidateWords = setOf("floor", "flooring", "pol", "пол", "hardwood", "deck")
+  private val glossyPreserveWords = setOf(
+    "porcelain", "ceramic", "keramika", "lacquer", "gloss", "glossy", "acrylic",
+    "piano", "enamel", "glaze", "marble", "granite", "marmar", "tile", "porcelain",
+  )
   private val stoneWords = setOf(
     "камень", "плитка", "мрамор", "гранит", "tile", "ceramic", "marble", "stone", "granite", "porcelain",
     "terrazzo", "slate", "travertine", "limestone", "kafel", "marmar", "tosh", "keramika",
@@ -65,6 +75,7 @@ internal object InteriorSurfaceClassifier {
     source: VisualizationGlbMaterials.Description,
   ): Category? {
     if (source.masked || source.transparent || source.transmission || source.unlit || source.isArchitecturalLampEmissive) return null
+    if (materialName.startsWith("Lumen_TextureAtlas", ignoreCase = true)) return null
     val cleanEntity = entityName
       .removePrefix("batched_small_")
       .removePrefix("batched_large_")
@@ -78,8 +89,11 @@ internal object InteriorSurfaceClassifier {
     if (source.textureClass == VisualizationGlbMaterials.TextureClass.PRINTED_LABEL &&
       material.none { it in strictWoodWords || it in fabricWords || it in carpetWords || it in stoneWords }) return null
 
-    // Preserve glossy porcelain, ceramics, glass-like lacquer, and glossy printed packaging.
-    val isDielectricGloss = !source.explicitMetallic && source.roughnessFactor <= 0.16f
+    // Only preserve genuine glossy porcelain/lacquer/stone finishes at low roughness; never skip
+    // mis-exported glossy carpets, fur rugs, fabrics, plaster walls, or raw wood.
+    val isDielectricGloss = !source.explicitMetallic && source.roughnessFactor <= 0.16f &&
+      tokens.any { it in glossyPreserveWords } &&
+      tokens.none { it in carpetWords || it in fabricWords || it in plasterWords || it in concreteWords }
     if (isDielectricGloss) return null
 
     val rgb = source.diffuseMean
@@ -91,10 +105,12 @@ internal object InteriorSurfaceClassifier {
     val minC = minOf(red, green, blue)
     val saturation = if (maxC > 1e-3f) (maxC - minC) / maxC else 0f
 
-    // A metal sofa frame and its fabric upholstery can share the same node.
-    // Protect walls, plaster, concrete, brick, stone, wood, fabric, carpet, leather, and painted finishes
-    // from being hijacked into bare metal just because a node name mentions "steel" or "metal stud".
-    if (!source.explicitMetallic && (material.none { it in metalWords } || material.any { it in dielectricPaintWords || it in plasterWords || it in concreteWords })) {
+    // A metal sofa frame and its fabric upholstery can share the same node, and poorly exported
+    // GLBs frequently leave metallicFactor=1.0 on rugs, sofas, walls, or wood. Classify semantic
+    // dielectric materials first whenever the material name has no explicit metal token.
+    val isMaterialMetal = material.any { it in metalWords || it in metalFixtureHintWords } &&
+      material.none { it in dielectricPaintWords || it in plasterWords || it in concreteWords }
+    if (!isMaterialMetal) {
       if (material.any { it in leatherWords }) return Category.LEATHER
       if (material.any { it in carpetWords }) return Category.CARPET
       if (material.any { it in fabricWords }) return Category.FABRIC
@@ -107,10 +123,15 @@ internal object InteriorSurfaceClassifier {
       if (tokens.any { it in fabricWords }) return Category.FABRIC
       if (tokens.any { it in concreteWords }) return Category.CONCRETE
       if (tokens.any { it in plasterWords }) return Category.PLASTER
+      if (tokens.any { it in strictWoodWords }) return Category.WOOD
+      if (tokens.any { it in floorCandidateWords }) {
+        return when {
+          source.textureClass == VisualizationGlbMaterials.TextureClass.MINERAL_STONE -> Category.STONE_TILE
+          else -> Category.WOOD
+        }
+      }
     }
 
-    val isMaterialMetal = material.any { it in metalWords || it in metalFixtureHintWords } &&
-      material.none { it in dielectricPaintWords || it in plasterWords || it in concreteWords }
     if (source.explicitMetallic || isMaterialMetal) {
       return when {
         source.roughnessFactor <= 0.16f -> Category.POLISHED_METAL
@@ -130,19 +151,27 @@ internal object InteriorSurfaceClassifier {
       }
     }
     if (tokens.any { it in stoneWords }) return Category.STONE_TILE
+    if (tokens.any { it in floorCandidateWords }) {
+      return when {
+        source.textureClass == VisualizationGlbMaterials.TextureClass.MINERAL_STONE -> Category.STONE_TILE
+        source.textureClass == VisualizationGlbMaterials.TextureClass.WARM_WOOD || isWarmWoodHue -> Category.WOOD
+        else -> Category.WOOD
+      }
+    }
     if (tokens.any { it in plasterWords }) return Category.PLASTER
 
-    // Image-content classification for compressed color textures missing normal maps.
-    if (source.hasColorMap && !source.hasNormalMap) {
+    // Image-content classification for compressed/authored textures.
+    if (source.hasColorMap) {
       return when (source.textureClass) {
         VisualizationGlbMaterials.TextureClass.PRINTED_LABEL -> null
         VisualizationGlbMaterials.TextureClass.WARM_WOOD -> Category.WOOD
         VisualizationGlbMaterials.TextureClass.WOVEN_FABRIC -> Category.FABRIC
         VisualizationGlbMaterials.TextureClass.MINERAL_STONE ->
-          if (source.roughnessFactor < 0.52f) Category.STONE_TILE else Category.PLASTER
+          if (source.roughnessFactor < 0.56f) Category.STONE_TILE else Category.PLASTER
         VisualizationGlbMaterials.TextureClass.SMOOTH_PAINT ->
           if (source.roughnessFactor >= 0.58f) Category.PLASTER else null
-        VisualizationGlbMaterials.TextureClass.NONE -> null
+        VisualizationGlbMaterials.TextureClass.NONE ->
+          if (source.roughnessFactor >= 0.72f && saturation >= 0.18f && !isWarmWoodHue) Category.FABRIC else null
       }
     }
 

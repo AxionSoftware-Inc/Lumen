@@ -610,7 +610,7 @@ internal object GlbCompressedTexturePipeline {
             slot.wrapS,
           ).apply {
             wrapModeT = slot.wrapT
-            anisotropy = if (slot.maxMipLevels == Int.MAX_VALUE) 2.0f else 1.0f
+            anisotropy = if (slot.maxMipLevels == Int.MAX_VALUE) 8.0f else 1.0f
           }
           mi.setParameter(slot.slotParam, tex, sampler)
           slotBoundAny[si] = true

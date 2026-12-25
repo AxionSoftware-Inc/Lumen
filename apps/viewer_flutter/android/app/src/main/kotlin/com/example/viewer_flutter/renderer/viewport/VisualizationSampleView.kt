@@ -49,6 +49,7 @@ import io.flutter.plugin.common.BinaryMessenger
 import io.flutter.plugin.platform.PlatformView
 import io.flutter.plugin.platform.PlatformViewFactory
 import java.io.File
+import java.io.FileOutputStream
 import java.io.RandomAccessFile
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
@@ -59,8 +60,10 @@ internal class VisualizationSampleFactory(
 ) : PlatformViewFactory(io.flutter.plugin.common.StandardMessageCodec.INSTANCE) {
   override fun create(context: Context, viewId: Int, args: Any?): PlatformView {
     val map = args as? Map<*, *>
-    val sceneId = map?.get("scene") as? String ?: "interior"
-    val assetPath = map?.get("assetPath") as? String
+    val requestedSceneId = map?.get("scene") as? String
+    val sceneId = requestedSceneId ?: "interyer1"
+    val assetPath = (map?.get("assetPath") as? String)
+      ?: if (requestedSceneId == null) "assets/visualization/interyer1.lumenpkg" else null
     val filePath = map?.get("filePath") as? String
     val isExterior = map?.get("isExterior") as? Boolean ?: false
     return VisualizationSampleView(
@@ -475,8 +478,12 @@ internal class VisualizationSampleView(
   }
 
   private fun loadInitialScene() {
-    val cacheIdentity = buildCacheIdentity()
     val sourceFile = filePath?.takeIf { it.isNotBlank() }?.let(::File)
+      ?: assetPath?.takeIf { it.endsWith(".lumenpkg", ignoreCase = true) }
+        ?.let(::materializeBundledPackage)
+    val cacheIdentity = sourceFile?.let { file ->
+      "${file.absolutePath}|${file.length()}|${file.lastModified()}"
+    } ?: buildCacheIdentity()
     val featureLevel = engine.activeFeatureLevel
     Thread({
       try {
@@ -591,6 +598,7 @@ internal class VisualizationSampleView(
           bookmarkKey = bookmarkKey,
           roomFloorY = if (!isExterior) lightingDirector.resolvedInteriorFloorY else null,
           roomCeilingY = if (!isExterior) lightingDirector.resolvedInteriorCeilingY else null,
+          envelopeBounds = if (!isExterior) lightingDirector.resolvedInteriorEnvelopeBounds else null,
         )
         val rawHalf = rawBounds.halfExtent
         val maxSpan = maxOf(rawHalf[0], rawHalf[2], 1f)
@@ -637,6 +645,30 @@ internal class VisualizationSampleView(
     else -> "scene:$sceneId"
   }
 
+  /**
+   * The package loader streams from a File so that the archive never has to be
+   * copied into a large JVM byte array.  Bundled packages start in the APK's
+   * asset table, therefore materialize the asset once in app cache and reuse it
+   * on subsequent opens.
+   */
+  private fun materializeBundledPackage(path: String): File {
+    val name = path.substringAfterLast('/').ifBlank { "scene.lumenpkg" }
+    val directory = File(context.cacheDir, "lumen_builtin_packages").apply { mkdirs() }
+    val target = File(directory, name)
+    if (target.isFile && target.length() > 0L) return target
+
+    val temporary = File(directory, ".${name}.part")
+    context.assets.open("flutter_assets/$path").use { input ->
+      FileOutputStream(temporary).use { output ->
+        input.copyTo(output, 64 * 1024)
+        output.fd.sync()
+      }
+    }
+    if (target.exists()) target.delete()
+    check(temporary.renameTo(target)) { "Lumen paketini cache'ga yozib bo'lmadi: $path" }
+    return target
+  }
+
   private fun openSceneBytes(): ByteBuffer = when {
     !filePath.isNullOrBlank() -> {
       val file = File(filePath)
@@ -649,7 +681,7 @@ internal class VisualizationSampleView(
       require(file.isFile) { "4K model qurilmada topilmadi" }
       RandomAccessFile(file, "r").use { it.channel.map(FileChannel.MapMode.READ_ONLY, 0, it.length()) }
     }
-    else -> readAsset("flutter_assets/assets/visualization/interior.glb")
+    else -> error("Model asset ko‘rsatilmagan: $sceneId")
   }
 
   private fun initUnifiedEnvironment(
@@ -753,7 +785,7 @@ internal class VisualizationSampleView(
     val pose = cameraRig.currentPose()
     val fx = -kotlin.math.cos(pose.yaw).toFloat()
     val fz = -kotlin.math.sin(pose.yaw).toFloat()
-    val dist = if (cameraRig.isInRoomMode || cameraRig.walking != null) 2.2f else 3.8f
+    val dist = if (!isExterior || cameraRig.walking != null) 2.2f else 3.8f
     val tx = pose.x.toFloat() + fx * dist
     val tz = pose.z.toFloat() + fz * dist
     val ty = cameraRig.sceneFloorY.toFloat()
@@ -968,16 +1000,16 @@ internal class VisualizationSampleView(
       // Lock scale steady during calm GPU ambient motion (clouds/water/swaying trees)
       // so dynamic resolution never oscillates and causes thin-edge or foliage shimmer.
       minScale = when {
-        drag -> if (isExterior) 0.52f else 0.54f
-        motion -> if (isExterior) 0.54f else 0.56f
+        drag -> if (isExterior) 0.52f else 0.48f
+        motion -> if (isExterior) 0.54f else 0.52f
         ambientLocked -> if (isExterior) 0.74f else 0.78f
-        else -> if (isExterior) 0.64f else 0.74f
+        else -> if (isExterior) 0.64f else 0.78f
       }
       maxScale = when {
-        drag -> if (isExterior) 0.74f else 0.76f
-        motion -> if (isExterior) 0.78f else 0.78f
+        drag -> if (isExterior) 0.74f else 0.72f
+        motion -> if (isExterior) 0.78f else 0.76f
         ambientLocked -> if (isExterior) 0.74f else 0.78f
-        else -> if (isExterior) 0.86f else 0.88f
+        else -> if (isExterior) 0.86f else 0.90f
       }
       sharpness = 0.55f
       quality = View.QualityLevel.MEDIUM

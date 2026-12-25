@@ -18,8 +18,7 @@ import com.example.viewer_flutter.renderer.materials.VisualizationMaterialEditor
 import com.example.viewer_flutter.renderer.materials.VisualizationMaterialLibrary
 import com.example.viewer_flutter.renderer.materials.VisualizationOptics
 import com.example.viewer_flutter.renderer.materials.VisualizationTransmissionSanitizer
-import com.example.viewer_flutter.renderer.materials.detail.VisualizationInteriorDetail
-import com.example.viewer_flutter.renderer.materials.detail.VisualizationPbrCalibrator
+import com.example.viewer_flutter.renderer.materials.enhancement.VisualizationMaterialEnhancementLibrary
 import com.example.viewer_flutter.renderer.optimizer.GlbCompressedTexturePipeline
 import com.example.viewer_flutter.renderer.optimizer.GlbDrawCallConsolidator
 import com.example.viewer_flutter.renderer.optimizer.ShadowProxyController
@@ -81,8 +80,7 @@ internal class TexturedGltfAsset private constructor(
   private val materialLibrary = VisualizationMaterialLibrary(engine, optics, openMaterialAsset)
   private val autoFacade = VisualizationAutoFacade(engine)
   private val autoInterior = VisualizationAutoInterior(engine)
-  private val interiorDetail = VisualizationInteriorDetail(engine)
-  private val pbrCalibrator = VisualizationPbrCalibrator(engine)
+  private val materialEnhancement = VisualizationMaterialEnhancementLibrary(engine)
   private val clayOverride = ClayMaterialOverride(engine)
   val interiorFixturePositions: List<FloatArray>
     get() = autoInterior.fixturePositions
@@ -208,6 +206,7 @@ internal class TexturedGltfAsset private constructor(
             isExterior = isExterior,
             glazingOnly = glazingOnly,
             passWindowLight = passWindowLight,
+            minorCutoff = if (isExterior) 0.28f else 0.10f,
             exteriorMinorCutoff = 0.65f,
             scratchBox = casterBox,
             scratchWorld = casterWorld,
@@ -222,9 +221,7 @@ internal class TexturedGltfAsset private constructor(
         asset.renderableEntities.any { nameOf(it).startsWith("Floor_", ignoreCase = true) }
       autoFacade.applyIfExterior(asset, layout, isExterior, skipForAuthoredArchitecture = hasAuthoredArchitecture)
       enhanced += autoInterior.applyIfInterior(asset, layout, isExterior)
-      val detailed = interiorDetail.applyIfInterior(asset, layout, isExterior)
-      enhanced += detailed
-      enhanced += pbrCalibrator.calibrate(asset, layout, skipRoughnessMapFor = detailed, isExterior = isExterior)
+      enhanced += materialEnhancement.enhance(asset, layout, isExterior)
       if (layout != null) {
         materialEditor = VisualizationMaterialEditor(
           engine, asset, layout, materialLibrary, materialPreferences, modelKey, shadowCasters, importedNames, enhanced,
@@ -365,6 +362,7 @@ internal class TexturedGltfAsset private constructor(
     anchorZ: Double,
     roomBounds: Box? = null,
     isExterior: Boolean = false,
+    explicitFloorY: Double? = null,
   ): VisualizationInteriorNavigator {
     val b = roomBounds ?: asset.boundingBox
     return VisualizationInteriorNavigator(
@@ -376,7 +374,7 @@ internal class TexturedGltfAsset private constructor(
       eyeY = eyeY,
       anchorZ = anchorZ,
       isExterior = isExterior,
-      sceneFloorY = (b.center[1] - b.halfExtent[1]).toDouble(),
+      sceneFloorY = explicitFloorY ?: (b.center[1] - b.halfExtent[1]).toDouble(),
     )
   }
 
@@ -531,8 +529,7 @@ internal class TexturedGltfAsset private constructor(
     materialEditor?.destroy()
     autoFacade.destroy()
     autoInterior.destroy()
-    interiorDetail.destroy()
-    pbrCalibrator.destroy()
+    materialEnhancement.destroy()
     materialLibrary.destroy()
     optics.destroy()
     assetLoader.destroy()

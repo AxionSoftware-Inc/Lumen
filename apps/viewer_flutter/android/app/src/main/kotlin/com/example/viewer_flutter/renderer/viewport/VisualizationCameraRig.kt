@@ -1,6 +1,7 @@
 package com.example.viewer_flutter.renderer.viewport
 
 import android.content.Context
+import android.view.ViewConfiguration
 import com.example.viewer_flutter.renderer.environment.VisualizationEnvironment
 import com.example.viewer_flutter.renderer.environment.VisualizationWaterReflection
 import com.example.viewer_flutter.renderer.geometry.TexturedGltfAsset
@@ -52,6 +53,12 @@ internal class VisualizationCameraRig(
   private var orbitBeforeWalk: VisualizationCameraPose? = null
 
   val orbit = VisualizationOrbitController()
+  val control = ViewportControlModule(
+    touchSlop = ViewConfiguration.get(context).scaledTouchSlop.toFloat(),
+    minimumPinchSpan = 24f * context.resources.displayMetrics.density,
+    isExterior = isExterior,
+    orbit = orbit,
+  )
   var center = floatArrayOf(0f, 0f, 0f)
   var sceneHalf = floatArrayOf(1f, 1f, 1f)
   var sceneFloorY: Double = 0.0
@@ -67,9 +74,6 @@ internal class VisualizationCameraRig(
   var baseSceneDistance = 10.0
   var walking: VisualizationCameraPose? = null
     private set
-  private var inRoomPose: VisualizationCameraPose? = null
-  private var lookVelYaw = 0.0
-  private var lookVelPitch = 0.0
   var bookmarks: VisualizationCameraBookmarks? = null
     private set
   var interiorNavigator: VisualizationInteriorNavigator? = null
@@ -80,12 +84,9 @@ internal class VisualizationCameraRig(
     private set
   private var isTeleportFlight = false
 
-  /** True for interior scenes where camera stays comfortably inside the room by default (no walk toggle needed). */
-  val isInRoomMode: Boolean
-    get() = !isExterior && !presentationMode
-
-  val isLookCoasting: Boolean
-    get() = abs(lookVelYaw) > 1e-3 || abs(lookVelPitch) > 1e-3
+  internal fun updateWalkingPose(pose: VisualizationCameraPose) {
+    walking = pose
+  }
 
   var walkRight = 0.0
   var walkForward = 0.0
@@ -113,7 +114,7 @@ internal class VisualizationCameraRig(
     get() = walking != null && (walkRight != 0.0 || walkForward != 0.0)
 
   val isAnimating: Boolean
-    get() = presentationMode || isFlying || isWalkMoving || orbit.isCoasting || isLookCoasting
+    get() = presentationMode || isFlying || isWalkMoving || orbit.isCoasting || control.isLookCoasting
 
   fun configureForScene(
     asset: TexturedGltfAsset,
@@ -124,6 +125,7 @@ internal class VisualizationCameraRig(
     bookmarkKey: String,
     roomFloorY: Float? = null,
     roomCeilingY: Float? = null,
+    envelopeBounds: Box? = null,
   ) {
     center = bounds.center
     val half = bounds.halfExtent
@@ -149,44 +151,73 @@ internal class VisualizationCameraRig(
     val entry: VisualizationCameraPose
     if (!isExterior) {
       val resolvedWindowAngle = windowAngle ?: 0.65
-      // Natural interior 3/4 view looking diagonally across the room toward the sunlit window.
-      val initialYaw = resolvedWindowAngle + Math.PI - 0.48
       val eyeY = (floor + WALK_EYE_HEIGHT).coerceIn(floor + 0.95, max(floor + 0.95, ceiling - 0.30))
       val roomMinSpan = min(half[0], half[2]).toDouble().coerceAtLeast(1.2)
+      val navBounds = envelopeBounds ?: bounds
       val nav = asset.createInteriorNavigator(
-        center[0].toDouble(), eyeY, center[2].toDouble(), bounds, isExterior = false,
+        center[0].toDouble(), eyeY, center[2].toDouble(), navBounds, isExterior = false, explicitFloorY = floor,
       )
       interiorNavigator = nav
       walkNavigator = nav
 
-      // Stand slightly behind room center away from the window so the whole room opens up comfortably.
-      val backOffset = (roomMinSpan * 0.32).coerceIn(0.4, 1.8)
-      val rawSpawnX = center[0].toDouble() + cos(initialYaw) * backOffset
-      val rawSpawnZ = center[2].toDouble() + sin(initialYaw) * backOffset
+      // Frame from the open/windowed side looking inward toward the furnished core. If a room has
+      // an open architectural cutaway bay beyond its furnished core, stand in that gallery looking
+      // across the furniture toward the primary window rather than staring out the open shell edge.
+      val envCenter = envelopeBounds?.center ?: center
+      val openDx = (envCenter[0] - center[0]).toDouble()
+      val openDz = (envCenter[2] - center[2]).toDouble()
+      val openOffsetLen = hypot(openDx, openDz)
+      val backDirX: Double
+      val backDirZ: Double
+      val backOffset: Double
+      if (openOffsetLen > 0.9) {
+        backDirX = openDx / openOffsetLen
+        backDirZ = openDz / openOffsetLen
+        val galleryHalf = max(
+          abs(backDirX) * (envelopeBounds?.halfExtent?.get(0)?.toDouble() ?: half[0].toDouble()),
+          abs(backDirZ) * (envelopeBounds?.halfExtent?.get(2)?.toDouble() ?: half[2].toDouble()),
+        )
+        backOffset = (openOffsetLen + galleryHalf * 0.25).coerceIn(2.4, 4.6)
+      } else {
+        backDirX = cos(resolvedWindowAngle)
+        backDirZ = sin(resolvedWindowAngle)
+        backOffset = (roomMinSpan * 0.42).coerceIn(0.55, 2.2)
+      }
+      val rawSpawnX = center[0].toDouble() + backDirX * backOffset
+      val rawSpawnZ = center[2].toDouble() + backDirZ * backOffset
       val (safeX, safeZ) = nav.resolveMove(center[0].toDouble(), center[2].toDouble(), rawSpawnX, rawSpawnZ)
+      val resolvedSpanDist = hypot(safeX - center[0].toDouble(), safeZ - center[2].toDouble())
+      val initialYaw = kotlin.math.atan2(safeZ - center[2].toDouble(), safeX - center[0].toDouble())
+      val initDist = if (openOffsetLen > 0.9) {
+        resolvedSpanDist.coerceIn(1.6, 4.6)
+      } else {
+        (roomMinSpan * 0.58).coerceIn(1.0, 2.6)
+      }
 
       val startPose = VisualizationCameraPose(
         x = safeX,
         y = eyeY,
         z = safeZ,
         yaw = initialYaw,
-        pitch = 0.04,
-        focusDistance = (roomMinSpan * 0.85).coerceIn(1.2, 4.0),
+        pitch = 0.14,
+        focusDistance = initDist,
         walk = false,
       )
-      inRoomPose = startPose
       orbit.configure(
         roomCenter = center,
         initialYaw = initialYaw,
-        initialPitch = 0.04,
-        initialDistance = (roomMinSpan * 0.58).coerceIn(1.0, 2.6),
-        minDist = 0.15,
+        initialPitch = 0.14,
+        initialDistance = initDist,
+        minDist = 0.25,
         maxDist = unifiedMaxDist,
         floorY = floor.toFloat(),
         isExterior = false,
+        ceilingY = ceiling.toFloat(),
       )
+      orbit.setRoomBounds(navBounds.center, navBounds.halfExtent)
+      orbit.setFromPose(startPose)
       baseSceneDistance = max(2.2, roomMinSpan)
-      overview = startPose
+      overview = orbitPose()
       entry = startPose.copy(walk = true)
     } else {
       val maxExtent = max(half[0], max(half[1], half[2])).toDouble().coerceAtLeast(1.0)
@@ -232,61 +263,7 @@ internal class VisualizationCameraRig(
 
   fun orbitPose(): VisualizationCameraPose = orbit.pose()
 
-  fun currentPose(): VisualizationCameraPose =
-    flightPose ?: walking ?: if (isInRoomMode) (inRoomPose ?: orbitPose()) else orbitPose()
-
-  fun stopLookInertia() {
-    lookVelYaw = 0.0
-    lookVelPitch = 0.0
-  }
-
-  /** Silky-smooth in-place look around for interior (and walk) without clipping through walls. */
-  fun lookInRoomBy(deltaX: Float, deltaY: Float) {
-    val base = walking ?: inRoomPose ?: return
-    val sens = VisualizationOrbitController.ORBIT_SENSITIVITY * orbit.sensitivityMultiplier.coerceIn(0.35, 3.0) * 1.15
-    val horizSign = if (orbit.invertHorizontal) 1.0 else -1.0
-    val next = base.copy(
-      yaw = base.yaw + deltaX * sens * horizSign,
-      pitch = (base.pitch + deltaY * sens * 0.85).coerceIn(-1.22, 1.22),
-    )
-    if (walking != null) walking = next else inRoomPose = next
-  }
-
-  fun recordInRoomLookVelocity(deltaX: Float, deltaY: Float, dtSeconds: Double) {
-    if (!dtSeconds.isFinite() || dtSeconds < 0.002 || dtSeconds > 0.12) return
-    val sens = VisualizationOrbitController.ORBIT_SENSITIVITY * orbit.sensitivityMultiplier.coerceIn(0.35, 3.0) * 1.15
-    val horizSign = if (orbit.invertHorizontal) 1.0 else -1.0
-    val instY = (deltaX * sens * horizSign / dtSeconds).coerceIn(-3.0, 3.0)
-    val instP = (deltaY * sens * 0.85 / dtSeconds).coerceIn(-2.2, 2.2)
-    lookVelYaw = lookVelYaw * 0.55 + instY * 0.45
-    lookVelPitch = lookVelPitch * 0.55 + instP * 0.45
-  }
-
-  /** Steps smoothly forward/backward along view direction while staying clamped inside the room. */
-  fun dollyInRoom(stepMeters: Double) {
-    val base = walking ?: inRoomPose ?: return
-    val fwdX = -cos(base.yaw)
-    val fwdZ = -sin(base.yaw)
-    val rawX = base.x + fwdX * stepMeters
-    val rawZ = base.z + fwdZ * stepMeters
-    val nav = if (walking != null) walkNavigator else null
-    val (sx, sz) = nav?.resolveMove(base.x, base.z, rawX, rawZ) ?: (rawX to rawZ)
-    val next = base.copy(x = sx, z = sz)
-    if (walking != null) walking = next else inRoomPose = next
-  }
-
-  /** Smooth screen-space strafe inside the room at eye height (2-finger drag or Pan mode). */
-  fun strafeInRoom(dxPixels: Float, dyPixels: Float, viewportHeight: Int) {
-    val base = walking ?: inRoomPose ?: return
-    val scale = (baseSceneDistance * 1.1 / viewportHeight.coerceAtLeast(1)).coerceIn(0.002, 0.02)
-    val rightStep = -dxPixels * scale
-    val fwdStep = dyPixels * scale
-    val moved = base.moved(rightStep, fwdStep, 1.0, speed = 1.0)
-    val nav = if (walking != null) walkNavigator else null
-    val (sx, sz) = nav?.resolveMove(base.x, base.z, moved.x, moved.z) ?: (moved.x to moved.z)
-    val next = base.copy(x = sx, z = sz)
-    if (walking != null) walking = next else inRoomPose = next
-  }
+  fun currentPose(): VisualizationCameraPose = flightPose ?: walking ?: orbitPose()
 
   fun updateOrbitPreferences(
     orbitMode: String?,
@@ -308,17 +285,11 @@ internal class VisualizationCameraRig(
   }
 
   fun setPose(pose: VisualizationCameraPose) {
-    orbit.stopInertia()
-    stopLookInertia()
+    control.stopAllInertia()
     lastInertiaFrame = 0L
     if (pose.walk) {
       if (walking == null && orbitBeforeWalk == null) orbitBeforeWalk = currentPose()
       walking = pose
-      if (!isExterior) inRoomPose = pose.copy(walk = false)
-    } else if (!isExterior) {
-      walking = null
-      orbitBeforeWalk = null
-      inRoomPose = pose.copy(walk = false)
     } else {
       walking = null
       orbitBeforeWalk = null
@@ -402,12 +373,9 @@ internal class VisualizationCameraRig(
 
   fun setWalk(enabled: Boolean): Boolean {
     stopFlight()
-    orbit.stopInertia()
-    stopLookInertia()
+    control.stopAllInertia()
     lastInertiaFrame = 0L
     if (enabled && walking == null) {
-      // Preserve the current camera location when entering walk mode. Older behavior
-      // used the saved room entry or an exterior spawn, which made Walk feel like a teleport.
       val current = currentPose()
       val keep = if (isExterior) {
         current.copy(y = sceneFloorY + WALK_EYE_HEIGHT, walk = true)
@@ -421,7 +389,7 @@ internal class VisualizationCameraRig(
       walking = null
       onTeleportFinished()
       if (!isExterior) {
-        inRoomPose = lastWalk.copy(walk = false)
+        orbit.setFromPose(lastWalk.copy(walk = false))
       } else {
         orbitBeforeWalk?.let(::setPose)
       }
@@ -485,24 +453,11 @@ internal class VisualizationCameraRig(
   }
 
   fun focusOnWorldPoint(wx: Double, wy: Double, wz: Double, durationNs: Double = 620_000_000.0) {
-    if (!isExterior) {
-      // Smoothly glide partway toward the tapped furniture/wall while staying safely inside the room.
-      val cur = currentPose()
-      val dx = wx - cur.x
-      val dz = wz - cur.z
-      val dist = hypot(dx, dz)
-      if (dist < 0.35) return
-      val desiredX = cur.x + dx * 0.55
-      val desiredZ = cur.z + dz * 0.55
-      val (tx, tz) = interiorNavigator?.resolveMove(cur.x, cur.z, desiredX, desiredZ) ?: (desiredX to desiredZ)
-      val nextYaw = kotlin.math.atan2(cur.z - wz, cur.x - wx)
-      val nextPitch = kotlin.math.atan2(cur.y - wy, max(0.5, dist * 0.45)).coerceIn(-0.45, 0.45)
-      beginFlight(listOf(cur.copy(x = tx, z = tz, yaw = nextYaw, pitch = nextPitch, walk = walking != null)), durationNs, isTeleport = true)
-      return
-    }
     val yaw = orbit.yaw
     val pitch = orbit.pitch
-    val nextDist = (orbit.distance * 0.55).coerceIn(orbit.minDistance, orbit.maxDistance)
+    val minFocus = if (isExterior) orbit.minDistance else 0.65
+    val maxFocus = if (isExterior) orbit.maxDistance else 3.8
+    val nextDist = (orbit.distance * 0.55).coerceIn(minFocus, maxFocus)
     val safeTargetY = orbit.clampTargetYForPose(wy, nextDist, pitch)
     val flat = nextDist * cos(pitch)
     val targetPose = VisualizationCameraPose(
@@ -524,8 +479,7 @@ internal class VisualizationCameraRig(
   }
 
   fun setPresentation(enabled: Boolean) {
-    orbit.stopInertia()
-    stopLookInertia()
+    control.stopAllInertia()
     lastInertiaFrame = 0L
     presentationMode = enabled
     presentationLastNanos = 0L
@@ -591,27 +545,10 @@ internal class VisualizationCameraRig(
           z = next.z.coerceIn(bc[2] - range, bc[2] + range),
         )
       }
-    } else if (!presentationMode && isInRoomMode && isLookCoasting) {
+    } else if (!presentationMode && (control.isLookCoasting || (walking == null && orbit.isCoasting))) {
       val dt = if (lastInertiaFrame == 0L) 0.016 else ((time - lastInertiaFrame) * 1e-9).coerceIn(0.001, 0.05)
       lastInertiaFrame = time
-      val cur = inRoomPose ?: run {
-        stopLookInertia()
-        lastInertiaFrame = 0L
-        return
-      }
-      inRoomPose = cur.copy(
-        yaw = cur.yaw + lookVelYaw * dt,
-        pitch = (cur.pitch + lookVelPitch * dt).coerceIn(-1.22, 1.22),
-      )
-      val decay = exp(-8.0 * dt)
-      lookVelYaw *= decay
-      lookVelPitch *= decay
-      if (abs(lookVelYaw) <= 1e-3) lookVelYaw = 0.0
-      if (abs(lookVelPitch) <= 1e-3) lookVelPitch = 0.0
-    } else if (!presentationMode && isExterior && orbit.isCoasting) {
-      val dt = if (lastInertiaFrame == 0L) 0.016 else ((time - lastInertiaFrame) * 1e-9).coerceIn(0.001, 0.05)
-      lastInertiaFrame = time
-      if (!orbit.stepInertia(dt)) {
+      if (!control.stepInertia(dt, presentationMode, walking, ::updateWalkingPose)) {
         lastInertiaFrame = 0L
         return
       }

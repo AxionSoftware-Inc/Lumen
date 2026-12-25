@@ -23,6 +23,7 @@ class ViewportLighting {
   double grassHeight = 1.0;
   double grassDryness = .20;
   double treeDensity = .68;
+  double treeHeight = 1.0;
   String treeFamily = 'mixed';
   double lightDensity = .45;
   double lightIntensity = 1;
@@ -62,6 +63,7 @@ class VisualizationLightingPanel extends StatefulWidget {
     super.key,
     required this.values,
     required this.exterior,
+    this.environmentOnly = false,
     required this.onPreview,
     required this.onCommit,
     required this.onGround,
@@ -72,11 +74,13 @@ class VisualizationLightingPanel extends StatefulWidget {
     this.onWind,
     this.onGrass,
     this.onTreeDensity,
+    this.onTreeHeight,
     this.onTreeFamily,
   });
 
   final ViewportLighting values;
   final bool exterior;
+  final bool environmentOnly;
   final VoidCallback onPreview;
   final ValueChanged<bool> onCommit;
   final ValueChanged<String> onGround;
@@ -87,6 +91,7 @@ class VisualizationLightingPanel extends StatefulWidget {
   final ValueChanged<Map<String, Object>>? onWind;
   final ValueChanged<Map<String, Object>>? onGrass;
   final ValueChanged<double>? onTreeDensity;
+  final ValueChanged<double>? onTreeHeight;
   final ValueChanged<String>? onTreeFamily;
 
   @override
@@ -114,7 +119,11 @@ class _LightingPanelState extends State<VisualizationLightingPanel> {
 
   @override
   Widget build(BuildContext context) => LayoutBuilder(
-        builder: (context, constraints) => ViewportPanel(
+        builder: (context, constraints) {
+          final section = widget.environmentOnly
+              ? 'site'
+              : (_section == 'site' ? 'sun' : _section);
+          return ViewportPanel(
           child: ConstrainedBox(
             constraints: BoxConstraints(maxHeight: constraints.maxHeight),
             child: Column(
@@ -126,19 +135,25 @@ class _LightingPanelState extends State<VisualizationLightingPanel> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      const Text('Yoritish', style: ViewportStyle.title),
-                      const SizedBox(height: 8),
-                      ViewportSegmentedControl(
-                        items: const [
-                          ('sun', 'Quyosh'),
-                          ('sky', 'Osmon'),
-                          ('lights', 'Chiroqlar'),
-                          ('site', 'Muhit'),
-                        ],
-                        selected: _section,
-                        onSelected: (section) =>
-                            setState(() => _section = section),
-                      ),
+                      Text(widget.environmentOnly ? 'Muhit' : 'Yoritish',
+                          style: ViewportStyle.title),
+                      if (widget.environmentOnly) ...[
+                        const SizedBox(height: 3),
+                        const Text('Yer, o‘t, daraxt va fon',
+                            style: ViewportStyle.detail),
+                      ] else ...[
+                        const SizedBox(height: 8),
+                        ViewportSegmentedControl(
+                          items: const [
+                            ('sun', 'Quyosh'),
+                            ('sky', 'Osmon'),
+                            ('lights', 'Chiroqlar'),
+                          ],
+                          selected: section,
+                          onSelected: (next) =>
+                              setState(() => _section = next),
+                        ),
+                      ],
                     ],
                   ),
                 ),
@@ -159,9 +174,9 @@ class _LightingPanelState extends State<VisualizationLightingPanel> {
                       ),
                     ),
                     child: SingleChildScrollView(
-                      key: ValueKey(_section),
+                      key: ValueKey(section),
                       padding: const EdgeInsets.fromLTRB(12, 10, 12, 8),
-                      child: switch (_section) {
+                      child: switch (section) {
                         'sky' => _sky(),
                         'lights' => _lights(),
                         'site' => _site(),
@@ -173,7 +188,8 @@ class _LightingPanelState extends State<VisualizationLightingPanel> {
               ],
             ),
           ),
-        ),
+        );
+        },
       );
 
   Widget _sun() => Column(
@@ -425,7 +441,10 @@ class _LightingPanelState extends State<VisualizationLightingPanel> {
               items: const [
                 ('site', 'Ko‘cha'),
                 ('grass', 'Maysazor'),
-                ('sand', 'Qum')
+                ('sand', 'Qum'),
+                ('rock', 'Toshloq'),
+                ('clay', 'Loy'),
+                ('soil', 'Tuproq'),
               ],
               selected: _value.ground,
               onSelected: (ground) {
@@ -448,6 +467,18 @@ class _LightingPanelState extends State<VisualizationLightingPanel> {
                 onChangeEnd: (v) => widget.onTreeDensity?.call(v),
               ),
               if (_value.treeDensity > 0.01) ...[
+                ViewportSlider(
+                  label: 'Daraxt balandligi',
+                  value: _value.treeHeight,
+                  min: 0.45,
+                  max: 2.4,
+                  display: '${_value.treeHeight.toStringAsFixed(1)}×',
+                  onChanged: (v) {
+                    setState(() => _value.treeHeight = v);
+                    widget.onTreeHeight?.call(v);
+                  },
+                  onChangeEnd: (v) => widget.onTreeHeight?.call(v),
+                ),
                 const SizedBox(height: 4),
                 const Text('Daraxt oilasi', style: ViewportStyle.sectionLabel),
                 const SizedBox(height: 6),
@@ -487,7 +518,11 @@ class _LightingPanelState extends State<VisualizationLightingPanel> {
                   max: 1.0,
                   display: '${(_value.grassDensity * 100).round()}%',
                   onChanged: (v) {
-                    setState(() => _value.grassDensity = v);
+                    // The tablet hit area ends a few pixels before the panel edge;
+                    // make the final 3% an explicit 100% state so full density is
+                    // reachable and always means a continuous meadow.
+                    final normalized = v >= 0.97 ? 1.0 : v;
+                    setState(() => _value.grassDensity = normalized);
                     _emitGrass();
                   },
                   onChangeEnd: (_) => _emitGrass(),

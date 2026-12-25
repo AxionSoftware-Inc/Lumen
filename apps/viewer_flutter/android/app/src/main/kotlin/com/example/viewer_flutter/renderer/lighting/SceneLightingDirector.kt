@@ -15,6 +15,7 @@ import com.google.android.filament.Texture
 import com.google.android.filament.View
 import com.google.android.filament.utils.KTX1Loader
 import java.nio.ByteBuffer
+import kotlin.math.atan2
 import kotlin.math.cos
 import kotlin.math.sin
 
@@ -55,6 +56,7 @@ internal class SceneLightingDirector(
   private var aoIntensity = 0.95f
   private var interiorFloorY = 0f
   private var interiorCeilingY = 3.0f
+  private var interiorEnvelopeBounds: Box? = null
   private var lastLightingPreset = "daylight"
   private var lastSunRgb = floatArrayOf(1f, 0.96f, 0.90f)
   private var lastSunStrength = 1.0f
@@ -72,6 +74,9 @@ internal class SceneLightingDirector(
 
   val resolvedInteriorCeilingY: Float
     get() = interiorCeilingY
+
+  val resolvedInteriorEnvelopeBounds: Box?
+    get() = interiorEnvelopeBounds
 
   fun initializeView() {
     postProcessing.installInitial(isExterior)
@@ -125,17 +130,18 @@ internal class SceneLightingDirector(
     val result = InteriorRoomBoundsAnalyzer.computeRoomBounds(engine, asset, rawBounds)
     interiorFloorY = result.floorY
     interiorCeilingY = result.ceilingY
+    interiorEnvelopeBounds = result.envelopeBounds
     return result.bounds
   }
 
   fun configureAoForBounds(half: FloatArray) {
-    // Tight, sculpted contact AO proportional to room/model height so furniture bases anchor crisply.
+    // Broad soft room-corner + tight contact AO matching editorial architectural interiors.
     aoRadius = if (isExterior) {
       (half[1] * 0.085f).coerceIn(0.18f, 2.5f)
     } else {
-      (half[1] * 0.13f).coerceIn(0.15f, 0.32f)
+      (half[1] * 0.36f).coerceIn(0.40f, 0.62f)
     }
-    aoIntensity = if (isExterior) 0.62f else 0.72f
+    aoIntensity = if (isExterior) 0.62f else 0.96f
     globalIllumination.applyGtao(
       view = view,
       enabled = true,
@@ -153,8 +159,11 @@ internal class SceneLightingDirector(
     half: FloatArray,
     initialIblIntensity: Float,
   ): Double {
-    val windowAngle = InteriorRoomBoundsAnalyzer.computeWindowAngle(engine, asset, center)
-    val portals = interiorGi.detectPortals(asset, center, half, windowAngle)
+    val env = interiorEnvelopeBounds
+    val pCenter = env?.center ?: center
+    val pHalf = env?.halfExtent ?: half
+    val windowAngle = InteriorRoomBoundsAnalyzer.computeWindowAngle(engine, asset, pCenter)
+    val portals = interiorGi.detectPortals(asset, pCenter, pHalf, windowAngle, interiorFloorY, interiorCeilingY)
     // Use a room-oriented prefiltered interior cubemap so kettles, appliances, and floors
     // reflect warm room walls and daylight windows rather than an outdoor sky dome.
     rebuildInteriorIbl(
@@ -164,10 +173,10 @@ internal class SceneLightingDirector(
       altitude = 38.0,
       preset = "day",
     )
-    interiorLightRig.install(center, half, interiorFloorY, interiorCeilingY, windowAngle, portals)
+    interiorLightRig.install(pCenter, pHalf, interiorFloorY, interiorCeilingY, windowAngle, portals)
     bounceRig.install(
-      center = center,
-      half = half,
+      center = pCenter,
+      half = pHalf,
       windowYaw = windowAngle,
       fixturePositions = asset.interiorFixturePositions,
       portals = portals,
@@ -270,7 +279,7 @@ internal class SceneLightingDirector(
     val exteriorEnv = exteriorEnvironmentProvider()
     val outdoorLight = VisualizationLightingAnimator.outdoorLightFactor(altitude, exteriorEnv != null)
     val sunIntensity = VisualizationLightingAnimator.sunIntensityFor(state, exteriorEnv != null)
-    val environmentScale = if (isExterior) 1.0f else 0.48f
+    val environmentScale = if (isExterior) 1.0f else 0.38f
     val iblIntensity = state.iblBaseIntensity * state.seasonIblScale * (0.11f + 0.89f * outdoorLight) * environmentScale
     val baseSensitivity = state.baseSensitivity
     fixtureGlow = state.fixtureGlowTarget
@@ -286,14 +295,20 @@ internal class SceneLightingDirector(
     updateBloom()
     if (buildingLighting.isAnimating) requestRender()
 
-    sunController.update(dx, dy, dz, sunR, sunG, sunB, sunIntensity, cloudCover, state.baseAngularRadius)
-    if (!isExterior) {
+    if (isExterior) {
+      sunController.update(dx, dy, dz, sunR, sunG, sunB, sunIntensity, cloudCover, state.baseAngularRadius)
+    } else {
       val direct = 1f - 0.94f * cloudCover * cloudCover
+      val skyGain = (0.06f + 0.94f * outdoorLight) * (1f - 0.22f * cloudCover)
+      interiorLightRig.updateMood(preset, dx, dy, dz, skyGain, buildingLighting.intensity, buildingLighting.warmth)
+      // Always keep real 3D sun shadow casting active during daytime/golden/studio so Filament
+      // naturally blocks sun behind opaque outer walls while letting real sun shafts enter ANY
+      // true window, patio door, or skylight on arbitrary imported models.
+      sunController.setShadowsEnabled(altitude > 2.0)
+      sunController.update(dx, dy, dz, sunR, sunG, sunB, sunIntensity, cloudCover, state.baseAngularRadius)
       lastSunRgb = floatArrayOf(sunR, sunG, sunB)
       lastSunStrength = (sunIntensity * direct / 110000f).coerceIn(0f, 1.8f)
       lastSkyStrength = (0.25f + 0.75f * outdoorLight) * (1f - 0.18f * cloudCover)
-      val skyGain = (0.06f + 0.94f * outdoorLight) * (1f - 0.22f * cloudCover)
-      interiorLightRig.updateMood(preset, dx, dy, dz, skyGain, buildingLighting.intensity, buildingLighting.warmth)
       sample?.setLampIntensity(buildingLighting.intensity)
     }
     bounceRig.updateMood(preset, altitude, buildingLighting.intensity, buildingLighting.warmth)
@@ -324,7 +339,7 @@ internal class SceneLightingDirector(
         enabled = true,
         radius = aoRadius,
         intensity = aoIntensity,
-        sunDirection = if (isExterior) sunController.direction else interiorLightRig.primaryShadowDir,
+        sunDirection = if (isExterior) sunController.direction else interiorLightRig.dominantLightDir,
         sceneDistance = baseSceneDistance,
         isExterior = isExterior,
         studioQuality = studioExportQuality,
@@ -374,19 +389,47 @@ internal class SceneLightingDirector(
     if (!isExterior) {
       globalIllumination.useRoomReflectance(asset.roomReflectance)
       val bounds = computeRoomBoundsIfInterior(asset, asset.bounds)
+      val env = interiorEnvelopeBounds ?: bounds
+      // Detect portals over the full room envelope so unobstructed exterior sky bays are
+      // always discovered alongside glazed windows (preventing backlit exterior courtyards).
+      val windowAngle = InteriorRoomBoundsAnalyzer.computeWindowAngle(engine, asset, env.center)
+      val portals = interiorGi.detectPortals(asset, env.center, env.halfExtent, windowAngle, interiorFloorY, interiorCeilingY)
+      interiorLightRig.install(env.center, env.halfExtent, interiorFloorY, interiorCeilingY, windowAngle, portals)
+      bounceRig.install(
+        center = env.center,
+        half = env.halfExtent,
+        windowYaw = windowAngle,
+        fixturePositions = asset.interiorFixturePositions,
+        portals = portals,
+      )
+      rebuildInteriorIbl(
+        floorRgb = null,
+        wallRgb = null,
+        intensity = (scene.indirectLight ?: ibl)?.intensity ?: 10800f,
+        altitude = lightingAnimator.currentState()?.altitudeDegrees ?: 28.0,
+        preset = lastLightingPreset,
+      )
       interiorGi.sampleSurfelsAndInvalidate(
         asset = asset,
-        roomCenter = bounds.center,
-        roomHalf = bounds.halfExtent,
+        roomCenter = env.center,
+        roomHalf = env.halfExtent,
         floorY = interiorFloorY,
         ceilingY = interiorCeilingY,
         resetIblSync = false,
       )
-      val currentState = lightingAnimator.currentState()
-      if (currentState != null) {
-        renderLightingState(currentState, lightingPreview)
+      val primaryWall = portals.firstOrNull { !it.isSkylight }
+      if (lastLightingPreset == "daylight" && primaryWall != null) {
+        val portalAz = Math.toDegrees(
+          atan2(-primaryWall.inwardNormal[2].toDouble(), -primaryWall.inwardNormal[0].toDouble()),
+        )
+        applyLighting("daylight", lightingAnimator.currentState()?.season ?: "summer", portalAz, 32.0, 0.0, true)
       } else {
-        syncInteriorGiAndShadows(asset, forceRebake = true)
+        val currentState = lightingAnimator.currentState()
+        if (currentState != null) {
+          renderLightingState(currentState, lightingPreview)
+        } else {
+          syncInteriorGiAndShadows(asset, forceRebake = true)
+        }
       }
     }
     setScreenSpaceReflections(!interactionResolution)
@@ -396,10 +439,11 @@ internal class SceneLightingDirector(
     setScreenSpaceReflections(true)
     if (!isExterior) {
       val bounds = computeRoomBoundsIfInterior(asset, asset.bounds)
+      val env = interiorEnvelopeBounds ?: bounds
       interiorGi.sampleSurfelsAndInvalidate(
         asset = asset,
-        roomCenter = bounds.center,
-        roomHalf = bounds.halfExtent,
+        roomCenter = env.center,
+        roomHalf = env.halfExtent,
         floorY = interiorFloorY,
         ceilingY = interiorCeilingY,
         resetIblSync = true,
@@ -413,11 +457,12 @@ internal class SceneLightingDirector(
     asset.setClayMode(enabled)
     if (!isExterior) {
       val bounds = computeRoomBoundsIfInterior(asset, asset.bounds)
+      val env = interiorEnvelopeBounds ?: bounds
       globalIllumination.useRoomReflectance(if (enabled) null else asset.roomReflectance)
       interiorGi.sampleSurfelsAndInvalidate(
         asset = asset,
-        roomCenter = bounds.center,
-        roomHalf = bounds.halfExtent,
+        roomCenter = env.center,
+        roomHalf = env.halfExtent,
         floorY = interiorFloorY,
         ceilingY = interiorCeilingY,
         resetIblSync = true,
@@ -460,15 +505,16 @@ internal class SceneLightingDirector(
 
   fun updateInteractiveEffects() {
     val motion = isInteractingOrPresenting()
-    val ssrEnabled = isExterior && !lightingPreview && !motion
+    val ssrEnabled = !lightingPreview && !motion
     val aoEnabled = !lightingPreview && !(motion && isExterior)
     sunController.setMotionTier(motion)
     sampleProvider()?.setMotionTier(motion)
     globalIllumination.applySoftShadows(
       view = view,
-      contactHardening = !isExterior || !motion,
+      contactHardening = true,
       isExterior = isExterior,
       studioQuality = studioExportQuality,
+      motionTier = motion && studioExportQuality == 0,
     )
     setScreenSpaceReflections(studioExportQuality > 0 || ssrEnabled)
     updateBloom()
@@ -477,7 +523,7 @@ internal class SceneLightingDirector(
       enabled = aoEnabled,
       radius = aoRadius,
       intensity = aoIntensity,
-      sunDirection = if (isExterior) sunController.direction else interiorLightRig.primaryShadowDir,
+      sunDirection = if (isExterior) sunController.direction else interiorLightRig.dominantLightDir,
       sceneDistance = baseSceneDistanceProvider(),
       isExterior = isExterior,
       motionTier = motion && studioExportQuality == 0,
@@ -492,13 +538,13 @@ internal class SceneLightingDirector(
     if (studioExportQuality == tier) return
     studioExportQuality = tier
     sunController.setStudioExport(enabled)
-    globalIllumination.applySoftShadows(view, isExterior, studioQuality = tier)
+    globalIllumination.applySoftShadows(view, contactHardening = true, isExterior = isExterior, studioQuality = tier, motionTier = false)
     globalIllumination.applyGtao(
       view = view,
       enabled = true,
       radius = aoRadius,
       intensity = aoIntensity,
-      sunDirection = if (isExterior) sunController.direction else interiorLightRig.primaryShadowDir,
+      sunDirection = if (isExterior) sunController.direction else interiorLightRig.dominantLightDir,
       sceneDistance = baseSceneDistanceProvider(),
       isExterior = isExterior,
       motionTier = false,
@@ -541,10 +587,11 @@ internal class SceneLightingDirector(
   private fun syncInteriorGiAndShadows(asset: TexturedGltfAsset, forceRebake: Boolean = false) {
     if (isExterior || asset.isLoading) return
     val bounds = computeRoomBoundsIfInterior(asset, asset.bounds)
+    val env = interiorEnvelopeBounds ?: bounds
     val cur = lightingAnimator.currentState()
     interiorGi.sync(
       asset = asset,
-      bounds = bounds,
+      bounds = env,
       floorY = interiorFloorY,
       preset = lastLightingPreset,
       sunDirection = sunController.direction,
@@ -560,6 +607,7 @@ internal class SceneLightingDirector(
       skyTint = cur?.skyTint ?: "natural",
       currentIblIntensity = (scene.indirectLight ?: ibl)?.intensity ?: 10800f,
       forceRebake = forceRebake,
+      dominantLightDir = interiorLightRig.dominantLightDir,
       onCubemapBuilt = ::replaceIblTexture,
     )
   }

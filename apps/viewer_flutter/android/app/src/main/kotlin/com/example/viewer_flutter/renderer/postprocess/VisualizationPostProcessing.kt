@@ -82,23 +82,24 @@ internal class VisualizationPostProcessing(
         .build(engine)
     } else {
       val warmth = when {
-        preset == "golden" -> 0.04f
-        dusk -> -0.02f
-        else -> 0.01f
+        preset == "golden" -> 0.035f
+        dusk -> -0.025f
+        preset == "studio" -> -0.005f
+        else -> 0.005f
       }
       val shadowGamma = when (preset) {
-        "night" -> 0.84f
-        "evening" -> 0.88f
-        "golden" -> 0.92f
-        else -> 0.96f
+        "night" -> 0.88f
+        "evening" -> 0.91f
+        "golden" -> 1.00f
+        else -> 1.04f
       }
       val look = when (preset) {
         "golden" -> ToneMapper.Agx.AgxLook.GOLDEN
         else -> ToneMapper.Agx.AgxLook.NONE
       }
-      val liftR = if (dusk) 0.0032f else 0.0042f
-      val liftG = if (dusk) 0.0032f else 0.0041f
-      val liftB = if (dusk) 0.0040f else 0.0040f
+      val liftR = 0.0007f
+      val liftG = 0.0007f
+      val liftB = 0.0007f
       ColorGrading.Builder()
         .quality(ColorGrading.QualityLevel.HIGH)
         .toneMapper(ToneMapper.Agx(look))
@@ -110,10 +111,10 @@ internal class VisualizationPostProcessing(
           floatArrayOf(1.0f, 1.0f, 1.0f),
         )
         .curves(FloatArray(3) { shadowGamma }, FloatArray(3) { 0.18f }, FloatArray(3) { 1.0f })
-        .whiteBalance(wbTemp * 0.60f + warmth, wbTint * 0.55f)
-        .contrast(1.045f + (seasonContrast - 1.0f) * 0.35f - if (dusk) 0.04f else 0.0f)
-        .vibrance(1.05f)
-        .saturation(1.0f + (seasonSaturation - 1.0f) * 0.35f - if (dusk) 0.04f else 0.0f)
+        .whiteBalance(wbTemp * 0.35f + warmth, wbTint * 0.35f)
+        .contrast(1.07f + (seasonContrast - 1.0f) * 0.18f - if (dusk) 0.04f else 0.0f)
+        .vibrance(1.06f)
+        .saturation(1.03f + (seasonSaturation - 1.0f) * 0.20f - if (dusk) 0.04f else 0.0f)
         .build(engine)
     }
 
@@ -152,21 +153,22 @@ internal class VisualizationPostProcessing(
         haloThickness = 0.07f
         chromaticAberration = 0.001f
       } else {
-        this.enabled = enabled && (lowSun || fixtureGlow > 0.08f)
+        this.enabled = enabled
         threshold = true
         blendMode = View.BloomOptions.BlendMode.ADD
-        val baseStrength = if (hasFixtures) 0.11f else 0.075f
-        strength = (baseStrength + 0.09f * fixtureGlow.coerceIn(0f, 1.4f)).coerceIn(0.06f, 0.24f)
+        val activeGlow = lowSun || fixtureGlow > 0.08f
+        val baseStrength = if (!activeGlow) 0.065f else if (hasFixtures) 0.11f else 0.075f
+        strength = (baseStrength + 0.09f * fixtureGlow.coerceIn(0f, 1.4f)).coerceIn(0.055f, 0.24f)
         resolution = if (studioExport) 384 else 256
         levels = if (studioExport) 5 else 4
-        highlight = 16f
+        highlight = 14f
         quality = if (studioExport) View.QualityLevel.HIGH else View.QualityLevel.LOW
         lensFlare = enabled && lowSun
         starburst = false
         ghostCount = 2
         ghostSpacing = 0.55f
         ghostThreshold = 4.5f
-        haloThreshold = 3.2f
+        haloThreshold = if (activeGlow) 2.8f else 2.2f
         haloRadius = 0.24f
         haloThickness = 0.06f
         chromaticAberration = 0.0008f
@@ -183,10 +185,10 @@ internal class VisualizationPostProcessing(
         roundness = 0.46f
         feather = 0.90f
       } else {
-        midPoint = 0.74f
+        midPoint = 0.84f
         roundness = 0.55f
-        feather = 0.85f
-        color = floatArrayOf(0.03f, 0.028f, 0.026f, 0.18f)
+        feather = 0.90f
+        color = floatArrayOf(0.02f, 0.02f, 0.024f, 0.06f)
       }
     }
   }

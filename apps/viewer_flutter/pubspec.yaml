@@ -39,8 +39,7 @@ flutter:
           weight: 700
   assets:
     - assets/visualization/lumen_pavilion.jpg
-    - assets/visualization/interior.glb
-    - assets/visualization/interior2.glb
+    - assets/visualization/interyer1.lumenpkg
     - assets/visualization/interior3.glb
     - assets/visualization/modern_house.glb
     - assets/visualization/mossgate_lightweight.glb
