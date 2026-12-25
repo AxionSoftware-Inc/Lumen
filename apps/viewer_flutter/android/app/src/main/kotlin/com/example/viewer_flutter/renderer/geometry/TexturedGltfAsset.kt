@@ -206,7 +206,7 @@ internal class TexturedGltfAsset private constructor(
             isExterior = isExterior,
             glazingOnly = glazingOnly,
             passWindowLight = passWindowLight,
-            minorCutoff = if (isExterior) 0.28f else 0.10f,
+            minorCutoff = if (isExterior) 0.28f else 0.16f,
             exteriorMinorCutoff = 0.65f,
             scratchBox = casterBox,
             scratchWorld = casterWorld,

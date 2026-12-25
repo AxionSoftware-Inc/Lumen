@@ -304,6 +304,7 @@ internal class SceneLightingDirector(
       // Always keep real 3D sun shadow casting active during daytime/golden/studio so Filament
       // naturally blocks sun behind opaque outer walls while letting real sun shafts enter ANY
       // true window, patio door, or skylight on arbitrary imported models.
+      sunController.setSunEntersPortal(interiorLightRig.sunEntersPortal && interiorLightRig.primaryPortalSkyVis >= 0.55f)
       sunController.setShadowsEnabled(altitude > 2.0)
       sunController.update(dx, dy, dz, sunR, sunG, sunB, sunIntensity, cloudCover, state.baseAngularRadius)
       lastSunRgb = floatArrayOf(sunR, sunG, sunB)
@@ -506,7 +507,7 @@ internal class SceneLightingDirector(
   fun updateInteractiveEffects() {
     val motion = isInteractingOrPresenting()
     val ssrEnabled = !lightingPreview && !motion
-    val aoEnabled = !lightingPreview && !(motion && isExterior)
+    val aoEnabled = !lightingPreview && !motion
     sunController.setMotionTier(motion)
     sampleProvider()?.setMotionTier(motion)
     globalIllumination.applySoftShadows(
@@ -570,7 +571,7 @@ internal class SceneLightingDirector(
   fun updateBloom() {
     val motion = isInteractingOrPresenting() && studioExportQuality == 0
     postProcessing.applyBloom(
-      enabled = !lightingPreview && !(motion && isExterior),
+      enabled = !lightingPreview && !motion,
       fixtureGlow = fixtureGlow,
       lowSun = lowSun,
       hasFixtures = bounceRig.isInstalled || (sampleProvider()?.interiorFixturePositions?.isNotEmpty() == true),

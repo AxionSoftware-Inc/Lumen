@@ -1002,14 +1002,14 @@ internal class VisualizationSampleView(
       minScale = when {
         drag -> if (isExterior) 0.52f else 0.48f
         motion -> if (isExterior) 0.54f else 0.52f
-        ambientLocked -> if (isExterior) 0.74f else 0.78f
-        else -> if (isExterior) 0.64f else 0.78f
+        ambientLocked -> if (isExterior) 0.74f else 0.72f
+        else -> if (isExterior) 0.64f else 0.68f
       }
       maxScale = when {
-        drag -> if (isExterior) 0.74f else 0.72f
-        motion -> if (isExterior) 0.78f else 0.76f
-        ambientLocked -> if (isExterior) 0.74f else 0.78f
-        else -> if (isExterior) 0.86f else 0.90f
+        drag -> if (isExterior) 0.74f else 0.66f
+        motion -> if (isExterior) 0.78f else 0.68f
+        ambientLocked -> if (isExterior) 0.74f else 0.76f
+        else -> if (isExterior) 0.86f else 0.80f
       }
       sharpness = 0.55f
       quality = View.QualityLevel.MEDIUM
@@ -1039,7 +1039,7 @@ internal class VisualizationSampleView(
       preventFlickering = true
       useYCoCg = !(drag || motion)
     }
-    val settleTarget = if (isExterior) 6 else 10
+    val settleTarget = if (isExterior) 5 else 4
     if (!motion && !ambientLocked && settleFrames < settleTarget) settleFrames = settleTarget
     lightingDirector.updateInteractiveEffects()
     requestRender()

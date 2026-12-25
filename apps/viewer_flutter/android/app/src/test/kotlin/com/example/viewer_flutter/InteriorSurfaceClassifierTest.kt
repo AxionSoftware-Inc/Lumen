@@ -24,8 +24,17 @@ class InteriorSurfaceClassifierTest {
     assertEquals(Category.PLASTER, classify("Gypsum Wall Board on Metal Stud", "Floor_01"))
     assertEquals(Category.CONCRETE, classify("Concrete - Steel Troweled", "Floor_01"))
     assertEquals(Category.PLASTER, classify("Exterior Wall", "sharp_corner_wall"))
-    assertEquals(Category.PLASTER, classify("Default", "Floor_01", Description.DEFAULT.copy(roughnessFactor = 0.78f)))
-    assertNull(classify("Painted Aluminum", "Floor_01", Description.DEFAULT.copy(roughnessFactor = 0.45f)))
+    assertEquals(Category.PLASTER, classify("Default", "Wall_01", Description.DEFAULT.copy(roughnessFactor = 0.78f)))
+    assertEquals(Category.WOOD, classify("Default", "Floor_01", Description.DEFAULT.copy(roughnessFactor = 0.78f)))
+    assertNull(classify("Painted Aluminum", "Trim_01", Description.DEFAULT.copy(roughnessFactor = 0.45f)))
+  }
+
+  @Test fun furryRugsAndMatteWallsBeatGlbGlossAndMetalErrors() {
+    val shinyGlbMistake = Description.DEFAULT.copy(explicitMetallic = true, roughnessFactor = 0.05f)
+    assertEquals(Category.CARPET, classify("Fur_Rug_01", "carpetMesh", shinyGlbMistake))
+    assertEquals(Category.CARPET, classify("Shag_Pile", "Floor_01", shinyGlbMistake))
+    assertEquals(Category.PLASTER, classify("Gypsum_Wall", "Wall_02", shinyGlbMistake))
+    assertEquals(Category.WOOD, classify("Oak_Parquet", "Floor_01", shinyGlbMistake))
   }
 
   @Test fun opticsSkipsFalseGlassAndWaterSubstrings() {

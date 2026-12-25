@@ -92,6 +92,10 @@ android {
             path = file("src/main/cpp/CMakeLists.txt")
         }
     }
+
+    testOptions {
+        unitTests.isReturnDefaultValues = true
+    }
 }
 
 kotlin {
@@ -106,6 +110,7 @@ dependencies {
     implementation("com.google.android.filament:gltfio-android:1.71.6")
     implementation("com.google.android.filament:filamat-android:1.71.6")
     testImplementation("junit:junit:4.13.2")
+    testImplementation("org.json:json:20240303")
 }
 
 flutter {

@@ -42,6 +42,8 @@ internal class InteriorLightRig(
     private set
   var primaryPortalSunDot: Float = 0.5f
     private set
+  var primaryPortalSkyVis: Float = 1.0f
+    private set
 
   val lightCount: Int
     get() = lights.size
@@ -130,9 +132,9 @@ internal class InteriorLightRig(
     val clampedHoriz = maxHoriz.coerceAtMost(9.0f)
     val falloffDist = max(clampedHoriz * 3.2f, 24.0f)
     val windowShadow = LightManager.ShadowOptions().apply {
-      mapSize = 768
+      mapSize = 512
       shadowCascades = 1
-      stable = false
+      stable = true
       shadowNearHint = 0.22f
       shadowFarHint = max(clampedHoriz * 2.0f, 16.0f)
       normalBias = 0.16f
@@ -297,6 +299,7 @@ internal class InteriorLightRig(
 
     // True directional sun-portal coupling: evaluate dot product between incoming sun ray and every portal.
     val primaryPortal = installedPortals.firstOrNull { !it.isSkylight } ?: installedPortals.firstOrNull()
+    primaryPortalSkyVis = primaryPortal?.skyVisibility ?: 1.0f
     val pDot = if (primaryPortal != null) {
       dx * primaryPortal.inwardNormal[0] + dy * primaryPortal.inwardNormal[1] + dz * primaryPortal.inwardNormal[2]
     } else {

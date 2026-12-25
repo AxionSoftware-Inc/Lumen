@@ -119,7 +119,7 @@ internal class VisualizationGlbMaterials private constructor(
   fun shadowProxyPrimitives(node: String, materialNames: List<String>): List<Primitive>? {
     // Material signatures alone cannot establish which geometry is attached to a renderable.
     if (node.isBlank()) return null
-    val slots = byNodeName[node]?.singleOrNull() ?: return null
+    val slots = byNodeName[node]?.distinct()?.singleOrNull() ?: return null
     val normInput = materialNames.map(::normalizeMaterialName)
     return slots.takeIf { slots.size == materialNames.size && slots.indices.all { i ->
       val name = names.getOrNull(slots[i].material).orEmpty()

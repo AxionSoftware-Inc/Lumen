@@ -87,14 +87,20 @@ internal class ShadowProxyController(private val engine: Engine, private val sce
         bounds.halfExtent[axis] * 2f * scale
       }.apply { sort() }
       val structural = STRUCTURE.containsMatchIn(node) || names.any(STRUCTURE::containsMatchIn)
-      if (width[1] < 0.55f || width[2] < 1.4f || (!structural && !isExterior)) return@mapNotNull null
+      val bulkyFurniture = !isExterior && !structural &&
+        width[0] >= 0.16f && width[1] >= 0.45f && width[2] >= 0.90f && triangles >= 1500
+      val structuralOrExterior = (structural || isExterior) && width[1] >= 0.55f && width[2] >= 1.4f
+      if (!bulkyFurniture && !structuralOrExterior) return@mapNotNull null
 
       // sqrt(||M||1 * ||M||inf) bounds local-to-world distance even under shear.
       val row = (0..2).maxOf { i -> abs(world[i]) + abs(world[i + 4]) + abs(world[i + 8]) }
       val col = (0..2).maxOf { i -> abs(world[4*i]) + abs(world[4*i + 1]) + abs(world[4*i + 2]) }
       Candidate(entity, slots, sqrt(row * col), triangles.toInt())
     }.sortedByDescending { it.triangles }.toList()
-    if (candidates.isEmpty()) return
+    if (candidates.isEmpty()) {
+      Log.i(TAG, "Shadow proxy candidates=0/${entities.size}")
+      return
+    }
 
     worker = executor.submit {
       val start = System.nanoTime()

@@ -22,6 +22,14 @@ internal class SunLightController(
   private var currentMotionTier = false
   private var studioExportActive = false
   private var shadowsActive = true
+  private var sunEntersPortal = true
+
+  private val activeLiveEntity: Int
+    get() = when {
+      !isExterior && !shadowsActive -> sunNoShadow
+      !isExterior && !sunEntersPortal -> sunMotion
+      else -> sun
+    }
 
   private var lastSunR = 1.0f
   private var lastSunG = 0.95f
@@ -38,7 +46,7 @@ internal class SunLightController(
     studioExportActive = false
     direction = floatArrayOf(-0.42f, -0.78f, -0.46f)
 
-    val settledRes = if (isExterior) 1024 else 1536
+    val settledRes = 1024
     val settledCascades = if (isExterior) 2 else 1
     buildSunEntity(sun, buildShadowOptions(baseSceneDistance, motion = false, resolution = settledRes, cascades = settledCascades))
 
@@ -58,6 +66,7 @@ internal class SunLightController(
     if (isExterior) {
       buildSunEntity(sunMotion, buildShadowOptions(baseSceneDistance, motion = true, resolution = 256, cascades = 1))
     } else {
+      buildSunEntity(sunMotion, buildShadowOptions(baseSceneDistance, motion = false, resolution = 512, cascades = 1))
       LightManager.Builder(LightManager.Type.SUN)
         .color(1.0f, 0.95f, 0.86f)
         .intensity(0f)
@@ -124,34 +133,48 @@ internal class SunLightController(
     }
     syncEntity(sun)
     syncEntity(sunStudio)
-    if (isExterior) {
-      syncEntity(sunMotion)
-    } else {
+    syncEntity(sunMotion)
+    if (!isExterior) {
       syncEntity(sunNoShadow)
     }
   }
 
   fun setShadowsEnabled(enabled: Boolean) {
     if (!installed || isExterior || studioExportActive || shadowsActive == enabled) return
+    val prevEntity = activeLiveEntity
     shadowsActive = enabled
-    if (enabled) {
-      scene.removeEntity(sunNoShadow)
-      scene.addEntity(sun)
-    } else {
-      scene.removeEntity(sun)
-      scene.addEntity(sunNoShadow)
+    val nextEntity = activeLiveEntity
+    if (prevEntity != nextEntity) {
+      scene.removeEntity(prevEntity)
+      scene.addEntity(nextEntity)
+      update(
+        direction[0], direction[1], direction[2],
+        lastSunR, lastSunG, lastSunB,
+        lastSunIntensity, lastCloudCover, lastAngularRadius,
+      )
     }
-    update(
-      direction[0], direction[1], direction[2],
-      lastSunR, lastSunG, lastSunB,
-      lastSunIntensity, lastCloudCover, lastAngularRadius,
-    )
+  }
+
+  fun setSunEntersPortal(enters: Boolean) {
+    if (!installed || isExterior || sunEntersPortal == enters) return
+    val prevEntity = activeLiveEntity
+    sunEntersPortal = enters
+    val nextEntity = activeLiveEntity
+    if (!studioExportActive && prevEntity != nextEntity) {
+      scene.removeEntity(prevEntity)
+      scene.addEntity(nextEntity)
+      update(
+        direction[0], direction[1], direction[2],
+        lastSunR, lastSunG, lastSunB,
+        lastSunIntensity, lastCloudCover, lastAngularRadius,
+      )
+    }
   }
 
   fun setStudioExport(enabled: Boolean) {
     if (!installed || studioExportActive == enabled) return
     studioExportActive = enabled
-    val liveEntity = if (!isExterior && !shadowsActive) sunNoShadow else sun
+    val liveEntity = activeLiveEntity
     if (enabled) {
       scene.removeEntity(liveEntity)
       scene.addEntity(sunStudio)
@@ -221,11 +244,7 @@ internal class SunLightController(
 
   fun destroy() {
     if (installed) {
-      val liveEntity = when {
-        studioExportActive -> sunStudio
-        !isExterior && !shadowsActive -> sunNoShadow
-        else -> sun
-      }
+      val liveEntity = if (studioExportActive) sunStudio else activeLiveEntity
       scene.removeEntity(liveEntity)
       installed = false
     }

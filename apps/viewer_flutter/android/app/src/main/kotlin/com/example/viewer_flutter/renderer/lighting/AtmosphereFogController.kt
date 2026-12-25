@@ -111,9 +111,9 @@ internal object AtmosphereFogController {
         isCity -> (baseSceneDistance * .12).coerceIn(70.0, 260.0).toFloat()
         studioExport || hasAnimatedWater -> 12f
         isExterior -> 5.5f
-        else -> 4.5f
+        else -> 2.6f
       }
-      stride = if (studioExport || !isExterior) 1.0f else 2.0f
+      stride = if (studioExport) 1.0f else 2.0f
       thickness = if (isCity) 1.2f else if (isExterior) 0.14f else 0.18f
     }
   }

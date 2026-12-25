@@ -111,36 +111,35 @@ internal class VisualizationGlobalIllumination(
       this.intensity = intensity
       power = if (isExterior) 0.88f else 1.20f
       bias = if (isExterior) 0.0022f else 0.0008f
-      resolution = if (!isExterior && (!motionTier || studioQuality > 0)) 1.0f else 0.5f
+      resolution = if (studioQuality >= 1) 1.0f else 0.5f
       quality = when {
         studioQuality >= 2 -> View.QualityLevel.HIGH
         studioQuality == 1 -> View.QualityLevel.MEDIUM
-        !isExterior && motionTier -> View.QualityLevel.LOW
-        !isExterior -> View.QualityLevel.HIGH
+        !isExterior && !motionTier -> View.QualityLevel.MEDIUM
         else -> View.QualityLevel.LOW
       }
       lowPassFilter = when {
         studioQuality >= 2 -> View.QualityLevel.HIGH
-        !isExterior && !motionTier -> View.QualityLevel.HIGH
-        !isExterior || studioQuality == 1 -> View.QualityLevel.MEDIUM
+        !isExterior || studioQuality == 1 -> View.QualityLevel.HIGH
         else -> View.QualityLevel.LOW
       }
       upsampling = when {
-        studioQuality >= 1 -> View.QualityLevel.HIGH
-        !isExterior && !motionTier -> View.QualityLevel.HIGH
+        studioQuality >= 1 || (!isExterior && !motionTier) -> View.QualityLevel.HIGH
         else -> View.QualityLevel.LOW
       }
-      bilateralThreshold = if (isExterior) 0.056f else 0.024f
+      bilateralThreshold = if (isExterior) 0.056f else 0.020f
       // Keep bentNormals & visibility bitmasks off: on mobile Adreno ES they darken curved chair/cushion rims.
       bentNormals = false
       gtaoSampleSliceCount = when {
         studioQuality >= 2 -> 4
-        !isExterior && !motionTier -> 4
+        studioQuality == 1 -> 3
+        !isExterior && !motionTier -> 2
         else -> 2
       }
       gtaoSampleStepsPerSlice = when {
         studioQuality >= 2 -> 4
-        !isExterior && !motionTier -> 4
+        studioQuality == 1 -> 3
+        !isExterior && !motionTier -> 3
         else -> 2
       }
       gtaoUseVisibilityBitmasks = false
@@ -175,8 +174,9 @@ internal class VisualizationGlobalIllumination(
       ssctSampleCount = when {
         isExterior -> 4
         studioQuality >= 2 -> 8
-        motionTier && studioQuality == 0 -> 2
-        else -> 6
+        studioQuality == 1 -> 5
+        motionTier -> 2
+        else -> 3
       }
       ssctRayCount = if (!isExterior && studioQuality >= 2) 2 else 1
     }
