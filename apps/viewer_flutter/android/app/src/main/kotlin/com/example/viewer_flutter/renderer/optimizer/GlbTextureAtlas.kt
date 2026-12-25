@@ -2,7 +2,7 @@ package com.example.viewer_flutter.renderer.optimizer
 
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
-import com.example.viewer_flutter.renderer.geometry.GlbBinaryPacker
+import com.example.viewer_flutter.renderer.binary.GlbBinaryPacker
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.ByteArrayOutputStream

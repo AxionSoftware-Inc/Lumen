@@ -14,12 +14,12 @@ import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.widget.TextView
 import com.example.viewer_flutter.renderer.city.VisualizationBackgroundCity
+import com.example.viewer_flutter.renderer.contracts.PROCEDURAL_SKY_LAYER
+import com.example.viewer_flutter.renderer.contracts.WATER_LAYER
 import com.example.viewer_flutter.renderer.environment.GroundLevelDetector
-import com.example.viewer_flutter.renderer.environment.PROCEDURAL_SKY_LAYER
 import com.example.viewer_flutter.renderer.environment.VisualizationEnvironment
 import com.example.viewer_flutter.renderer.environment.VisualizationWaterReflection
 import com.example.viewer_flutter.renderer.environment.WindController
-import com.example.viewer_flutter.renderer.environment.WATER_LAYER
 import com.example.viewer_flutter.renderer.export.VisualizationMediaExporter
 import com.example.viewer_flutter.renderer.geometry.TexturedGltfAsset
 import com.example.viewer_flutter.renderer.library.VisualizationAssetLibrary

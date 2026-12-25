@@ -4,9 +4,11 @@ import android.content.Context
 import android.content.SharedPreferences
 import android.graphics.Bitmap
 import android.util.Log
-import com.example.viewer_flutter.renderer.environment.VisualizationWaterPlane
+import com.example.viewer_flutter.renderer.contracts.BoundSlot
+import com.example.viewer_flutter.renderer.contracts.ShadowCacheAssetSource
+import com.example.viewer_flutter.renderer.contracts.VisualizationWaterPlane
 import com.example.viewer_flutter.renderer.environment.WaterPlaneDetector
-import com.example.viewer_flutter.renderer.lighting.RoomReflectance
+import com.example.viewer_flutter.renderer.materials.RoomReflectance
 import com.example.viewer_flutter.renderer.materials.ClayMaterialOverride
 import com.example.viewer_flutter.renderer.materials.MaterialFinish
 import com.example.viewer_flutter.renderer.materials.OpticalSurface
@@ -21,9 +23,8 @@ import com.example.viewer_flutter.renderer.materials.VisualizationTransmissionSa
 import com.example.viewer_flutter.renderer.materials.enhancement.VisualizationMaterialEnhancementLibrary
 import com.example.viewer_flutter.renderer.optimizer.GlbCompressedTexturePipeline
 import com.example.viewer_flutter.renderer.optimizer.GlbDrawCallConsolidator
-import com.example.viewer_flutter.renderer.optimizer.ShadowProxyController
 import com.example.viewer_flutter.renderer.shadows.ShadowCasterLodPolicy
-import com.example.viewer_flutter.renderer.viewport.VisualizationInteriorNavigator
+import com.example.viewer_flutter.renderer.shadows.ShadowProxyController
 import com.google.android.filament.Box
 import com.google.android.filament.Engine
 import com.google.android.filament.EntityManager
@@ -57,18 +58,18 @@ internal class TexturedGltfAsset private constructor(
   private val openMaterialAsset: ((String) -> InputStream)?,
   private val floorAnchors: Map<String, FloatArray>,
   private val appContext: Context?,
-  private val shellTexBindings: List<GlbCompressedTexturePipeline.BoundSlot>,
-  private val streamingChunks: List<InteriorStreamingController.FloorChunkMetadata>,
-  private val hlodSectors: List<ExteriorHlodStreamingController.HlodSectorMetadata>,
+  private val shellTexBindings: List<BoundSlot>,
+  private val streamingChunks: List<com.example.viewer_flutter.renderer.contracts.FloorChunkMetadata>,
+  private val hlodSectors: List<com.example.viewer_flutter.renderer.contracts.HlodSectorMetadata>,
   private val onStreamingChunkReady: (() -> Unit)?,
-) {
+) : ShadowCacheAssetSource {
   val roomReflectance = if (isExterior) null else RoomReflectance()
   val bounds get() = asset.boundingBox
-  val renderableEntities get() = asset.renderableEntities
-  val filamentAsset get() = asset
+  override val renderableEntities get() = asset.renderableEntities
+  override val filamentAsset get() = asset
   var materialsLayout: VisualizationGlbMaterials? = null
     private set
-  fun nameOf(entity: Int): String = asset.getName(entity).orEmpty()
+  override fun nameOf(entity: Int): String = asset.getName(entity).orEmpty()
   val isLoading get() = resources != null
   val progress get() = resources?.asyncGetLoadProgress() ?: 1f
   var hasAnimatedWater = false
@@ -554,9 +555,9 @@ internal class TexturedGltfAsset private constructor(
       preOptimized: Boolean = false,
       precomputedFloorAnchors: Map<String, FloatArray> = emptyMap(),
       context: Context? = null,
-      shellTexBindings: List<GlbCompressedTexturePipeline.BoundSlot> = emptyList(),
-      streamingChunks: List<InteriorStreamingController.FloorChunkMetadata> = emptyList(),
-      hlodSectors: List<ExteriorHlodStreamingController.HlodSectorMetadata> = emptyList(),
+      shellTexBindings: List<BoundSlot> = emptyList(),
+      streamingChunks: List<com.example.viewer_flutter.renderer.contracts.FloorChunkMetadata> = emptyList(),
+      hlodSectors: List<com.example.viewer_flutter.renderer.contracts.HlodSectorMetadata> = emptyList(),
       onStreamingChunkReady: (() -> Unit)? = null,
       openMaterialAsset: ((String) -> InputStream)? = null,
     ): TexturedGltfAsset {

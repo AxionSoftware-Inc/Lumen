@@ -1,5 +1,8 @@
 package com.example.viewer_flutter.renderer.lighting
 
+import com.example.viewer_flutter.renderer.contracts.WindowPortal
+import com.example.viewer_flutter.renderer.materials.RoomReflectance
+import com.example.viewer_flutter.renderer.shadows.ShadowSystemModule
 import com.google.android.filament.Engine
 import com.google.android.filament.IndirectLight
 import com.google.android.filament.Scene
@@ -8,28 +11,27 @@ import com.google.android.filament.View
 import kotlin.math.max
 
 /**
- * Standalone Global Illumination, GTAO, and Soft-Shadow module.
+ * Global Illumination & GTAO module.
  *
  * 1. Computes dynamic 3-band Spherical Harmonics (`irradiance`) representing
  *    sky dome scatter + warm ground bounce light + directional sun bounce,
  *    combining them with the 360° HDRI reflection cubemap on [IndirectLight].
- * 2. Configures Ground Truth Ambient Occlusion (`GTAO`) with bent normals and
- *    Screen-Space Cone Tracing (`SSCT`) for grounded contact shadows.
- * 3. Configures distance-dependent soft shadows (`DPCF` + `SoftShadowOptions`).
+ * 2. Configures Ground Truth Ambient Occlusion (`GTAO`) while delegating
+ *    contact shadows (`SSCT`) and view soft shadows (`DPCF`/`PCF`) to [ShadowSystemModule].
  */
 internal class VisualizationGlobalIllumination(
   private val engine: Engine,
   private val scene: Scene,
 ) {
   private var room: RoomReflectance? = null
-  private var portals: List<InteriorWindowPortalDetector.WindowPortal> = emptyList()
+  private var portals: List<WindowPortal> = emptyList()
 
   fun useRoomReflectance(value: RoomReflectance?) {
     room = value
     lastKey = ""
   }
 
-  fun usePortals(value: List<InteriorWindowPortalDetector.WindowPortal>) {
+  fun usePortals(value: List<WindowPortal>) {
     portals = value
     lastKey = ""
   }
@@ -37,7 +39,6 @@ internal class VisualizationGlobalIllumination(
   private var currentIbl: IndirectLight? = null
   private var lastKey: String = ""
   private var lastAoKey: String = ""
-  private var lastShadowKey: String = ""
 
   /**
    * Updates the scene's [IndirectLight] with dynamic 3-band SH sky + ground
@@ -146,77 +147,15 @@ internal class VisualizationGlobalIllumination(
       gtaoConstThickness = if (isExterior) 0.40f else 0.28f
       gtaoLinearThickness = false
       gtaoThicknessHeuristic = if (isExterior) 0.012f else 0.012f
-      // Keep SSCT steady at rest on interiors (pause only during rapid touch drag for high FPS); point TOWARD light source.
-      ssctEnabled = enabled && !isExterior && (!motionTier || studioQuality > 0)
-      ssctLightDirection = floatArrayOf(
-        -sunDirection[0],
-        (-sunDirection[1]).coerceAtLeast(if (isExterior) 0.05f else 0.40f),
-        -sunDirection[2],
+      ShadowSystemModule.applySsctOptions(
+        options = this,
+        aoEnabled = enabled,
+        sunDirection = sunDirection,
+        sceneDistance = sceneDistance,
+        isExterior = isExterior,
+        motionTier = motionTier,
+        studioQuality = studioQuality,
       )
-      ssctLightConeRad = if (isExterior) 0.42f else 0.68f
-      ssctIntensity = when {
-        isExterior -> 0.28f
-        studioQuality >= 2 -> 0.46f
-        else -> 0.38f
-      }
-      ssctShadowDistance = when {
-        isExterior -> (sceneDistance * 0.05).coerceIn(0.25, 4.0).toFloat()
-        studioQuality >= 2 -> 0.62f
-        else -> 0.48f
-      }
-      ssctContactDistanceMax = when {
-        isExterior -> (sceneDistance * 0.015).coerceIn(0.08, 1.5).toFloat()
-        studioQuality >= 2 -> 0.22f
-        else -> 0.18f
-      }
-      ssctDepthBias = if (isExterior) (sceneDistance * 0.00028).coerceIn(0.01, 0.055).toFloat() else 0.012f
-      ssctDepthSlopeBias = if (isExterior) 0.02f else 0.022f
-      ssctSampleCount = when {
-        isExterior -> 4
-        studioQuality >= 2 -> 8
-        studioQuality == 1 -> 5
-        motionTier -> 2
-        else -> 3
-      }
-      ssctRayCount = if (!isExterior && studioQuality >= 2) 2 else 1
-    }
-  }
-
-  /**
-   * Configures distance-dependent contact-hardening shadows (`DPCF`) when settled so shadow
-   * edges stay crisp right at table legs/floor contact and soften progressively with throw
-   * distance, dropping to fast `PCF` during touch drag with zero VSM light bleed.
-   */
-  fun applySoftShadows(
-    view: View,
-    contactHardening: Boolean = true,
-    isExterior: Boolean = true,
-    studioQuality: Int = 0,
-    motionTier: Boolean = false,
-  ) {
-    val shadowKey = "$isExterior|$contactHardening|$studioQuality|$motionTier"
-    if (shadowKey == lastShadowKey) return
-    lastShadowKey = shadowKey
-    if (studioQuality >= 2) {
-      // Studio Photo Export: ultra-crisp contact-hardening DPCF soft shadows.
-      view.setShadowType(View.ShadowType.DPCF)
-      view.softShadowOptions = View.SoftShadowOptions().apply {
-        penumbraScale = if (isExterior) 1.45f else 1.45f
-        penumbraRatioScale = if (isExterior) 2.25f else 2.65f
-      }
-      return
-    }
-    if (motionTier || !contactHardening) {
-      // Rapid touch drag/orbit: fast hardware PCF with zero VSM light bleeding through thin furniture.
-      view.setShadowType(View.ShadowType.PCF)
-      return
-    }
-    // Settled live viewport (exterior & interior): DPCF contact-hardening distance penumbras
-    // (sharp near blockers, progressively softer further away) without VSM variance leak.
-    view.setShadowType(View.ShadowType.DPCF)
-    view.softShadowOptions = View.SoftShadowOptions().apply {
-      penumbraScale = if (isExterior) 1.05f else 0.92f
-      penumbraRatioScale = if (isExterior) 1.85f else 1.75f
     }
   }
 

@@ -1,56 +1,14 @@
 package com.example.viewer_flutter.renderer.viewport
 
 import android.content.SharedPreferences
+import com.example.viewer_flutter.renderer.contracts.WALK_EYE_HEIGHT
+import com.example.viewer_flutter.renderer.contracts.VisualizationCameraPose
 import org.json.JSONArray
 import org.json.JSONObject
 import kotlin.math.PI
 import kotlin.math.atan2
 import kotlin.math.cos
 import kotlin.math.sin
-
-internal const val WALK_EYE_HEIGHT = 1.65
-
-internal data class VisualizationCameraPose(
-  val x: Double,
-  val y: Double,
-  val z: Double,
-  val yaw: Double,
-  val pitch: Double,
-  val focusDistance: Double,
-  val walk: Boolean = false,
-) {
-  fun moved(right: Double, forward: Double, seconds: Double, speed: Double = 2.0): VisualizationCameraPose {
-    val meters = speed * seconds
-    return copy(
-      x = x + (right * sin(yaw) - forward * cos(yaw)) * meters,
-      z = z - (right * cos(yaw) + forward * sin(yaw)) * meters,
-    )
-  }
-
-  fun interpolate(to: VisualizationCameraPose, time: Double): VisualizationCameraPose {
-    val t = time.coerceIn(0.0, 1.0)
-    // Quintic smootherstep for silky VR-style glide start and cushion stop.
-    val eased = t * t * t * (t * (t * 6.0 - 15.0) + 10.0)
-    fun mix(a: Double, b: Double) = a + (b - a) * eased
-    val turn = atan2(sin(to.yaw - yaw), cos(to.yaw - yaw))
-    return VisualizationCameraPose(
-      mix(x, to.x), mix(y, to.y), mix(z, to.z), yaw + turn * eased,
-      mix(pitch, to.pitch), mix(focusDistance, to.focusDistance), to.walk,
-    )
-  }
-
-  fun toJson() = JSONArray(listOf(x, y, z, yaw, pitch, focusDistance, walk))
-
-  companion object {
-    fun fromJson(value: JSONArray): VisualizationCameraPose? {
-      val values = List(6) { value.optDouble(it, Double.NaN) }
-      if (values.any { !it.isFinite() } || values[5] <= 0.0) return null
-      return VisualizationCameraPose(
-        values[0], values[1], values[2], values[3], values[4], values[5], value.optBoolean(6),
-      )
-    }
-  }
-}
 
 internal data class VisualizationCameraBookmark(
   val id: String,

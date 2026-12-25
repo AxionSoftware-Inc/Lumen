@@ -1,6 +1,7 @@
 package com.example.viewer_flutter.renderer.viewport
 
 import android.view.MotionEvent
+import com.example.viewer_flutter.renderer.contracts.VisualizationCameraPose
 import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.exp

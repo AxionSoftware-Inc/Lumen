@@ -1,7 +1,7 @@
 package com.example.viewer_flutter.renderer.materials
 
 import org.json.JSONObject
-import com.example.viewer_flutter.renderer.optimizer.ShadowProxyOptimizer
+import com.example.viewer_flutter.renderer.contracts.ShadowContracts
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.util.zip.CRC32
@@ -133,13 +133,13 @@ internal class VisualizationGlbMaterials private constructor(
     val indices = primitive.indices
     if (primitive.indexed && indices == null) return 0
     val count = indices?.count ?: positions.count
-    if (count % 3 != 0 || count / 3 > ShadowProxyOptimizer.MAX_TRIANGLES_PER_PRIMITIVE ||
+    if (count % 3 != 0 || count / 3 > ShadowContracts.MAX_TRIANGLES_PER_PRIMITIVE ||
       positions.count.toLong() > count.toLong() * 2
     ) return 0
     return count / 3
   }
 
-  fun readShadowMesh(primitive: Primitive): ShadowProxyOptimizer.Mesh? {
+  fun readShadowMesh(primitive: Primitive): ShadowContracts.Mesh? {
     val triangleCount = shadowTriangleCount(primitive)
     if (triangleCount == 0) return null
     val data = binary ?: return null
@@ -168,7 +168,7 @@ internal class VisualizationGlbMaterials private constructor(
       if (index !in 0 until accessor.count) return null
       indices[i] = index
     }
-    return ShadowProxyOptimizer.Mesh(positions, indices)
+    return ShadowContracts.Mesh(positions, indices)
   }
 
   fun hit(primitive: Primitive, origin: FloatArray, direction: FloatArray, depth: Float): Float? {

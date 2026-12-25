@@ -1,4 +1,4 @@
-package com.example.viewer_flutter.renderer.geometry
+package com.example.viewer_flutter.renderer.binary
 
 import org.json.JSONArray
 import org.json.JSONObject

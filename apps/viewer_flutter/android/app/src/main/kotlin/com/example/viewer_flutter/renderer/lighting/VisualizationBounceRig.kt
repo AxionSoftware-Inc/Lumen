@@ -1,5 +1,6 @@
 package com.example.viewer_flutter.renderer.lighting
 
+import com.example.viewer_flutter.renderer.contracts.WindowPortal
 import com.google.android.filament.Engine
 import com.google.android.filament.EntityManager
 import com.google.android.filament.LightManager
@@ -48,7 +49,7 @@ internal class VisualizationBounceRig(
     half: FloatArray,
     windowYaw: Double = 0.0,
     fixturePositions: List<FloatArray> = emptyList(),
-    portals: List<InteriorWindowPortalDetector.WindowPortal> = emptyList(),
+    portals: List<WindowPortal> = emptyList(),
   ) {
     destroy()
     val refDist = half[1].coerceAtLeast(0.5f)

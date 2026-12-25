@@ -2,8 +2,9 @@ package com.example.viewer_flutter.renderer.optimizer
 
 import android.content.Context
 import android.util.Log
-import com.example.viewer_flutter.renderer.geometry.ExteriorHlodStreamingController
-import com.example.viewer_flutter.renderer.geometry.InteriorStreamingController
+import com.example.viewer_flutter.renderer.contracts.BoundSlot
+import com.example.viewer_flutter.renderer.contracts.FloorChunkMetadata
+import com.example.viewer_flutter.renderer.contracts.HlodSectorMetadata
 import org.json.JSONObject
 import java.io.File
 import java.io.RandomAccessFile
@@ -36,9 +37,9 @@ internal object LumenOocChunker {
 
   data class OocResult(
     val shellFile: File,
-    val shellTexBindings: List<GlbCompressedTexturePipeline.BoundSlot>,
-    val streamingChunks: List<InteriorStreamingController.FloorChunkMetadata>,
-    val hlodSectors: List<ExteriorHlodStreamingController.HlodSectorMetadata>,
+    val shellTexBindings: List<BoundSlot>,
+    val streamingChunks: List<FloorChunkMetadata>,
+    val hlodSectors: List<HlodSectorMetadata>,
     val srcTris: Int,
     val outShellTris: Int,
   )
@@ -92,7 +93,7 @@ internal object LumenOocChunker {
     if (cachedGlbTarget.exists()) cachedGlbTarget.delete()
     stageTmpShell.renameTo(cachedGlbTarget)
 
-    val hlodList = mutableListOf<ExteriorHlodStreamingController.HlodSectorMetadata>()
+    val hlodList = mutableListOf<HlodSectorMetadata>()
     val hlodArr = manifest.optJSONArray("hlodSectors")
     if (hlodArr != null) {
       for (i in 0 until hlodArr.length()) {
@@ -102,7 +103,7 @@ internal object LumenOocChunker {
         if (!fFile.isFile) continue
         val bindings = compressGlbFileInPlace(context, fFile, maxDim = 1024)
         hlodList.add(
-          ExteriorHlodStreamingController.HlodSectorMetadata(
+          HlodSectorMetadata(
             sectorId = o.optInt("s", i),
             centerX = o.optDouble("cx", 0.0).toFloat(),
             centerY = o.optDouble("cy", 0.0).toFloat(),
@@ -119,7 +120,7 @@ internal object LumenOocChunker {
     }
 
     onProgress("Interyer chunklari tayyorlanmoqda…", 0.85f)
-    val floorList = mutableListOf<InteriorStreamingController.FloorChunkMetadata>()
+    val floorList = mutableListOf<FloorChunkMetadata>()
     val floorArr = manifest.optJSONArray("interiorChunks")
     if (floorArr != null) {
       for (i in 0 until floorArr.length()) {
@@ -129,7 +130,7 @@ internal object LumenOocChunker {
         if (!fFile.isFile) continue
         val bindings = compressGlbFileInPlace(context, fFile, maxDim = 1024)
         floorList.add(
-          InteriorStreamingController.FloorChunkMetadata(
+          FloorChunkMetadata(
             floorIndex = o.optInt("f", i),
             minY = o.optDouble("minY", 0.0).toFloat(),
             maxY = o.optDouble("maxY", 0.0).toFloat(),
@@ -168,7 +169,7 @@ internal object LumenOocChunker {
     context: Context,
     glbFile: File,
     maxDim: Int,
-  ): List<GlbCompressedTexturePipeline.BoundSlot> {
+  ): List<BoundSlot> {
     if (!glbFile.isFile || glbFile.length() < 28L) return emptyList()
     val mapped: ByteBuffer = runCatching {
       RandomAccessFile(glbFile, "r").use { raf ->

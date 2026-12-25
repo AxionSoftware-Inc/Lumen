@@ -1,14 +1,15 @@
-package com.example.viewer_flutter.renderer.optimizer
+package com.example.viewer_flutter.renderer.shadows
 
+import com.example.viewer_flutter.renderer.contracts.ShadowContracts
 import com.example.viewer_flutter.renderer.materials.VisualizationGlbMaterials
+import com.example.viewer_flutter.renderer.optimizer.LumenMeshOptimizer
 
 /** Generates position-only geometry for the shadow pass using the native, boundary-preserving QEM. */
 internal object ShadowProxyOptimizer {
-  data class Mesh(val positions: FloatArray, val indices: IntArray)
-  data class Result(val mesh: Mesh, val originalTriangles: Int)
+  data class Result(val mesh: ShadowContracts.Mesh, val originalTriangles: Int)
 
   const val MIN_TRIANGLES = 400
-  const val MAX_TRIANGLES_PER_PRIMITIVE = 400_000
+  const val MAX_TRIANGLES_PER_PRIMITIVE = ShadowContracts.MAX_TRIANGLES_PER_PRIMITIVE
   private const val TARGET_RATIO = 0.125f
   private const val MAX_RETAINED_RATIO = 0.85f
   private const val MAX_ERROR_METERS = 0.06f
@@ -19,7 +20,7 @@ internal object ShadowProxyOptimizer {
     worldScale: Float,
   ): Result? {
     if (worldScale <= 0f || !worldScale.isFinite()) return null
-    val parts = ArrayList<Mesh>(slots.size)
+    val parts = ArrayList<ShadowContracts.Mesh>(slots.size)
     var originalIndices = 0
     var reducedIndices = 0
     var vertices = 0
@@ -44,7 +45,7 @@ internal object ShadowProxyOptimizer {
           maxErrorMeters = MAX_ERROR_METERS / worldScale,
         )
       } else null
-      val part = reduced?.let { Mesh(it.positions, it.indices) } ?: source
+      val part = reduced?.let { ShadowContracts.Mesh(it.positions, it.indices) } ?: source
       parts.add(part)
       vertices += part.positions.size / 3
       originalIndices += count
@@ -61,6 +62,6 @@ internal object ShadowProxyOptimizer {
       for (index in part.indices) indices[indexOffset++] = index + positionOffset / 3
       positionOffset += part.positions.size
     }
-    return Result(Mesh(positions, indices), originalIndices / 3)
+    return Result(ShadowContracts.Mesh(positions, indices), originalIndices / 3)
   }
 }

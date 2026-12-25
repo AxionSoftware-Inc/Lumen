@@ -4,11 +4,12 @@ import android.content.Context
 import android.os.Handler
 import android.os.Looper
 import android.util.Log
+import com.example.viewer_flutter.renderer.contracts.HlodSectorMetadata
+import com.example.viewer_flutter.renderer.contracts.VisualizationCameraPose
 import com.example.viewer_flutter.renderer.materials.ClayMaterialOverride
 import com.example.viewer_flutter.renderer.materials.VisualizationGlbMaterials
 import com.example.viewer_flutter.renderer.optimizer.GlbCompressedTexturePipeline
 import com.example.viewer_flutter.renderer.shadows.ShadowCasterLodPolicy
-import com.example.viewer_flutter.renderer.viewport.VisualizationCameraPose
 import com.google.android.filament.Box
 import com.google.android.filament.Engine
 import com.google.android.filament.EntityManager
@@ -49,18 +50,7 @@ internal class ExteriorHlodStreamingController(
   private val onApplySectorMaterials: ((FilamentAsset, VisualizationGlbMaterials?) -> Unit)? = null,
   private val onSectorReady: () -> Unit,
 ) {
-  data class HlodSectorMetadata(
-    val sectorId: Int,
-    val centerX: Float,
-    val centerY: Float,
-    val centerZ: Float,
-    val halfX: Float,
-    val halfY: Float,
-    val halfZ: Float,
-    val switchInDist: Float,
-    val glbFile: File,
-    val texBindings: List<GlbCompressedTexturePipeline.BoundSlot>,
-  )
+  // HlodSectorMetadata lives in renderer.contracts.
 
   private data class ScoredSector(
     val sectorId: Int,

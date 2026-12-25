@@ -4,11 +4,12 @@ import android.content.Context
 import android.os.Handler
 import android.os.Looper
 import android.util.Log
+import com.example.viewer_flutter.renderer.contracts.FloorChunkMetadata
+import com.example.viewer_flutter.renderer.contracts.VisualizationCameraPose
 import com.example.viewer_flutter.renderer.materials.ClayMaterialOverride
 import com.example.viewer_flutter.renderer.materials.VisualizationGlbMaterials
 import com.example.viewer_flutter.renderer.optimizer.GlbCompressedTexturePipeline
 import com.example.viewer_flutter.renderer.shadows.ShadowCasterLodPolicy
-import com.example.viewer_flutter.renderer.viewport.VisualizationCameraPose
 import com.google.android.filament.Box
 import com.google.android.filament.Engine
 import com.google.android.filament.EntityManager
@@ -45,19 +46,7 @@ internal class InteriorStreamingController(
   private val onApplyChunkMaterials: ((FilamentAsset, VisualizationGlbMaterials?) -> Unit)? = null,
   private val onChunkReady: () -> Unit,
 ) {
-  data class FloorChunkMetadata(
-    val floorIndex: Int,
-    val minY: Float,
-    val maxY: Float,
-    val centerX: Float,
-    val centerY: Float,
-    val centerZ: Float,
-    val halfX: Float,
-    val halfY: Float,
-    val halfZ: Float,
-    val glbFile: File,
-    val texBindings: List<GlbCompressedTexturePipeline.BoundSlot>,
-  )
+  // FloorChunkMetadata lives in renderer.contracts.
 
   private inner class LoadedFloorChunk(
     val meta: FloorChunkMetadata,

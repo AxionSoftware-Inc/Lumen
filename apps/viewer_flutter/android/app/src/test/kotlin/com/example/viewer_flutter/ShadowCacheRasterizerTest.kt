@@ -1,6 +1,6 @@
 package com.example.viewer_flutter
 
-import com.example.viewer_flutter.renderer.lighting.InteriorWindowPortalDetector
+import com.example.viewer_flutter.renderer.contracts.WindowPortal
 import com.example.viewer_flutter.renderer.shadows.ShadowCacheRasterizer
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -10,7 +10,7 @@ class ShadowCacheRasterizerTest {
   @Test
   fun resolvesSecondaryPortalAndFixtureSourcesWithoutDirectSun() {
     val portals = listOf(
-      InteriorWindowPortalDetector.WindowPortal(
+      WindowPortal(
         center = floatArrayOf(-5f, 2.5f, 1.5f),
         inwardNormal = floatArrayOf(0.8f, 0f, -0.6f),
         tangentRight = floatArrayOf(0.6f, 0f, 0.8f),
@@ -19,7 +19,7 @@ class ShadowCacheRasterizerTest {
         area = 5.0f,
         skyVisibility = 1.0f,
       ),
-      InteriorWindowPortalDetector.WindowPortal(
+      WindowPortal(
         center = floatArrayOf(0f, 2.5f, -4.0f),
         inwardNormal = floatArrayOf(0f, 0f, 1f),
         tangentRight = floatArrayOf(1f, 0f, 0f),

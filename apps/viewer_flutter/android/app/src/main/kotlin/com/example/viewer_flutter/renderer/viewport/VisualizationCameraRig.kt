@@ -2,9 +2,12 @@ package com.example.viewer_flutter.renderer.viewport
 
 import android.content.Context
 import android.view.ViewConfiguration
+import com.example.viewer_flutter.renderer.contracts.WALK_EYE_HEIGHT
+import com.example.viewer_flutter.renderer.contracts.VisualizationCameraPose
 import com.example.viewer_flutter.renderer.environment.VisualizationEnvironment
 import com.example.viewer_flutter.renderer.environment.VisualizationWaterReflection
 import com.example.viewer_flutter.renderer.geometry.TexturedGltfAsset
+import com.example.viewer_flutter.renderer.geometry.VisualizationInteriorNavigator
 import com.google.android.filament.Box
 import com.google.android.filament.Camera
 import kotlin.math.abs

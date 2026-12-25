@@ -1,5 +1,7 @@
-package com.example.viewer_flutter.renderer.viewport
+package com.example.viewer_flutter.renderer.geometry
 
+import com.example.viewer_flutter.renderer.contracts.WALK_EYE_HEIGHT
+import com.example.viewer_flutter.renderer.contracts.VisualizationCameraPose
 import com.google.android.filament.Box
 import com.google.android.filament.Engine
 import com.google.android.filament.gltfio.FilamentAsset

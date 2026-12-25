@@ -1,6 +1,8 @@
 package com.example.viewer_flutter.renderer.lighting
 
 import android.util.Log
+import com.example.viewer_flutter.renderer.contracts.WindowPortal
+import com.example.viewer_flutter.renderer.shadows.ShadowSystemModule
 import com.google.android.filament.Engine
 import com.google.android.filament.EntityManager
 import com.google.android.filament.LightManager
@@ -28,7 +30,7 @@ internal class InteriorLightRig(
   private var refD2: Float = 1f
   private var windowDirX: Float = 0.796f
   private var windowDirZ: Float = 0.605f
-  private var installedPortals: List<InteriorWindowPortalDetector.WindowPortal> = emptyList()
+  private var installedPortals: List<WindowPortal> = emptyList()
   private var standoffDist: Float = 2.8f
   private var portalOrigin: FloatArray = floatArrayOf(0f, 1.8f, 0f)
   private var roomMaxHoriz: Float = 4.0f
@@ -54,7 +56,7 @@ internal class InteriorLightRig(
     floorY: Float,
     ceilingYBound: Float,
     windowAngle: Double,
-    portals: List<InteriorWindowPortalDetector.WindowPortal> = emptyList(),
+    portals: List<WindowPortal> = emptyList(),
   ) {
     destroy()
     installedPortals = portals
@@ -131,19 +133,7 @@ internal class InteriorLightRig(
 
     val clampedHoriz = maxHoriz.coerceAtMost(9.0f)
     val falloffDist = max(clampedHoriz * 3.2f, 24.0f)
-    val windowShadow = LightManager.ShadowOptions().apply {
-      mapSize = 512
-      shadowCascades = 1
-      stable = true
-      shadowNearHint = 0.22f
-      shadowFarHint = max(clampedHoriz * 2.0f, 16.0f)
-      normalBias = 0.16f
-      constantBias = 0.00022f
-      shadowBulbRadius = 0.24f
-      screenSpaceContactShadows = false
-      elvsm = false
-      blurWidth = 0f
-    }
+    val windowShadow = ShadowSystemModule.buildWindowPortalShadowOptions(clampedHoriz)
     val spotEntity = EntityManager.get().create()
     LightManager.Builder(LightManager.Type.FOCUSED_SPOT)
       .color(0.97f, 0.99f, 1.0f)

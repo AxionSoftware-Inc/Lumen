@@ -1,8 +1,8 @@
 package com.example.viewer_flutter.renderer.environment
 
 import android.util.Log
+import com.example.viewer_flutter.renderer.contracts.VisualizationCameraPose
 import com.example.viewer_flutter.renderer.materials.LumenMaterialCache
-import com.example.viewer_flutter.renderer.viewport.VisualizationCameraPose
 import com.google.android.filament.Box
 import com.google.android.filament.Engine
 import com.google.android.filament.EntityManager

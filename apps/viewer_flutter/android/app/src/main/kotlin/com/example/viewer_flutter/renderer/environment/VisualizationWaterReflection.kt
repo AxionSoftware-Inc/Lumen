@@ -1,5 +1,8 @@
 package com.example.viewer_flutter.renderer.environment
 
+import com.example.viewer_flutter.renderer.contracts.PROCEDURAL_SKY_LAYER
+import com.example.viewer_flutter.renderer.contracts.WATER_LAYER
+import com.example.viewer_flutter.renderer.contracts.VisualizationWaterPlane
 import com.google.android.filament.Camera
 import com.google.android.filament.Engine
 import com.google.android.filament.EntityManager
@@ -11,19 +14,6 @@ import com.google.android.filament.View
 import com.google.android.filament.Viewport
 import kotlin.math.abs
 import kotlin.math.roundToInt
-
-internal const val WATER_LAYER = 2
-internal const val PROCEDURAL_SKY_LAYER = 4
-
-internal data class VisualizationWaterPlane(
-  val height: Float,
-  val minX: Float,
-  val maxX: Float,
-  val minZ: Float,
-  val maxZ: Float,
-) {
-  val area get() = (maxX - minX) * (maxZ - minZ)
-}
 
 /** Reflects scene geometry in the dominant horizontal water surface. */
 internal class VisualizationWaterReflection(

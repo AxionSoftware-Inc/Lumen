@@ -1,6 +1,7 @@
 package com.example.viewer_flutter.renderer.optimizer
 
-import com.example.viewer_flutter.renderer.geometry.GlbBinaryPacker
+import com.example.viewer_flutter.renderer.binary.GlbBinaryPacker
+import com.example.viewer_flutter.renderer.contracts.BoundSlot
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -31,16 +32,6 @@ import kotlin.math.roundToInt
  * `image/ktx2` (`KHR_texture_basisu`) images untouched for `Ktx2Provider`.
  */
 internal object GlbCompressedTexturePipeline {
-  data class BoundSlot(
-    val materialIndex: Int,
-    val materialName: String,
-    val slotParam: String,
-    val ltexFileName: String,
-    val wrapS: TextureSampler.WrapMode,
-    val wrapT: TextureSampler.WrapMode,
-    val maxMipLevels: Int = Int.MAX_VALUE,
-  )
-
   data class TexturePrepareResult(
     val buffer: ByteBuffer,
     val bindings: List<BoundSlot>,

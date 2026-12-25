@@ -1,6 +1,6 @@
 package com.example.viewer_flutter.renderer.shadows
 
-import com.example.viewer_flutter.renderer.lighting.InteriorWindowPortalDetector
+import com.example.viewer_flutter.renderer.contracts.WindowPortal
 import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.floor
@@ -36,7 +36,7 @@ internal object ShadowCacheRasterizer {
   fun resolveSecondarySources(
     dominantLightDir: FloatArray,
     roomCenter: FloatArray,
-    portals: List<InteriorWindowPortalDetector.WindowPortal>,
+    portals: List<WindowPortal>,
     fixturePositions: List<FloatArray>,
     sunStrength: Float,
     skyStrength: Float,

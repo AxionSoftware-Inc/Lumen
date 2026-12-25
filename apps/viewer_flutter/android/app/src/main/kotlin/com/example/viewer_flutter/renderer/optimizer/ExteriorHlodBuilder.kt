@@ -1,8 +1,8 @@
 package com.example.viewer_flutter.renderer.optimizer
 
 import android.util.Log
-import com.example.viewer_flutter.renderer.geometry.GlbBinaryPacker
-import com.example.viewer_flutter.renderer.geometry.GlbMatrixMath
+import com.example.viewer_flutter.renderer.binary.GlbBinaryPacker
+import com.example.viewer_flutter.renderer.binary.GlbMatrixMath
 import org.json.JSONArray
 import org.json.JSONObject
 import java.nio.ByteBuffer

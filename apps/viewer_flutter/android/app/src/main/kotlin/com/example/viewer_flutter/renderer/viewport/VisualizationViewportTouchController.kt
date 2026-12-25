@@ -5,6 +5,8 @@ import android.os.Handler
 import android.os.Looper
 import android.view.HapticFeedbackConstants
 import android.view.SurfaceView
+import com.example.viewer_flutter.renderer.contracts.WALK_EYE_HEIGHT
+import com.example.viewer_flutter.renderer.contracts.VisualizationCameraPose
 import com.example.viewer_flutter.renderer.geometry.TexturedGltfAsset
 import com.google.android.filament.Camera
 import com.google.android.filament.View

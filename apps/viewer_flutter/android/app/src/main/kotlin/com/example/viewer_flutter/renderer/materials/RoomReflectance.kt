@@ -1,8 +1,7 @@
-package com.example.viewer_flutter.renderer.lighting
+package com.example.viewer_flutter.renderer.materials
 
 import kotlin.math.abs
 import kotlin.math.sqrt
-import com.example.viewer_flutter.renderer.materials.VisualizationGlbMaterials
 
 /**
  * A low frequency approximation of diffuse interreflection. Accumulate projected

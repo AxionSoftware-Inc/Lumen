@@ -7,7 +7,8 @@ import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.max
 import kotlin.math.sin
-import com.example.viewer_flutter.renderer.viewport.VisualizationCameraPose
+import com.example.viewer_flutter.renderer.contracts.FloorChunkMetadata
+import com.example.viewer_flutter.renderer.contracts.VisualizationCameraPose
 
 /**
  * Interactive floor explorer (Exploded View, Tap-to-Isolate, Enter Floor)
@@ -17,7 +18,7 @@ internal class VisualizationBuildingExplorer(
   private val engine: Engine,
   asset: FilamentAsset,
   floorAnchors: Map<String, FloatArray> = emptyMap(),
-  streamingChunks: List<InteriorStreamingController.FloorChunkMetadata> = emptyList(),
+  streamingChunks: List<FloorChunkMetadata> = emptyList(),
   private val onFloorVisibilityChanged: (Int, Boolean) -> Unit = { _, _ -> },
 ) {
   data class FloorNode(
@@ -45,7 +46,7 @@ internal class VisualizationBuildingExplorer(
 
   private val floors: List<FloorNode>
   private val streamIndexByFloor: IntArray
-  private val chunkByFloor: Array<InteriorStreamingController.FloorChunkMetadata?>
+  private val chunkByFloor: Array<FloorChunkMetadata?>
   private val entityToFloorIndex = mutableMapOf<Int, Int>()
   private val floorStep: Float
   private val maxExplodeOffsets: FloatArray

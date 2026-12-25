@@ -1,5 +1,6 @@
 package com.example.viewer_flutter.renderer.viewport
 
+import com.example.viewer_flutter.renderer.contracts.VisualizationCameraPose
 import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.exp

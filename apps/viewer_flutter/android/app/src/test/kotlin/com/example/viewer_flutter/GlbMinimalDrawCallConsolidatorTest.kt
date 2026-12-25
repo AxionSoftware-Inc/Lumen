@@ -1,6 +1,6 @@
 package com.example.viewer_flutter
 
-import com.example.viewer_flutter.renderer.geometry.GlbBinaryPacker
+import com.example.viewer_flutter.renderer.binary.GlbBinaryPacker
 import com.example.viewer_flutter.renderer.materials.LumenMaterialCache
 import com.example.viewer_flutter.renderer.optimizer.BuildingStreamingSplitter
 import com.example.viewer_flutter.renderer.optimizer.ExteriorHlodBuilder

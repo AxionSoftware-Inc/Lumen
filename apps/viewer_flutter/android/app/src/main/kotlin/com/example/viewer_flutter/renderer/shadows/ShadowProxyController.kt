@@ -1,11 +1,13 @@
-package com.example.viewer_flutter.renderer.optimizer
+package com.example.viewer_flutter.renderer.shadows
 
 import android.os.Handler
 import android.os.Looper
 import android.os.Process
 import android.util.Log
+import com.example.viewer_flutter.renderer.contracts.ShadowContracts
 import com.example.viewer_flutter.renderer.materials.LumenMaterialCache
 import com.example.viewer_flutter.renderer.materials.VisualizationGlbMaterials
+import com.example.viewer_flutter.renderer.optimizer.LumenMeshOptimizer
 import com.google.android.filament.Box
 import com.google.android.filament.Engine
 import com.google.android.filament.EntityManager
@@ -177,7 +179,7 @@ internal class ShadowProxyController(private val engine: Engine, private val sce
     return culling
   }
 
-  private fun install(source: Int, mesh: ShadowProxyOptimizer.Mesh, visible: Boolean): Boolean {
+  private fun install(source: Int, mesh: ShadowContracts.Mesh, visible: Boolean): Boolean {
     val instance = manager.getInstance(source)
     val parent = transforms.getInstance(source)
     if (instance == 0 || parent == 0 || !manager.isShadowCaster(instance)) return false

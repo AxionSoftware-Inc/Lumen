@@ -18,7 +18,7 @@ import kotlin.math.cos
 import kotlin.math.floor
 import kotlin.math.sin
 import kotlin.math.tan
-import com.example.viewer_flutter.renderer.environment.PROCEDURAL_SKY_LAYER
+import com.example.viewer_flutter.renderer.contracts.PROCEDURAL_SKY_LAYER
 import com.example.viewer_flutter.renderer.materials.LumenMaterialCache
 
 /**

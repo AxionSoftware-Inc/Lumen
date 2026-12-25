@@ -1,28 +1,27 @@
 package com.example.viewer_flutter.renderer.lighting
 
 import android.util.Log
+import com.example.viewer_flutter.renderer.contracts.WindowPortal
 import com.example.viewer_flutter.renderer.geometry.TexturedGltfAsset
-import com.example.viewer_flutter.renderer.shadows.VisualizationShadowCache
+import com.example.viewer_flutter.renderer.shadows.ShadowSystemModule
 import com.google.android.filament.Box
 import com.google.android.filament.Engine
-import com.google.android.filament.Scene
 import com.google.android.filament.Texture
 
 /**
  * Coordinates interior spatial GI solving, window portal detection, directional
- * shadow-map baking ([VisualizationShadowCache]), bounce-rig application, and
+ * shadow-map baking (via [ShadowSystemModule]), bounce-rig application, and
  * room-oriented IBL cubemap rebuilding.
  */
 internal class InteriorGiCoordinator(
   private val engine: Engine,
-  scene: Scene,
   private val globalIllumination: VisualizationGlobalIllumination,
   private val bounceRig: VisualizationBounceRig,
+  private val shadowModule: ShadowSystemModule,
 ) {
-  private val shadowCache = VisualizationShadowCache(engine, scene)
   private val giSolver = InteriorGiSolver()
 
-  var portals: List<InteriorWindowPortalDetector.WindowPortal> = emptyList()
+  var portals: List<WindowPortal> = emptyList()
     private set
   var windowAngle: Double = 0.65
     private set
@@ -39,7 +38,7 @@ internal class InteriorGiCoordinator(
     detectedWindowAngle: Double,
     floorY: Float = center[1] - half[1],
     ceilingY: Float = center[1] + half[1],
-  ): List<InteriorWindowPortalDetector.WindowPortal> {
+  ): List<WindowPortal> {
     windowAngle = detectedWindowAngle
     val detected = InteriorWindowPortalDetector.detect(
       engine = engine,
@@ -68,7 +67,7 @@ internal class InteriorGiCoordinator(
     if (resetIblSync) {
       syncedIblWithGi = false
     } else {
-      shadowCache.invalidate()
+      shadowModule.invalidateCache()
     }
   }
 
@@ -100,7 +99,7 @@ internal class InteriorGiCoordinator(
       "${(buildingLightIntensity * 10).toInt()}_${(buildingLightDensity * 10).toInt()}_$interiorLightCount"
     if (forceRebake) {
       giSolver.invalidate()
-      shadowCache.invalidate()
+      shadowModule.invalidateCache()
     }
     val skyRgb = when (preset) {
       "golden" -> floatArrayOf(1.0f, 0.80f, 0.58f)
@@ -140,24 +139,20 @@ internal class InteriorGiCoordinator(
         )
       }
     }
-    runCatching {
-      shadowCache.updateIfLightsChanged(
-        asset = asset,
-        bounds = bounds,
-        floorY = floorY,
-        dominantLightDir = dominantLightDir,
-        lightKey = lightKey,
-        isExterior = false,
-        portals = portals,
-        fixturePositions = asset.interiorFixturePositions,
-        sunDirection = sunDirection,
-        sunStrength = sunStrength,
-        skyStrength = skyStrength,
-        preset = preset,
-      )
-    }.onFailure {
-      Log.w("LumenSample", "Shadow cache bake failed", it)
-    }
+    shadowModule.bakeInteriorCache(
+      asset = asset,
+      materialsLayout = asset.materialsLayout,
+      bounds = bounds,
+      floorY = floorY,
+      dominantLightDir = dominantLightDir,
+      lightKey = lightKey,
+      portals = portals,
+      fixturePositions = asset.interiorFixturePositions,
+      sunDirection = sunDirection,
+      sunStrength = sunStrength,
+      skyStrength = skyStrength,
+      preset = preset,
+    )
   }
 
   fun rebuildIbl(
@@ -201,7 +196,6 @@ internal class InteriorGiCoordinator(
   }
 
   fun destroy() {
-    shadowCache.destroy()
     giSolver.destroy()
   }
 }

@@ -6,6 +6,7 @@ import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.sqrt
+import com.example.viewer_flutter.renderer.contracts.WindowPortal
 import com.example.viewer_flutter.renderer.geometry.TexturedGltfAsset
 
 /** Approximate diffuse transport, projected onto the three lights used by the mobile rig. */
@@ -175,7 +176,7 @@ internal class InteriorGiSolver {
     sunDirection: FloatArray,
     sunRgb: FloatArray,
     sunStrength: Float,
-    portals: List<InteriorWindowPortalDetector.WindowPortal>,
+    portals: List<WindowPortal>,
     skyRgb: FloatArray,
     skyStrength: Float,
     roomCenter: FloatArray,

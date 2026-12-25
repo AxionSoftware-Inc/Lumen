@@ -2,11 +2,11 @@ package com.example.viewer_flutter
 
 import org.junit.Assert.*
 import org.junit.Test
+import com.example.viewer_flutter.renderer.contracts.WindowPortal
 import com.example.viewer_flutter.renderer.lighting.InteriorLightTransfer
-import com.example.viewer_flutter.renderer.lighting.InteriorWindowPortalDetector
 
 class InteriorLightTransferTest {
-  private val window = InteriorWindowPortalDetector.WindowPortal(
+  private val window = WindowPortal(
     floatArrayOf(2f,0f,0f), floatArrayOf(-1f,0f,0f), floatArrayOf(0f,0f,1f), 2f,2f,4f,
   )
 

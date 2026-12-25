@@ -1,9 +1,9 @@
 package com.example.viewer_flutter.renderer.optimizer
+import com.example.viewer_flutter.renderer.binary.GlbBinaryPacker
+import com.example.viewer_flutter.renderer.contracts.BoundSlot
+import com.example.viewer_flutter.renderer.contracts.FloorChunkMetadata
+import com.example.viewer_flutter.renderer.contracts.HlodSectorMetadata
 import com.example.viewer_flutter.renderer.environment.GroundLevelDetector
-import com.example.viewer_flutter.renderer.geometry.ExteriorHlodStreamingController
-import com.example.viewer_flutter.renderer.geometry.InteriorStreamingController
-
-import com.example.viewer_flutter.renderer.geometry.GlbBinaryPacker
 import android.content.Context
 import android.util.Log
 import com.example.viewer_flutter.renderer.materials.VisualizationTransmissionSanitizer
@@ -33,9 +33,9 @@ internal object VisualizationAutoOptimizer {
   data class OptimizedModel(
     val buffer: ByteBuffer,
     val floorAnchors: Map<String, FloatArray>,
-    val shellTexBindings: List<GlbCompressedTexturePipeline.BoundSlot> = emptyList(),
-    val streamingChunks: List<InteriorStreamingController.FloorChunkMetadata> = emptyList(),
-    val hlodSectors: List<ExteriorHlodStreamingController.HlodSectorMetadata> = emptyList(),
+    val shellTexBindings: List<BoundSlot> = emptyList(),
+    val streamingChunks: List<FloorChunkMetadata> = emptyList(),
+    val hlodSectors: List<HlodSectorMetadata> = emptyList(),
     val levels: List<GroundLevelDetector.LevelDatum> = emptyList(),
     val fromCache: Boolean,
     val preOptimized: Boolean,
@@ -241,7 +241,7 @@ internal object VisualizationAutoOptimizer {
       texMaxDim: Int,
       reportSubProgress: Boolean,
       runConsolidator: Boolean = true,
-    ): Pair<ByteBuffer, List<GlbCompressedTexturePipeline.BoundSlot>> {
+    ): Pair<ByteBuffer, List<BoundSlot>> {
       var buf = input
       var wasBatched = false
       if (runConsolidator) {
@@ -312,7 +312,7 @@ internal object VisualizationAutoOptimizer {
     )
     current = optShell
 
-    val finalHlodSectors = mutableListOf<ExteriorHlodStreamingController.HlodSectorMetadata>()
+    val finalHlodSectors = mutableListOf<HlodSectorMetadata>()
     if (hlod.modified && hlod.sectors.isNotEmpty()) {
       onProgress("HLOD LOD0 sektorlari parallel tayyorlanmoqda…", 0.84f)
       streamDir.mkdirs()
@@ -326,7 +326,7 @@ internal object VisualizationAutoOptimizer {
           )
           val sectorFile = File(streamDir, sector.glbFileName)
           writeBufferAtomically(sectorFile, optSectorBuf)
-          ExteriorHlodStreamingController.HlodSectorMetadata(
+          HlodSectorMetadata(
             sectorId = sector.sectorId,
             centerX = sector.centerX,
             centerY = sector.centerY,
@@ -342,7 +342,7 @@ internal object VisualizationAutoOptimizer {
       )
     }
 
-    val finalChunks = mutableListOf<InteriorStreamingController.FloorChunkMetadata>()
+    val finalChunks = mutableListOf<FloorChunkMetadata>()
     if (split.modified && split.floorChunks.isNotEmpty()) {
       onProgress("Qavat interyerlari parallel tayyorlanmoqda…", 0.90f)
       streamDir.mkdirs()
@@ -356,7 +356,7 @@ internal object VisualizationAutoOptimizer {
           )
           val chunkFile = File(streamDir, chunk.glbFileName)
           writeBufferAtomically(chunkFile, optChunkBuf)
-          InteriorStreamingController.FloorChunkMetadata(
+          FloorChunkMetadata(
             floorIndex = chunk.floorIndex,
             minY = chunk.minY,
             maxY = chunk.maxY,
@@ -467,9 +467,9 @@ internal object VisualizationAutoOptimizer {
     hlodTarget: File,
     data: ByteBuffer,
     anchors: Map<String, FloatArray>,
-    bindings: List<GlbCompressedTexturePipeline.BoundSlot>,
-    chunks: List<InteriorStreamingController.FloorChunkMetadata>,
-    hlodSectors: List<ExteriorHlodStreamingController.HlodSectorMetadata>,
+    bindings: List<BoundSlot>,
+    chunks: List<FloorChunkMetadata>,
+    hlodSectors: List<HlodSectorMetadata>,
     levels: List<GroundLevelDetector.LevelDatum> = emptyList(),
     levelsTarget: File? = null,
   ) {
@@ -483,9 +483,9 @@ internal object VisualizationAutoOptimizer {
     streamTarget: File,
     hlodTarget: File,
     anchors: Map<String, FloatArray>,
-    bindings: List<GlbCompressedTexturePipeline.BoundSlot>,
-    chunks: List<InteriorStreamingController.FloorChunkMetadata>,
-    hlodSectors: List<ExteriorHlodStreamingController.HlodSectorMetadata>,
+    bindings: List<BoundSlot>,
+    chunks: List<FloorChunkMetadata>,
+    hlodSectors: List<HlodSectorMetadata>,
     levelsTarget: File? = null,
     levels: List<GroundLevelDetector.LevelDatum> = emptyList(),
   ) {
@@ -584,7 +584,7 @@ internal object VisualizationAutoOptimizer {
     }.getOrDefault(emptyMap())
   }
 
-  private fun readTexBindings(file: File): List<GlbCompressedTexturePipeline.BoundSlot> {
+  private fun readTexBindings(file: File): List<BoundSlot> {
     if (!file.isFile) return emptyList()
     return runCatching {
       GlbCompressedTexturePipeline.deserializeBindings(JSONArray(file.readText()))
@@ -594,18 +594,18 @@ internal object VisualizationAutoOptimizer {
   private fun readStreamChunks(
     file: File,
     streamDir: File,
-  ): List<InteriorStreamingController.FloorChunkMetadata> {
+  ): List<FloorChunkMetadata> {
     if (!file.isFile || !streamDir.isDirectory) return emptyList()
     return runCatching {
       val arr = JSONArray(file.readText())
-      val out = ArrayList<InteriorStreamingController.FloorChunkMetadata>(arr.length())
+      val out = ArrayList<FloorChunkMetadata>(arr.length())
       for (i in 0 until arr.length()) {
         val o = arr.optJSONObject(i) ?: continue
         val fName = o.optString("file")
         val fFile = File(streamDir, fName)
         if (!fFile.isFile) continue
         out.add(
-          InteriorStreamingController.FloorChunkMetadata(
+          FloorChunkMetadata(
             floorIndex = o.optInt("f", i),
             minY = o.optDouble("minY", 0.0).toFloat(),
             maxY = o.optDouble("maxY", 0.0).toFloat(),
@@ -627,18 +627,18 @@ internal object VisualizationAutoOptimizer {
   private fun readHlodSectors(
     file: File,
     streamDir: File,
-  ): List<ExteriorHlodStreamingController.HlodSectorMetadata> {
+  ): List<HlodSectorMetadata> {
     if (!file.isFile || !streamDir.isDirectory) return emptyList()
     return runCatching {
       val arr = JSONArray(file.readText())
-      val out = ArrayList<ExteriorHlodStreamingController.HlodSectorMetadata>(arr.length())
+      val out = ArrayList<HlodSectorMetadata>(arr.length())
       for (i in 0 until arr.length()) {
         val o = arr.optJSONObject(i) ?: continue
         val fName = o.optString("file")
         val fFile = File(streamDir, fName)
         if (!fFile.isFile) continue
         out.add(
-          ExteriorHlodStreamingController.HlodSectorMetadata(
+          HlodSectorMetadata(
             sectorId = o.optInt("s", i),
             centerX = o.optDouble("cx", 0.0).toFloat(),
             centerY = o.optDouble("cy", 0.0).toFloat(),

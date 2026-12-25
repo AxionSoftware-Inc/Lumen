@@ -1,8 +1,8 @@
 package com.example.viewer_flutter.renderer.shadows
 
 import android.util.Log
-import com.example.viewer_flutter.renderer.geometry.TexturedGltfAsset
-import com.example.viewer_flutter.renderer.lighting.InteriorWindowPortalDetector
+import com.example.viewer_flutter.renderer.contracts.ShadowCacheAssetSource
+import com.example.viewer_flutter.renderer.contracts.WindowPortal
 import com.example.viewer_flutter.renderer.materials.LumenMaterialCache
 import com.example.viewer_flutter.renderer.materials.VisualizationGlbMaterials
 import com.google.android.filament.Box
@@ -65,13 +65,14 @@ internal class VisualizationShadowCache(
   }
 
   fun updateIfLightsChanged(
-    asset: TexturedGltfAsset,
+    asset: ShadowCacheAssetSource,
+    materialsLayout: VisualizationGlbMaterials?,
     bounds: Box,
     floorY: Float,
     dominantLightDir: FloatArray,
     lightKey: String,
     isExterior: Boolean,
-    portals: List<InteriorWindowPortalDetector.WindowPortal> = emptyList(),
+    portals: List<WindowPortal> = emptyList(),
     fixturePositions: List<FloatArray> = emptyList(),
     sunDirection: FloatArray = dominantLightDir,
     sunStrength: Float = 1.0f,
@@ -90,6 +91,7 @@ internal class VisualizationShadowCache(
     val t0 = System.nanoTime()
     bake(
       asset = asset,
+      materialsLayout = materialsLayout,
       bounds = bounds,
       floorY = floorY,
       dominantLightDir = dominantLightDir,
@@ -141,11 +143,12 @@ internal class VisualizationShadowCache(
   )
 
   private fun bake(
-    asset: TexturedGltfAsset,
+    asset: ShadowCacheAssetSource,
+    materialsLayout: VisualizationGlbMaterials?,
     bounds: Box,
     floorY: Float,
     dominantLightDir: FloatArray,
-    portals: List<InteriorWindowPortalDetector.WindowPortal>,
+    portals: List<WindowPortal>,
     fixturePositions: List<FloatArray>,
     sunDirection: FloatArray,
     sunStrength: Float,
@@ -183,7 +186,7 @@ internal class VisualizationShadowCache(
 
     val manager = engine.renderableManager
     val tm = engine.transformManager
-    val layout = asset.materialsLayout
+    val layout = materialsLayout
     val filamentAsset = asset.filamentAsset
     val localBox = Box()
 

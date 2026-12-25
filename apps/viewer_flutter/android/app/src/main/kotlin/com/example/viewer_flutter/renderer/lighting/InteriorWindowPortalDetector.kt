@@ -13,6 +13,7 @@ import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.sin
 import kotlin.math.PI
+import com.example.viewer_flutter.renderer.contracts.WindowPortal
 import com.example.viewer_flutter.renderer.geometry.TexturedGltfAsset
 
 /**
@@ -22,18 +23,6 @@ import com.example.viewer_flutter.renderer.geometry.TexturedGltfAsset
  * true physical openings of ANY imported 3D project.
  */
 internal object InteriorWindowPortalDetector {
-  data class WindowPortal(
-    val center: FloatArray,
-    val inwardNormal: FloatArray,
-    val tangentRight: FloatArray,
-    val width: Float,
-    val height: Float,
-    val area: Float,
-    val isSkylight: Boolean = false,
-    val skyVisibility: Float = 1.0f,
-    val isGlazedWindow: Boolean = false,
-  )
-
   private data class Candidate(
     val minX: Float,
     val maxX: Float,

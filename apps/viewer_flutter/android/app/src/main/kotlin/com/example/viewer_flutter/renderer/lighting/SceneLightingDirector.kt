@@ -6,6 +6,7 @@ import com.example.viewer_flutter.renderer.environment.VisualizationWaterReflect
 import com.example.viewer_flutter.renderer.geometry.InteriorRoomBoundsAnalyzer
 import com.example.viewer_flutter.renderer.geometry.TexturedGltfAsset
 import com.example.viewer_flutter.renderer.postprocess.VisualizationPostProcessing
+import com.example.viewer_flutter.renderer.shadows.ShadowSystemModule
 import com.google.android.filament.Box
 import com.google.android.filament.Camera
 import com.google.android.filament.Engine
@@ -48,8 +49,9 @@ internal class SceneLightingDirector(
   private val globalIllumination = VisualizationGlobalIllumination(engine, scene)
   private val bounceRig = VisualizationBounceRig(engine, scene)
   private val postProcessing = VisualizationPostProcessing(engine, view)
+  private val shadowModule = ShadowSystemModule(engine, scene)
   private val interiorLightRig = InteriorLightRig(engine, scene)
-  private val interiorGi = InteriorGiCoordinator(engine, scene, globalIllumination, bounceRig)
+  private val interiorGi = InteriorGiCoordinator(engine, globalIllumination, bounceRig, shadowModule)
 
   private var lowSun = false
   private var aoRadius = 0.25f
@@ -81,7 +83,7 @@ internal class SceneLightingDirector(
   fun initializeView() {
     postProcessing.installInitial(isExterior)
     updateBloom()
-    globalIllumination.applySoftShadows(view, contactHardening = true, isExterior = isExterior)
+    shadowModule.applyViewSoftShadows(view, contactHardening = true, isExterior = isExterior)
     globalIllumination.applyGtao(
       view = view,
       enabled = true,
@@ -510,7 +512,7 @@ internal class SceneLightingDirector(
     val aoEnabled = !lightingPreview && !motion
     sunController.setMotionTier(motion)
     sampleProvider()?.setMotionTier(motion)
-    globalIllumination.applySoftShadows(
+    shadowModule.applyViewSoftShadows(
       view = view,
       contactHardening = true,
       isExterior = isExterior,
@@ -539,7 +541,7 @@ internal class SceneLightingDirector(
     if (studioExportQuality == tier) return
     studioExportQuality = tier
     sunController.setStudioExport(enabled)
-    globalIllumination.applySoftShadows(view, contactHardening = true, isExterior = isExterior, studioQuality = tier, motionTier = false)
+    shadowModule.applyViewSoftShadows(view, contactHardening = true, isExterior = isExterior, studioQuality = tier, motionTier = false)
     globalIllumination.applyGtao(
       view = view,
       enabled = true,
@@ -649,6 +651,7 @@ internal class SceneLightingDirector(
   }
 
   fun destroyPreAsset() {
+    shadowModule.destroy()
     interiorGi.destroy()
   }
 

@@ -15,7 +15,7 @@ import java.util.Locale
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.sqrt
-import com.example.viewer_flutter.renderer.environment.VisualizationWaterPlane
+import com.example.viewer_flutter.renderer.contracts.VisualizationWaterPlane
 
 internal enum class OpticalSurface {
   GLASS, TINTED_GLASS, FROSTED_GLASS, WATER;

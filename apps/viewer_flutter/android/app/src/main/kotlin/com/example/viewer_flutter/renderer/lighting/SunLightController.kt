@@ -1,5 +1,6 @@
 package com.example.viewer_flutter.renderer.lighting
 
+import com.example.viewer_flutter.renderer.shadows.ShadowSystemModule
 import com.google.android.filament.Engine
 import com.google.android.filament.EntityManager
 import com.google.android.filament.LightManager
@@ -201,46 +202,14 @@ internal class SunLightController(
     resolution: Int,
     cascades: Int,
     studioExport: Boolean = false,
-  ): LightManager.ShadowOptions = LightManager.ShadowOptions().apply {
-    mapSize = resolution
-    shadowCascades = cascades
-    stable = true
-    shadowFar = if (isExterior) {
-      val maxDist = when {
-        studioExport -> if (baseSceneDistance > 140.0) 1800.0 else 160.0
-        motion -> 95.0
-        baseSceneDistance > 140.0 -> 1400.0
-        else -> 95.0
-      }
-      val factor = if (studioExport) 2.5 else if (motion) 1.4 else 2.0
-      val minDist = if (studioExport) 55.0 else if (motion) 30.0 else 38.0
-      (baseSceneDistance * factor).coerceIn(minDist, maxDist).toFloat()
-    } else {
-      (baseSceneDistance * 3.2).coerceIn(14.0, 22.0).toFloat()
-    }
-    cascadeSplitPositions = when {
-      cascades >= 3 -> floatArrayOf(0.26f, 0.60f)
-      cascades == 2 -> floatArrayOf(0.32f)
-      else -> floatArrayOf(0.5f)
-    }
-    normalBias = if (isExterior) {
-      (0.95 + baseSceneDistance * 0.003).coerceIn(0.95, 1.85).toFloat()
-    } else if (studioExport) {
-      0.22f
-    } else {
-      0.16f
-    }
-    constantBias = if (isExterior) {
-      (baseSceneDistance * 0.000018).coerceIn(0.00065, 0.0036).toFloat()
-    } else {
-      0.00018f
-    }
-    shadowBulbRadius = if (studioExport) (if (isExterior) 0.10f else 0.14f) else (if (isExterior) 0.11f else 0.13f)
-    lispsm = false
-    screenSpaceContactShadows = false
-    elvsm = false
-    blurWidth = if (studioExport) (if (isExterior) 3.4f else 3.5f) else (if (isExterior) 4.4f else 0.0f)
-  }
+  ): LightManager.ShadowOptions = ShadowSystemModule.buildSunShadowOptions(
+    isExterior = isExterior,
+    baseSceneDistance = baseSceneDistance,
+    motion = motion,
+    resolution = resolution,
+    cascades = cascades,
+    studioExport = studioExport,
+  )
 
   fun destroy() {
     if (installed) {

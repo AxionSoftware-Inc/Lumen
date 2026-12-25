@@ -2,9 +2,10 @@ package com.example.viewer_flutter.renderer.optimizer
 
 import android.content.Context
 import android.util.Log
+import com.example.viewer_flutter.renderer.contracts.BoundSlot
+import com.example.viewer_flutter.renderer.contracts.FloorChunkMetadata
+import com.example.viewer_flutter.renderer.contracts.HlodSectorMetadata
 import com.example.viewer_flutter.renderer.environment.GroundLevelDetector
-import com.example.viewer_flutter.renderer.geometry.ExteriorHlodStreamingController
-import com.example.viewer_flutter.renderer.geometry.InteriorStreamingController
 import org.json.JSONObject
 import java.io.File
 import java.io.FileOutputStream
@@ -95,7 +96,7 @@ internal object LumenPackageLoader {
 
         var finalShellBindings = GlbCompressedTexturePipeline.deserializeBindings(manifest.optJSONArray("shellTex"))
 
-        val hlodSectors = mutableListOf<ExteriorHlodStreamingController.HlodSectorMetadata>()
+        val hlodSectors = mutableListOf<HlodSectorMetadata>()
         val hlodArr = manifest.optJSONArray("hlodSectors")
         if (hlodArr != null) {
           for (i in 0 until hlodArr.length()) {
@@ -104,7 +105,7 @@ internal object LumenPackageLoader {
             val fFile = File(streamDir, fName)
             if (!fFile.isFile) continue
             hlodSectors.add(
-              ExteriorHlodStreamingController.HlodSectorMetadata(
+              HlodSectorMetadata(
                 sectorId = o.optInt("s", i),
                 centerX = o.optDouble("cx", 0.0).toFloat(),
                 centerY = o.optDouble("cy", 0.0).toFloat(),
@@ -120,7 +121,7 @@ internal object LumenPackageLoader {
           }
         }
 
-        val floorChunks = mutableListOf<InteriorStreamingController.FloorChunkMetadata>()
+        val floorChunks = mutableListOf<FloorChunkMetadata>()
         val floorArr = manifest.optJSONArray("interiorChunks")
         if (floorArr != null) {
           for (i in 0 until floorArr.length()) {
@@ -129,7 +130,7 @@ internal object LumenPackageLoader {
             val fFile = File(streamDir, fName)
             if (!fFile.isFile) continue
             floorChunks.add(
-              InteriorStreamingController.FloorChunkMetadata(
+              FloorChunkMetadata(
                 floorIndex = o.optInt("f", i),
                 minY = o.optDouble("minY", 0.0).toFloat(),
                 maxY = o.optDouble("maxY", 0.0).toFloat(),

@@ -1,6 +1,7 @@
 package com.example.viewer_flutter.renderer.lighting
 
 import android.util.Log
+import com.example.viewer_flutter.renderer.contracts.WindowPortal
 import com.google.android.filament.Engine
 import com.google.android.filament.Texture
 import java.nio.ByteBuffer
@@ -23,7 +24,7 @@ internal object VisualizationInteriorIbl {
     floorRgb: FloatArray? = null,
     wallRgb: FloatArray? = null,
     backdrop: String = "garden",
-    portals: List<InteriorWindowPortalDetector.WindowPortal> = emptyList(),
+    portals: List<WindowPortal> = emptyList(),
   ): Texture {
     val size = 64
     val levels = 7 // 64 -> 32 -> 16 -> 8 -> 4 -> 2 -> 1

@@ -1,5 +1,6 @@
 package com.example.viewer_flutter.renderer.lighting
 
+import com.example.viewer_flutter.renderer.contracts.WindowPortal
 import java.util.PriorityQueue
 import kotlin.math.abs
 import kotlin.math.max
@@ -125,7 +126,7 @@ internal class InteriorLightTransfer {
     return result
   }
 
-  fun sunVisible(p: Patch, sx: Float, sy: Float, sz: Float, window: InteriorWindowPortalDetector.WindowPortal): Boolean {
+  fun sunVisible(p: Patch, sx: Float, sy: Float, sz: Float, window: WindowPortal): Boolean {
     val n = window.inwardNormal
     val d = -(sx*n[0]+sz*n[2])
     if (d <= 0.0001f) return false
@@ -138,7 +139,7 @@ internal class InteriorLightTransfer {
     return !blocked(p,t*sx,t*sy,t*sz)
   }
 
-  fun sky(p: Patch, window: InteriorWindowPortalDetector.WindowPortal): Float {
+  fun sky(p: Patch, window: WindowPortal): Float {
     var sum = 0f
     val area = window.area/6f
     for (i in -1..1) for (j in 0..1) {

@@ -13,9 +13,10 @@ import com.google.android.filament.VertexBuffer
 import com.google.android.filament.filamat.MaterialBuilder
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
+import com.example.viewer_flutter.renderer.contracts.PROCEDURAL_SKY_LAYER
+import com.example.viewer_flutter.renderer.contracts.VisualizationCameraPose
 import com.example.viewer_flutter.renderer.materials.LumenMaterialCache
 import com.example.viewer_flutter.renderer.materials.SURFACE_RELIEF_SHADER
-import com.example.viewer_flutter.renderer.viewport.VisualizationCameraPose
 import com.example.viewer_flutter.renderer.sky.VisualizationSky
 
 /** Site context for exterior GLB previews. Coordinates follow the imported GLB's Y-up world. */
