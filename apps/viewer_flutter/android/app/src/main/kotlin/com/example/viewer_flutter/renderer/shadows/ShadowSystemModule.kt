@@ -12,13 +12,18 @@ import com.google.android.filament.View
 import kotlin.math.max
 
 /**
- * Standalone Shadow System Module for Lumen.
+ * Standalone Unified Shadow System Module for Lumen.
  *
- * Centralizes all real-time and cached shadow subsystems in one place:
- * 1. View-level soft shadow filtering (`DPCF` contact-hardening vs fast `PCF` motion).
- * 2. Directional `SUN` and interior window-portal `FOCUSED_SPOT` [LightManager.ShadowOptions].
- * 3. Screen-space contact shadow (`SSCT`) parameters.
- * 4. Multi-source interior floor/rug/tabletop shadow baking ([VisualizationShadowCache]).
+ * Centralizes every real-time and cached shadow decision in one policy resolver:
+ * 1. Exclusive real-time primary shadow caster selection ([resolveShadowPlan]):
+ *    at most ONE real-time shadow-casting light is active per frame (`SUN` or
+ *    `WINDOW_PORTAL` or `NONE`), eliminating redundant dual shadow passes and
+ *    preventing interior light leaks when sun shadows are turned off.
+ * 2. View-level soft shadow filtering (`DPCF` contact-hardening vs fast `PCF` motion).
+ * 3. Directional `SUN` and interior window-portal `FOCUSED_SPOT` [LightManager.ShadowOptions].
+ * 4. Screen-space contact shadow (`SSCT`) parameters.
+ * 5. Two-stage background-baked interior floor/rug/tabletop shadow cache
+ *    ([VisualizationShadowCache]) with de-duplicated blending weights.
  *
  * Geometry LOD classification ([ShadowCasterLodPolicy]) and QEM shadow proxies
  * ([ShadowProxyController] / [ShadowProxyOptimizer]) also reside in this package.
@@ -26,8 +31,9 @@ import kotlin.math.max
 internal class ShadowSystemModule(
   engine: Engine,
   scene: Scene,
+  onCacheReady: () -> Unit = {},
 ) {
-  private val shadowCache = VisualizationShadowCache(engine, scene)
+  private val shadowCache = VisualizationShadowCache(engine, scene, onCacheReady)
   private var lastViewShadowKey: String = ""
 
   fun applyViewSoftShadows(
@@ -57,8 +63,14 @@ internal class ShadowSystemModule(
     }
   }
 
+  /** Invalidates only the dynamic light-dependent composite (keeps static contact/ambient/tabletop masks). */
   fun invalidateCache() {
     shadowCache.invalidate()
+  }
+
+  /** Invalidates both static geometry masks and dynamic composite (call on asset load, material change, or clay toggle). */
+  fun invalidateGeometry() {
+    shadowCache.invalidateGeometry()
   }
 
   fun bakeInteriorCache(
@@ -74,6 +86,7 @@ internal class ShadowSystemModule(
     sunStrength: Float,
     skyStrength: Float,
     preset: String,
+    cachePolicy: ShadowCachePolicy = defaultInteriorCachePolicy(sunEnters = false, lowLight = false),
   ) {
     runCatching {
       shadowCache.updateIfLightsChanged(
@@ -90,6 +103,7 @@ internal class ShadowSystemModule(
         sunStrength = sunStrength,
         skyStrength = skyStrength,
         preset = preset,
+        cachePolicy = cachePolicy,
       )
     }.onFailure {
       Log.w("LumenSample", "Shadow cache bake failed", it)
@@ -99,6 +113,48 @@ internal class ShadowSystemModule(
   fun destroy() {
     shadowCache.destroy()
   }
+
+  enum class RealtimeShadowCaster { NONE, SUN, WINDOW_PORTAL }
+
+  data class ShadowSceneContext(
+    val isExterior: Boolean,
+    val preset: String,
+    val altitudeDegrees: Double,
+    val cloudCover: Float,
+    val hasPortals: Boolean,
+    val primaryPortalSkyVis: Float,
+    val maxPortalSunDot: Float,
+    val previousCaster: RealtimeShadowCaster = RealtimeShadowCaster.NONE,
+    val motionTier: Boolean = false,
+    val studioQuality: Int = 0,
+    val baseSceneDistance: Double = 10.0,
+    val aoEnabled: Boolean = true,
+  )
+
+  data class ShadowCachePolicy(
+    val enabled: Boolean,
+    val contactWeight: Float,
+    val ambientWeight: Float,
+    val directionalMidWeight: Float,
+    val directionalFarWeight: Float,
+    val portalWeight: Float,
+    val portalSecondaryBlend: Float,
+  ) {
+    fun cacheKey(): String =
+      "$enabled|${(contactWeight * 100).toInt()}_${(ambientWeight * 100).toInt()}_" +
+        "${(directionalMidWeight * 100).toInt()}_${(directionalFarWeight * 100).toInt()}_" +
+        "${(portalWeight * 100).toInt()}_${(portalSecondaryBlend * 100).toInt()}"
+  }
+
+  data class ShadowPlan(
+    val primaryCaster: RealtimeShadowCaster,
+    val sunCastShadows: Boolean,
+    val windowSpotCastShadows: Boolean,
+    val sunInteriorDirectScale: Float,
+    val softShadowSpec: SoftShadowSpec,
+    val ssctSpec: SsctSpec,
+    val cachePolicy: ShadowCachePolicy,
+  )
 
   companion object {
     data class SoftShadowSpec(
@@ -142,6 +198,116 @@ internal class ShadowSystemModule(
       val rayCount: Int,
       val minUpComponent: Float,
     )
+
+    private fun defaultInteriorCachePolicy(sunEnters: Boolean, lowLight: Boolean): ShadowCachePolicy =
+      if (sunEnters) {
+        // Real-time 1024px SUN already draws crisp 3D shadows -> keep cache focused on
+        // contact grounding, ambient occlusion, and soft wide penumbra without triple-darkening.
+        ShadowCachePolicy(
+          enabled = true,
+          contactWeight = 0.88f,
+          ambientWeight = 0.64f,
+          directionalMidWeight = 0.24f,
+          directionalFarWeight = 0.36f,
+          portalWeight = 0.42f,
+          portalSecondaryBlend = 0.22f,
+        )
+      } else {
+        // No direct sunlight inside room -> full multi-source portal/fixture soft shadow cache.
+        ShadowCachePolicy(
+          enabled = true,
+          contactWeight = 0.92f,
+          ambientWeight = if (lowLight) 0.74f else 0.68f,
+          directionalMidWeight = 0.68f,
+          directionalFarWeight = 0.56f,
+          portalWeight = 0.74f,
+          portalSecondaryBlend = 0.38f,
+        )
+      }
+
+    /**
+     * Single source of truth for real-time and cached shadows across exterior,
+     * sunlit interior, shaded interior, evening, and night modes.
+     *
+     * Strict invariants:
+     * - NEVER enables both `sunCastShadows` and `windowSpotCastShadows` simultaneously.
+     * - In interiors, `sunInteriorDirectScale == 0f` whenever `sunCastShadows == false`
+     *   so disabled sun shadows can never leak through opaque walls.
+     */
+    fun resolveShadowPlan(ctx: ShadowSceneContext): ShadowPlan {
+      val softSpec = resolveSoftShadowSpec(
+        contactHardening = true,
+        isExterior = ctx.isExterior,
+        studioQuality = ctx.studioQuality,
+        motionTier = ctx.motionTier,
+      )
+      val ssctSpec = resolveSsctSpec(
+        aoEnabled = ctx.aoEnabled,
+        sceneDistance = ctx.baseSceneDistance,
+        isExterior = ctx.isExterior,
+        motionTier = ctx.motionTier,
+        studioQuality = ctx.studioQuality,
+      )
+
+      if (ctx.isExterior) {
+        val primary = if (ctx.altitudeDegrees > -2.0) RealtimeShadowCaster.SUN else RealtimeShadowCaster.NONE
+        return ShadowPlan(
+          primaryCaster = primary,
+          sunCastShadows = primary == RealtimeShadowCaster.SUN,
+          windowSpotCastShadows = false,
+          sunInteriorDirectScale = 1.0f,
+          softShadowSpec = softSpec,
+          ssctSpec = ssctSpec,
+          cachePolicy = ShadowCachePolicy(
+            enabled = false,
+            contactWeight = 0f,
+            ambientWeight = 0f,
+            directionalMidWeight = 0f,
+            directionalFarWeight = 0f,
+            portalWeight = 0f,
+            portalSecondaryBlend = 0f,
+          ),
+        )
+      }
+
+      val isDayLike = ctx.preset == "daylight" || ctx.preset == "golden" || ctx.preset == "studio"
+      val isCloudBlocked = ctx.cloudCover >= 0.88f
+      val isSunAboveHorizon = ctx.altitudeDegrees > 2.0
+      val enterThreshold = 0.16f
+      val exitThreshold = 0.08f
+
+      val sunEnters: Boolean
+      val directScale: Float
+      if (!ctx.hasPortals) {
+        sunEnters = isDayLike && isSunAboveHorizon && !isCloudBlocked
+        directScale = if (sunEnters) 1.0f else 0.0f
+      } else {
+        val portalDotAllows = if (ctx.previousCaster == RealtimeShadowCaster.SUN) {
+          ctx.maxPortalSunDot > exitThreshold
+        } else {
+          ctx.maxPortalSunDot > enterThreshold
+        }
+        val skyAllows = ctx.primaryPortalSkyVis >= 0.45f
+        sunEnters = isDayLike && isSunAboveHorizon && !isCloudBlocked && portalDotAllows && skyAllows
+        directScale = if (sunEnters) {
+          ((ctx.maxPortalSunDot - exitThreshold) / 0.16f).coerceIn(0.05f, 1.0f)
+        } else {
+          0.0f
+        }
+      }
+
+      val primary = if (sunEnters) RealtimeShadowCaster.SUN else RealtimeShadowCaster.WINDOW_PORTAL
+      val lowLight = ctx.preset == "evening" || ctx.preset == "night" || !sunEnters
+      return ShadowPlan(
+        primaryCaster = primary,
+        sunCastShadows = primary == RealtimeShadowCaster.SUN,
+        windowSpotCastShadows = primary == RealtimeShadowCaster.WINDOW_PORTAL,
+        sunInteriorDirectScale = if (primary == RealtimeShadowCaster.SUN) directScale else 0.0f,
+        softShadowSpec = softSpec,
+        ssctSpec = ssctSpec,
+        cachePolicy = defaultInteriorCachePolicy(sunEnters = sunEnters, lowLight = lowLight),
+      )
+    }
 
     fun resolveSoftShadowSpec(
       contactHardening: Boolean,

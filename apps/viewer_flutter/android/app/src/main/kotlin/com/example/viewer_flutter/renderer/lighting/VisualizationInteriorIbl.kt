@@ -88,14 +88,14 @@ internal object VisualizationInteriorIbl {
             }
             y < -0.18f -> {
               val t = ((-0.18f - y) / 0.82f).coerceIn(0f, 1f)
-              r = flR * 0.56f * (1.0f - t * 0.22f)
-              g = flG * 0.56f * (1.0f - t * 0.22f)
-              b = flB * 0.56f * (1.0f - t * 0.22f)
+              r = flR * 0.68f * (1.0f - t * 0.20f)
+              g = flG * 0.68f * (1.0f - t * 0.20f)
+              b = flB * 0.68f * (1.0f - t * 0.20f)
             }
             else -> {
               val sideVar = 0.90f + 0.10f * cos(sDot * 4f)
               val backBoost = 0.45f + 0.55f * ((wDot + 1f) * 0.5f)
-              val shade = (0.34f + 0.26f * backBoost) * sideVar
+              val shade = (0.44f + 0.30f * backBoost) * sideVar
               r = shade * (0.55f + 0.45f * wlR)
               g = shade * (0.55f + 0.45f * wlG)
               b = shade * (0.55f + 0.45f * wlB)

@@ -66,9 +66,8 @@ internal class InteriorGiCoordinator(
     giSolver.invalidate()
     if (resetIblSync) {
       syncedIblWithGi = false
-    } else {
-      shadowModule.invalidateCache()
     }
+    shadowModule.invalidateGeometry()
   }
 
   fun sync(
@@ -90,6 +89,7 @@ internal class InteriorGiCoordinator(
     currentIblIntensity: Float,
     forceRebake: Boolean,
     dominantLightDir: FloatArray = sunDirection,
+    cachePolicy: ShadowSystemModule.ShadowCachePolicy,
     onCubemapBuilt: (Texture) -> Unit,
   ) {
     val roomCenter = bounds.center
@@ -152,6 +152,7 @@ internal class InteriorGiCoordinator(
       sunStrength = sunStrength,
       skyStrength = skyStrength,
       preset = preset,
+      cachePolicy = cachePolicy,
     )
   }
 

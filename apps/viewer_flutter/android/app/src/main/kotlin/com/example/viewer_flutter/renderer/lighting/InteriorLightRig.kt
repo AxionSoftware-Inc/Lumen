@@ -36,6 +36,12 @@ internal class InteriorLightRig(
   private var roomMaxHoriz: Float = 4.0f
   private var primaryIsSkylight: Boolean = false
 
+  private var windowShadowEnabled = true
+
+  val hasPortals: Boolean
+    get() = installedPortals.isNotEmpty()
+  var maxPortalSunDot: Float = 0.5f
+    private set
   var dominantLightDir: FloatArray = floatArrayOf(-0.62f, -0.64f, -0.45f)
     private set
   var primaryShadowDir: FloatArray = floatArrayOf(-0.62f, -0.64f, -0.45f)
@@ -148,6 +154,7 @@ internal class InteriorLightRig(
     scene.addEntity(spotEntity)
     lights.add(spotEntity)
     windowSpot = spotEntity
+    windowShadowEnabled = true
 
     // Secondary spread window-portal emitter (for 2nd opening or wide curtain wall span)
     // so non-sunlit rooms receive true dual-area-light soft penumbras across columns and furniture.
@@ -248,6 +255,33 @@ internal class InteriorLightRig(
     ceilingLight = ceilingFill
   }
 
+  fun evaluateSunCoupling(dx: Float, dy: Float, dz: Float) {
+    val primaryPortal = installedPortals.firstOrNull { !it.isSkylight } ?: installedPortals.firstOrNull()
+    primaryPortalSkyVis = primaryPortal?.skyVisibility ?: 1.0f
+    val pDot = if (primaryPortal != null) {
+      dx * primaryPortal.inwardNormal[0] + dy * primaryPortal.inwardNormal[1] + dz * primaryPortal.inwardNormal[2]
+    } else {
+      -(dx * windowDirX + dz * windowDirZ)
+    }
+    primaryPortalSunDot = pDot
+    maxPortalSunDot = if (installedPortals.isNotEmpty()) {
+      installedPortals.maxOf { p ->
+        dx * p.inwardNormal[0] + dy * p.inwardNormal[1] + dz * p.inwardNormal[2]
+      }
+    } else {
+      pDot
+    }
+  }
+
+  fun setWindowShadowEnabled(enabled: Boolean) {
+    if (windowShadowEnabled == enabled) return
+    windowShadowEnabled = enabled
+    if (windowSpot != 0) {
+      val inst = engine.lightManager.getInstance(windowSpot)
+      if (inst != 0) engine.lightManager.setShadowCaster(inst, enabled)
+    }
+  }
+
   fun updateMood(
     preset: String,
     dx: Float,
@@ -256,6 +290,7 @@ internal class InteriorLightRig(
     skyGain: Float,
     lampScale: Float,
     lampWarmth: Float,
+    sunEntersPortal: Boolean,
   ) {
     if (lights.isEmpty()) return
     val lm = engine.lightManager
@@ -287,23 +322,8 @@ internal class InteriorLightRig(
     val sideX = -winDirZ
     val sideZ = winDirX
 
-    // True directional sun-portal coupling: evaluate dot product between incoming sun ray and every portal.
-    val primaryPortal = installedPortals.firstOrNull { !it.isSkylight } ?: installedPortals.firstOrNull()
-    primaryPortalSkyVis = primaryPortal?.skyVisibility ?: 1.0f
-    val pDot = if (primaryPortal != null) {
-      dx * primaryPortal.inwardNormal[0] + dy * primaryPortal.inwardNormal[1] + dz * primaryPortal.inwardNormal[2]
-    } else {
-      -(dx * winDirX + dz * winDirZ)
-    }
-    primaryPortalSunDot = pDot
-    val maxSunDot = if (installedPortals.isNotEmpty()) {
-      installedPortals.maxOf { p ->
-        dx * p.inwardNormal[0] + dy * p.inwardNormal[1] + dz * p.inwardNormal[2]
-      }
-    } else {
-      pDot
-    }
-    sunEntersPortal = (preset == "daylight" || preset == "golden" || preset == "studio") && maxSunDot > 0.14f
+    evaluateSunCoupling(dx, dy, dz)
+    this.sunEntersPortal = sunEntersPortal
     val hemiBoost = 0.78f + 0.42f * ((primaryPortalSunDot + 1f) * 0.5f)
 
     // Responsive lateral sky tracking from the standoff portal point into the room floor.
@@ -327,7 +347,7 @@ internal class InteriorLightRig(
       -winDirZ * 0.40f + sideZ * (0.24f * lateralNudge - 0.18f),
     )
     dominantLightDir = if (sunEntersPortal) {
-      val sunW = (maxSunDot * 1.35f).coerceIn(0.28f, 0.85f)
+      val sunW = (maxPortalSunDot * 1.35f).coerceIn(0.28f, 0.85f)
       val skyW = 1f - sunW
       normalize3(
         dx * sunW + winAim[0] * skyW,

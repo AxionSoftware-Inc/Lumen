@@ -51,7 +51,8 @@ internal class VisualizationPostProcessing(
     isExterior: Boolean = true,
     force: Boolean = false,
   ) {
-    val nextKey = "$isExterior|$season|$preset"
+    val nextKey = "$isExterior|$season|$preset|${(wbTemp * 1000f).toInt()}|" +
+      "${(wbTint * 1000f).toInt()}|${(seasonContrast * 1000f).toInt()}|${(seasonSaturation * 1000f).toInt()}"
     if (!force && currentKey == nextKey && currentGrading != null) return
 
     val dusk = preset == "evening" || preset == "night"

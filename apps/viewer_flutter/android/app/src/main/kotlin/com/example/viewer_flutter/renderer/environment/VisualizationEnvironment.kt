@@ -306,12 +306,22 @@ internal class VisualizationEnvironment(
     direction: FloatArray,
     altitude: Double,
     season: String,
+    preset: String = "daylight",
     cloudCover: Float = 0.45f,
     haze: Float = 0.40f,
     skyWarmth: Float = 0.50f,
     skyTintId: String = "natural",
   ): FloatArray {
-    val horizon = skyModule.updateLighting(direction, altitude, season, cloudCover, haze, skyWarmth, skyTintId)
+    val horizon = skyModule.updateLighting(
+      direction = direction,
+      altitude = altitude,
+      season = season,
+      preset = preset,
+      cloudCover = cloudCover,
+      haze = haze,
+      skyWarmth = skyWarmth,
+      skyTintId = skyTintId,
+    )
     if (includeEntourage) {
       groundFrost = if (season == "winter") 0.65f else 0f
       when (season) {

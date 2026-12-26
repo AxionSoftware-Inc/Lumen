@@ -15,7 +15,9 @@ import com.google.android.filament.filamat.MaterialBuilder
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import kotlin.math.cos
+import kotlin.math.exp
 import kotlin.math.floor
+import kotlin.math.max
 import kotlin.math.sin
 import kotlin.math.tan
 import com.example.viewer_flutter.renderer.contracts.PROCEDURAL_SKY_LAYER
@@ -31,6 +33,14 @@ internal class VisualizationSky(
   private val engine: Engine,
   private val scene: Scene,
 ) {
+  private data class AtmosphereProfile(
+    val rayleigh: Float,
+    val mie: Float,
+    val ozone: Float,
+    val warmth: Float,
+    val silverLining: Float,
+  )
+
   var cloudCover: Float = 0.45f
     private set
   var haze: Float = 0.40f
@@ -58,6 +68,8 @@ internal class VisualizationSky(
     val clouds = buildCloudNoise(engine).also { cloudTexture = it }
     val inst = mat.createInstance().apply {
       setParameter("skyParams", 0f, cloudCover, haze, 0f)
+      setParameter("atmosphereParams", 0.30f, 0.16f, 2.4f, 0.70f)
+      setParameter("solarParams", 0.75f, 0.82f, 0f, 0.50f)
       setParameter("skyTint", 1f, 1f, 1f, 0f)
       setParameter("backdropMode", backdropModeValue)
       setParameter("windCloud", 0f, 0f, 0.67f, 0.74f)
@@ -165,6 +177,7 @@ internal class VisualizationSky(
     direction: FloatArray,
     altitude: Double,
     season: String,
+    preset: String = "daylight",
     cloudCover: Float = this.cloudCover,
     haze: Float = this.haze,
     skyWarmth: Float = this.skyWarmth,
@@ -178,12 +191,31 @@ internal class VisualizationSky(
     val blueHour = smoothstep(-15.0, -5.0, altitude) * (1f - smoothstep(-5.0, 3.0, altitude))
     val lowSun = 1f - smoothstep(0.0, 26.0, altitude)
     val warmShift = (this.skyWarmth - 0.5f) * 2f // -1 cool .. +1 warm
-    val seasonWarm = when (season) {
-      "autumn" -> 0.14f
-      "winter" -> -0.10f
-      else -> 0f
+    val atmosphere = when (season) {
+      "spring" -> AtmosphereProfile(0.30f, 0.13f, 0.82f, -0.03f, 0.92f)
+      "autumn" -> AtmosphereProfile(0.24f, 0.24f, 0.70f, 0.16f, 1.12f)
+      "winter" -> AtmosphereProfile(0.36f, 0.17f, 1.04f, -0.13f, 0.78f)
+      else -> AtmosphereProfile(0.34f, 0.16f, 0.94f, 0.02f, 1.00f)
     }
-    val w = (warmShift * 0.25f + seasonWarm).coerceIn(-0.35f, 0.45f)
+    val timeWarm = when (preset) {
+      "golden" -> 0.24f
+      "evening" -> 0.30f
+      "night" -> -0.14f
+      "studio" -> -0.03f
+      else -> 0.01f
+    }
+    val w = (warmShift * 0.42f + atmosphere.warmth + timeWarm * (0.45f + 0.55f * lowSun))
+      .coerceIn(-0.42f, 0.62f)
+    val sunElevation = sin(Math.toRadians(altitude)).toFloat().coerceIn(-1f, 1f)
+    val positiveElevation = sunElevation.coerceAtLeast(0.035f)
+    val airMass = (1f / (positiveElevation + 0.10f)).coerceIn(0.85f, 9.0f)
+    val turbidity = (1.55f + 1.65f * this.haze + 0.75f * this.cloudCover +
+      (1f - atmosphere.ozone) * 0.55f).coerceIn(1.5f, 5.8f)
+    val solarExtinction = exp(-0.035f * turbidity * airMass).coerceIn(0.20f, 0.98f)
+    val rayleighStrength = (atmosphere.rayleigh * (0.82f + 0.18f * (1f - this.haze)))
+      .coerceIn(0.14f, 0.48f)
+    val mieStrength = (atmosphere.mie * (0.72f + 0.52f * this.haze + 0.20f * this.cloudCover))
+      .coerceIn(0.08f, 0.42f)
     val tintVals = when (this.skyTintId) {
       "rose" -> floatArrayOf(1.18f, 0.78f, 0.96f, 0.42f)
       "peach" -> floatArrayOf(1.20f, 0.90f, 0.72f, 0.40f)
@@ -217,6 +249,14 @@ internal class VisualizationSky(
       val glow = (twilight + .30f * lowSun * daylight) * (0.72f + 0.45f * this.skyWarmth)
       inst.setParameter("skyParams", glow, this.cloudCover, this.haze, night)
       inst.setParameter("lightPhase", daylight, lowSun)
+      inst.setParameter(
+        "atmosphereParams",
+        rayleighStrength,
+        mieStrength,
+        turbidity,
+        atmosphere.silverLining,
+      )
+      inst.setParameter("solarParams", sunElevation, solarExtinction, w, airMass / 9f)
       inst.setParameter("skyTint", tintVals[0], tintVals[1], tintVals[2], tintVals[3])
     }
     return horizon
@@ -258,6 +298,8 @@ internal class VisualizationSky(
         .uniformParameter(MaterialBuilder.UniformType.FLOAT3, "zenith")
         .uniformParameter(MaterialBuilder.UniformType.FLOAT3, "sunset")
         .uniformParameter(MaterialBuilder.UniformType.FLOAT4, "skyParams")
+        .uniformParameter(MaterialBuilder.UniformType.FLOAT4, "atmosphereParams")
+        .uniformParameter(MaterialBuilder.UniformType.FLOAT4, "solarParams")
         .uniformParameter(MaterialBuilder.UniformType.FLOAT4, "skyTint")
         .uniformParameter(MaterialBuilder.UniformType.FLOAT2, "lightPhase")
         .uniformParameter(MaterialBuilder.UniformType.FLOAT, "backdropMode")
@@ -360,6 +402,13 @@ private const val PROCEDURAL_SKY_SHADER = """
 
     float daylight = materialParams.lightPhase.x;
     float lowSun = materialParams.lightPhase.y;
+    float rayleighStrength = materialParams.atmosphereParams.x;
+    float mieStrength = materialParams.atmosphereParams.y;
+    float turbidity = materialParams.atmosphereParams.z;
+    float silverLining = materialParams.atmosphereParams.w;
+    float sunElevation = materialParams.solarParams.x;
+    float solarExtinction = materialParams.solarParams.y;
+    float seasonalWarmth = materialParams.solarParams.z;
     highp float sunGap = max(0.0, 1.0 - alignment);
     float skyGradient = 1.0 - exp2(-elevation * mix(7.5, 3.8, haze));
     float phase = 0.84 + 0.16 * alignment * alignment;
@@ -371,6 +420,37 @@ private const val PROCEDURAL_SKY_SHADER = """
     sky += materialParams.sunset * glow * sunsetCone * exp2(-5.5 * elevation) * above;
     float duskBand = smoothstep(0.015, 0.085, elevation) * (1.0 - smoothstep(0.10, 0.32, elevation));
     sky += float3(0.20, 0.085, 0.135) * glow * duskBand * smoothstep(0.1, 0.85, -alignment);
+
+    // Physically-inspired Rayleigh/Mie lift. The base gradient remains deliberately
+    // conservative for mobile, while these terms add the missing angular response:
+    // blue zenith, bright forward scattering, and a warm circumsolar transition.
+    float rayleighPhase = 0.75 * (1.0 + alignment * alignment);
+    float mieG = 0.78 - 0.10 * clamp(turbidity / 5.8, 0.0, 1.0);
+    float mieDenom = max(1.0 + mieG * mieG - 2.0 * mieG * alignment, 0.035);
+    float miePhase = (1.0 - mieG * mieG) / (4.0 * 3.14159265 * pow(mieDenom, 1.5));
+    float horizonScatter = exp(-max(ray.y, -0.02) * (2.4 + 0.85 * turbidity));
+    float extinction = mix(0.46, 1.0, solarExtinction) * daylight;
+    float3 rayleighBlue = float3(0.16, 0.34, 0.92);
+    float3 mieWarm = mix(
+      float3(0.62, 0.78, 1.0),
+      float3(1.0, 0.30, 0.075),
+      clamp(0.50 + 0.62 * seasonalWarmth + 0.36 * lowSun, 0.0, 1.0)
+    );
+    sky += rayleighBlue * rayleighPhase * rayleighStrength * (0.045 + 0.050 * elevation) * extinction;
+    sky += mieWarm * miePhase * mieStrength * (0.10 + 0.16 * horizonScatter) * extinction;
+
+    // The solar color is intentionally split into a compact white core, a golden
+    // aureole, and a broad low-energy warm band. This makes the temperature falloff
+    // visible even when the sun is not directly inside the camera frame.
+    float sunVisibility = smoothstep(-0.08, 0.04, sunElevation);
+    float warmFactor = clamp(0.48 + 0.64 * seasonalWarmth + 0.42 * lowSun, 0.0, 1.0);
+    float3 outerSolarColor = mix(float3(0.42, 0.66, 1.0), float3(1.0, 0.50, 0.16), warmFactor);
+    float3 innerSolarColor = mix(float3(0.78, 0.90, 1.0), float3(1.0, 0.34, 0.07), warmFactor);
+    float broadSolar = exp(-sunGap * (2.05 - 0.28 * haze));
+    float circumSolar = exp(-sunGap * (8.5 - 2.0 * haze));
+    float solarMask = smoothstep(-0.055, 0.10, ray.y) * sunVisibility;
+    sky += outerSolarColor * broadSolar * (0.012 + 0.022 * mieStrength) * solarMask * daylight;
+    sky += innerSolarColor * circumSolar * (0.045 + 0.085 * mieStrength) * solarMask * daylight;
 
     // Mie forward-scattering halo + realistic glowing solar disc and corona.
     float aureole = 1.0 / (1.0 + sunGap * mix(160.0, 55.0, haze));
@@ -418,7 +498,10 @@ private const val PROCEDURAL_SKY_SHADER = """
         float3 shade = mix(materialParams.zenith * 1.18, float3(0.30, 0.38, 0.48), daylight);
         float3 light = mix(materialParams.horizon * 1.13, float3(1.15, 1.14, 1.10), daylight);
         light += materialParams.sunset * glow * (0.34 + 0.66 * sunsetCone);
+        float sunFacing = pow(max(alignment, 0.0), 8.0);
         float rim = (1.0 - thickness) * aureole * (0.30 + 0.44 * lit) * sunVis;
+        float silver = sunFacing * (1.0 - thickness) * silverLining * (0.10 + 0.34 * solarExtinction);
+        light += innerSolarColor * silver;
         float3 cloud = mix(shade, light, (0.18 + 0.82 * lit) * (1.0 - thickness * 0.67))
                      + light * rim;
         sky = mix(sky, cloud * tint, opacity);

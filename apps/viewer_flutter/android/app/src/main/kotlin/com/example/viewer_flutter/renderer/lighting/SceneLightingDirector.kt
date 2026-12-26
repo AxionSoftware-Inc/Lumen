@@ -1,5 +1,6 @@
 package com.example.viewer_flutter.renderer.lighting
 
+import android.util.Log
 import com.example.viewer_flutter.renderer.city.VisualizationBackgroundCity
 import com.example.viewer_flutter.renderer.environment.VisualizationEnvironment
 import com.example.viewer_flutter.renderer.environment.VisualizationWaterReflection
@@ -49,9 +50,23 @@ internal class SceneLightingDirector(
   private val globalIllumination = VisualizationGlobalIllumination(engine, scene)
   private val bounceRig = VisualizationBounceRig(engine, scene)
   private val postProcessing = VisualizationPostProcessing(engine, view)
-  private val shadowModule = ShadowSystemModule(engine, scene)
+  private val shadowModule = ShadowSystemModule(engine, scene, requestRender)
   private val interiorLightRig = InteriorLightRig(engine, scene)
   private val interiorGi = InteriorGiCoordinator(engine, globalIllumination, bounceRig, shadowModule)
+
+  private var activeShadowCaster = ShadowSystemModule.RealtimeShadowCaster.NONE
+  private var lastCachePolicy = ShadowSystemModule.resolveShadowPlan(
+    ShadowSystemModule.ShadowSceneContext(
+      isExterior = isExterior,
+      preset = "daylight",
+      altitudeDegrees = 26.0,
+      cloudCover = 0.45f,
+      hasPortals = false,
+      primaryPortalSkyVis = 1.0f,
+      maxPortalSunDot = 0.5f,
+    ),
+  ).cachePolicy
+  private var lastLoggedShadowSummary = ""
 
   private var lowSun = false
   private var aoRadius = 0.25f
@@ -143,7 +158,7 @@ internal class SceneLightingDirector(
     } else {
       (half[1] * 0.36f).coerceIn(0.40f, 0.62f)
     }
-    aoIntensity = if (isExterior) 0.62f else 0.96f
+    aoIntensity = if (isExterior) 0.76f else 0.86f
     globalIllumination.applyGtao(
       view = view,
       enabled = true,
@@ -297,20 +312,67 @@ internal class SceneLightingDirector(
     updateBloom()
     if (buildingLighting.isAnimating) requestRender()
 
+    if (!isExterior) {
+      interiorLightRig.evaluateSunCoupling(dx, dy, dz)
+    }
+    val shadowPlan = ShadowSystemModule.resolveShadowPlan(
+      ShadowSystemModule.ShadowSceneContext(
+        isExterior = isExterior,
+        preset = preset,
+        altitudeDegrees = altitude,
+        cloudCover = cloudCover,
+        hasPortals = !isExterior && interiorLightRig.hasPortals,
+        primaryPortalSkyVis = interiorLightRig.primaryPortalSkyVis,
+        maxPortalSunDot = interiorLightRig.maxPortalSunDot,
+        previousCaster = activeShadowCaster,
+        motionTier = isInteractingOrPresenting() && studioExportQuality == 0,
+        studioQuality = studioExportQuality,
+        baseSceneDistance = baseSceneDistanceProvider(),
+        aoEnabled = !lightingPreview,
+      ),
+    )
+    val casterChanged = activeShadowCaster != shadowPlan.primaryCaster
+    activeShadowCaster = shadowPlan.primaryCaster
+    lastCachePolicy = shadowPlan.cachePolicy
+    val summary = "ext=$isExterior preset=$preset caster=${shadowPlan.primaryCaster} " +
+      "sunShadow=${shadowPlan.sunCastShadows} winShadow=${shadowPlan.windowSpotCastShadows} " +
+      "sunDirect=${"%.2f".format(shadowPlan.sunInteriorDirectScale)} cacheDir=${"%.2f".format(shadowPlan.cachePolicy.directionalMidWeight)}"
+    if (casterChanged || (!interactive && summary != lastLoggedShadowSummary)) {
+      lastLoggedShadowSummary = summary
+      Log.i("LumenSample", "ShadowPlan: $summary")
+    }
+
+    sunController.setShadowsEnabled(shadowPlan.sunCastShadows)
     if (isExterior) {
-      sunController.update(dx, dy, dz, sunR, sunG, sunB, sunIntensity, cloudCover, state.baseAngularRadius)
+      sunController.update(dx, dy, dz, sunR, sunG, sunB, sunIntensity, cloudCover, state.baseAngularRadius, directIntensityScale = 1.0f)
     } else {
       val direct = 1f - 0.94f * cloudCover * cloudCover
       val skyGain = (0.06f + 0.94f * outdoorLight) * (1f - 0.22f * cloudCover)
-      interiorLightRig.updateMood(preset, dx, dy, dz, skyGain, buildingLighting.intensity, buildingLighting.warmth)
-      // Always keep real 3D sun shadow casting active during daytime/golden/studio so Filament
-      // naturally blocks sun behind opaque outer walls while letting real sun shafts enter ANY
-      // true window, patio door, or skylight on arbitrary imported models.
-      sunController.setSunEntersPortal(interiorLightRig.sunEntersPortal && interiorLightRig.primaryPortalSkyVis >= 0.55f)
-      sunController.setShadowsEnabled(altitude > 2.0)
-      sunController.update(dx, dy, dz, sunR, sunG, sunB, sunIntensity, cloudCover, state.baseAngularRadius)
+      interiorLightRig.setWindowShadowEnabled(shadowPlan.windowSpotCastShadows)
+      interiorLightRig.updateMood(
+        preset = preset,
+        dx = dx,
+        dy = dy,
+        dz = dz,
+        skyGain = skyGain,
+        lampScale = buildingLighting.intensity,
+        lampWarmth = buildingLighting.warmth,
+        sunEntersPortal = shadowPlan.sunCastShadows,
+      )
+      sunController.update(
+        dx = dx,
+        dy = dy,
+        dz = dz,
+        sunR = sunR,
+        sunG = sunG,
+        sunB = sunB,
+        sunIntensity = sunIntensity,
+        cloudCover = cloudCover,
+        baseAngularRadius = state.baseAngularRadius,
+        directIntensityScale = shadowPlan.sunInteriorDirectScale,
+      )
       lastSunRgb = floatArrayOf(sunR, sunG, sunB)
-      lastSunStrength = (sunIntensity * direct / 110000f).coerceIn(0f, 1.8f)
+      lastSunStrength = (sunIntensity * direct * shadowPlan.sunInteriorDirectScale / 110000f).coerceIn(0f, 1.8f)
       lastSkyStrength = (0.25f + 0.75f * outdoorLight) * (1f - 0.18f * cloudCover)
       sample?.setLampIntensity(buildingLighting.intensity)
     }
@@ -345,6 +407,7 @@ internal class SceneLightingDirector(
         sunDirection = if (isExterior) sunController.direction else interiorLightRig.dominantLightDir,
         sceneDistance = baseSceneDistance,
         isExterior = isExterior,
+        motionTier = isInteractingOrPresenting() && studioExportQuality == 0,
         studioQuality = studioExportQuality,
       )
     }
@@ -360,7 +423,16 @@ internal class SceneLightingDirector(
       isExterior = isExterior,
     )
 
-    val horizon = exteriorEnv?.updateLighting(sunController.direction, altitude, season, cloudCover, skyHaze, skyWarmth, skyTint)
+    val horizon = exteriorEnv?.updateLighting(
+      direction = sunController.direction,
+      altitude = altitude,
+      season = season,
+      preset = preset,
+      cloudCover = cloudCover,
+      haze = skyHaze,
+      skyWarmth = skyWarmth,
+      skyTintId = skyTint,
+    )
     AtmosphereFogController.applyExposureAndFog(
       view = view,
       camera = camera,
@@ -435,7 +507,7 @@ internal class SceneLightingDirector(
         }
       }
     }
-    setScreenSpaceReflections(!interactionResolution)
+    setScreenSpaceReflections(!isExterior || !interactionResolution, motionTier = interactionResolution)
   }
 
   fun onMaterialChanged(asset: TexturedGltfAsset) {
@@ -508,9 +580,9 @@ internal class SceneLightingDirector(
 
   fun updateInteractiveEffects() {
     val motion = isInteractingOrPresenting()
-    val ssrEnabled = !lightingPreview && !motion
-    val aoEnabled = !lightingPreview && !motion
-    sunController.setMotionTier(motion)
+    val keepInteriorStability = !isExterior && studioExportQuality == 0
+    val ssrEnabled = !lightingPreview && (!motion || keepInteriorStability)
+    val aoEnabled = !lightingPreview && (!motion || keepInteriorStability)
     sampleProvider()?.setMotionTier(motion)
     shadowModule.applyViewSoftShadows(
       view = view,
@@ -519,7 +591,7 @@ internal class SceneLightingDirector(
       studioQuality = studioExportQuality,
       motionTier = motion && studioExportQuality == 0,
     )
-    setScreenSpaceReflections(studioExportQuality > 0 || ssrEnabled)
+    setScreenSpaceReflections(studioExportQuality > 0 || ssrEnabled, motionTier = motion && studioExportQuality == 0)
     updateBloom()
     globalIllumination.applyGtao(
       view = view,
@@ -553,11 +625,11 @@ internal class SceneLightingDirector(
       motionTier = false,
       studioQuality = tier,
     )
-    setScreenSpaceReflections(enabled || !isInteractingOrPresenting())
+    setScreenSpaceReflections(enabled || !isInteractingOrPresenting() || !isExterior, motionTier = false)
     updateBloom()
   }
 
-  fun setScreenSpaceReflections(enabled: Boolean) {
+  fun setScreenSpaceReflections(enabled: Boolean, motionTier: Boolean = false) {
     AtmosphereFogController.applyScreenSpaceReflections(
       view = view,
       isExterior = isExterior,
@@ -567,6 +639,7 @@ internal class SceneLightingDirector(
       hasAnimatedWater = sampleProvider()?.hasAnimatedWater == true,
       baseSceneDistance = baseSceneDistanceProvider(),
       studioExport = studioExportQuality > 0,
+      motionTier = motionTier,
     )
   }
 
@@ -611,6 +684,7 @@ internal class SceneLightingDirector(
       currentIblIntensity = (scene.indirectLight ?: ibl)?.intensity ?: 10800f,
       forceRebake = forceRebake,
       dominantLightDir = interiorLightRig.dominantLightDir,
+      cachePolicy = lastCachePolicy,
       onCubemapBuilt = ::replaceIblTexture,
     )
   }

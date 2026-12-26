@@ -109,9 +109,10 @@ internal class VisualizationGlobalIllumination(
       this.enabled = enabled
       aoType = View.AmbientOcclusionOptions.AmbientOcclusionType.GTAO
       this.radius = radius
-      this.intensity = intensity
-      power = if (isExterior) 0.88f else 1.20f
-      bias = if (isExterior) 0.0022f else 0.0008f
+      this.intensity = if (!isExterior && motionTier && studioQuality == 0) intensity * 0.92f else intensity
+      power = if (isExterior) 0.96f else 1.00f
+      bias = 0.0022f
+      minHorizonAngleRad = if (isExterior) 0.04f else 0.14f
       resolution = if (studioQuality >= 1) 1.0f else 0.5f
       quality = when {
         studioQuality >= 2 -> View.QualityLevel.HIGH
@@ -121,11 +122,12 @@ internal class VisualizationGlobalIllumination(
       }
       lowPassFilter = when {
         studioQuality >= 2 -> View.QualityLevel.HIGH
-        !isExterior || studioQuality == 1 -> View.QualityLevel.HIGH
+        studioQuality == 1 || (!isExterior && !motionTier) -> View.QualityLevel.HIGH
+        !isExterior -> View.QualityLevel.MEDIUM
         else -> View.QualityLevel.LOW
       }
       upsampling = when {
-        studioQuality >= 1 || (!isExterior && !motionTier) -> View.QualityLevel.HIGH
+        studioQuality >= 1 || !isExterior -> View.QualityLevel.HIGH
         else -> View.QualityLevel.LOW
       }
       bilateralThreshold = if (isExterior) 0.056f else 0.020f
@@ -144,9 +146,9 @@ internal class VisualizationGlobalIllumination(
         else -> 2
       }
       gtaoUseVisibilityBitmasks = false
-      gtaoConstThickness = if (isExterior) 0.40f else 0.28f
+      gtaoConstThickness = if (isExterior) 0.40f else 0.22f
       gtaoLinearThickness = false
-      gtaoThicknessHeuristic = if (isExterior) 0.012f else 0.012f
+      gtaoThicknessHeuristic = if (isExterior) 0.012f else 0.006f
       ShadowSystemModule.applySsctOptions(
         options = this,
         aoEnabled = enabled,

@@ -1,6 +1,8 @@
 package com.example.viewer_flutter
 
 import com.example.viewer_flutter.renderer.shadows.ShadowSystemModule
+import com.example.viewer_flutter.renderer.shadows.ShadowSystemModule.RealtimeShadowCaster
+import com.example.viewer_flutter.renderer.shadows.ShadowSystemModule.ShadowSceneContext
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -97,5 +99,123 @@ class ShadowSystemModuleTest {
     )
     assertTrue(interiorSettled.enabled)
     assertEquals(3, interiorSettled.sampleCount)
+  }
+
+  @Test
+  fun shadowPlanIsExclusiveAndPreventsDoubleDarkeningOrLightLeaks() {
+    // Exterior daylight uses SUN only with cache disabled.
+    val extDay = ShadowSystemModule.resolveShadowPlan(
+      ShadowSceneContext(
+        isExterior = true, preset = "daylight", altitudeDegrees = 32.0,
+        cloudCover = 0.3f, hasPortals = false, primaryPortalSkyVis = 1.0f, maxPortalSunDot = 0.5f,
+      ),
+    )
+    assertEquals(RealtimeShadowCaster.SUN, extDay.primaryCaster)
+    assertTrue(extDay.sunCastShadows)
+    assertFalse(extDay.windowSpotCastShadows)
+    assertFalse(extDay.cachePolicy.enabled)
+
+    // Exterior below horizon disables sun shadows.
+    val extNight = ShadowSystemModule.resolveShadowPlan(
+      ShadowSceneContext(
+        isExterior = true, preset = "night", altitudeDegrees = -5.0,
+        cloudCover = 0.2f, hasPortals = false, primaryPortalSkyVis = 1.0f, maxPortalSunDot = 0.5f,
+      ),
+    )
+    assertEquals(RealtimeShadowCaster.NONE, extNight.primaryCaster)
+    assertFalse(extNight.sunCastShadows)
+    assertFalse(extNight.windowSpotCastShadows)
+
+    // Sunlit interior: SUN casts shadows, windowSpot does NOT, cache directional weight is reduced.
+    val intSunlit = ShadowSystemModule.resolveShadowPlan(
+      ShadowSceneContext(
+        isExterior = false, preset = "daylight", altitudeDegrees = 28.0,
+        cloudCover = 0.2f, hasPortals = true, primaryPortalSkyVis = 0.9f, maxPortalSunDot = 0.65f,
+      ),
+    )
+    assertEquals(RealtimeShadowCaster.SUN, intSunlit.primaryCaster)
+    assertTrue(intSunlit.sunCastShadows)
+    assertFalse(intSunlit.windowSpotCastShadows)
+    assertEquals(1.0f, intSunlit.sunInteriorDirectScale, 1e-5f)
+    assertTrue(intSunlit.cachePolicy.directionalMidWeight < 0.35f)
+
+    // Shaded interior: WINDOW_PORTAL casts shadows, SUN shadow & direct intensity are 0 (zero light leak).
+    val intShaded = ShadowSystemModule.resolveShadowPlan(
+      ShadowSceneContext(
+        isExterior = false, preset = "daylight", altitudeDegrees = 28.0,
+        cloudCover = 0.2f, hasPortals = true, primaryPortalSkyVis = 0.9f, maxPortalSunDot = -0.35f,
+      ),
+    )
+    assertEquals(RealtimeShadowCaster.WINDOW_PORTAL, intShaded.primaryCaster)
+    assertFalse(intShaded.sunCastShadows)
+    assertTrue(intShaded.windowSpotCastShadows)
+    assertEquals(0.0f, intShaded.sunInteriorDirectScale, 1e-5f)
+    assertTrue(intShaded.cachePolicy.directionalMidWeight > 0.55f)
+
+    // Evening / Night interior always uses WINDOW_PORTAL with zero direct sun leak.
+    for (preset in listOf("evening", "night")) {
+      val plan = ShadowSystemModule.resolveShadowPlan(
+        ShadowSceneContext(
+          isExterior = false, preset = preset, altitudeDegrees = 12.0,
+          cloudCover = 0.1f, hasPortals = true, primaryPortalSkyVis = 1.0f, maxPortalSunDot = 0.8f,
+        ),
+      )
+      assertEquals(RealtimeShadowCaster.WINDOW_PORTAL, plan.primaryCaster)
+      assertFalse(plan.sunCastShadows)
+      assertTrue(plan.windowSpotCastShadows)
+      assertEquals(0.0f, plan.sunInteriorDirectScale, 1e-5f)
+    }
+
+    // Hysteresis at grazing angle (dot = 0.12) stays on previous caster with smooth fade.
+    val staySun = ShadowSystemModule.resolveShadowPlan(
+      ShadowSceneContext(
+        isExterior = false, preset = "daylight", altitudeDegrees = 25.0,
+        cloudCover = 0.1f, hasPortals = true, primaryPortalSkyVis = 0.9f, maxPortalSunDot = 0.12f,
+        previousCaster = RealtimeShadowCaster.SUN,
+      ),
+    )
+    assertEquals(RealtimeShadowCaster.SUN, staySun.primaryCaster)
+    assertTrue(staySun.sunInteriorDirectScale in 0.05f..0.5f)
+
+    val stayWindow = ShadowSystemModule.resolveShadowPlan(
+      ShadowSceneContext(
+        isExterior = false, preset = "daylight", altitudeDegrees = 25.0,
+        cloudCover = 0.1f, hasPortals = true, primaryPortalSkyVis = 0.9f, maxPortalSunDot = 0.12f,
+        previousCaster = RealtimeShadowCaster.WINDOW_PORTAL,
+      ),
+    )
+    assertEquals(RealtimeShadowCaster.WINDOW_PORTAL, stayWindow.primaryCaster)
+
+    // Portal-less daylight interior keeps SUN active as safe fallback.
+    val noPortalDay = ShadowSystemModule.resolveShadowPlan(
+      ShadowSceneContext(
+        isExterior = false, preset = "daylight", altitudeDegrees = 26.0,
+        cloudCover = 0.2f, hasPortals = false, primaryPortalSkyVis = 1.0f, maxPortalSunDot = 0.5f,
+      ),
+    )
+    assertEquals(RealtimeShadowCaster.SUN, noPortalDay.primaryCaster)
+    assertTrue(noPortalDay.sunCastShadows)
+    assertFalse(noPortalDay.windowSpotCastShadows)
+
+    // Exhaustive invariant sweep: NEVER enable both SUN and WINDOW_PORTAL shadow maps together.
+    for (ext in listOf(false, true)) {
+      for (preset in listOf("daylight", "golden", "studio", "evening", "night")) {
+        for (dot in listOf(-0.8f, 0.0f, 0.12f, 0.20f, 0.9f)) {
+          for (prev in RealtimeShadowCaster.entries) {
+            val plan = ShadowSystemModule.resolveShadowPlan(
+              ShadowSceneContext(
+                isExterior = ext, preset = preset, altitudeDegrees = 20.0,
+                cloudCover = 0.3f, hasPortals = true, primaryPortalSkyVis = 0.9f,
+                maxPortalSunDot = dot, previousCaster = prev,
+              ),
+            )
+            assertFalse("Both shadow casters enabled for $ext/$preset/$dot/$prev", plan.sunCastShadows && plan.windowSpotCastShadows)
+            if (!ext && !plan.sunCastShadows) {
+              assertEquals(0.0f, plan.sunInteriorDirectScale, 1e-5f)
+            }
+          }
+        }
+      }
+    }
   }
 }
