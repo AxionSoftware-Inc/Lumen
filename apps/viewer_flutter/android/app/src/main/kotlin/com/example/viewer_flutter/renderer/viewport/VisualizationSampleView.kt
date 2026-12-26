@@ -271,8 +271,19 @@ internal class VisualizationSampleView(
         if (picked) channelBridge.publishLibraryState(assetLibrary.getStateSnapshot())
         picked
       },
+      onLibraryRingHit = { renderable ->
+        // The ring is blended and can lose the depth pick to the floor beneath it.
+        // Treat any non-selected scene surface under the selected belt as the
+        // rotation handle, while the selected mesh itself remains the move handle.
+        assetLibrary.isSelectionRingRenderable(renderable) ||
+          !assetLibrary.isSelectedAssetRenderable(renderable)
+      },
       onLibraryDragDelta = { dx, dz ->
         assetLibrary.dragSelectedDelta(dx, dz)
+        requestRender()
+      },
+      onLibraryRotateDelta = { degrees ->
+        assetLibrary.rotateSelectedDelta(degrees)
         requestRender()
       },
       onLibraryDragFinished = {

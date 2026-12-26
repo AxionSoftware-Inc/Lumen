@@ -8,6 +8,7 @@ import kotlin.math.exp
 import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.sin
+import kotlin.math.atan2
 
 /**
  * Single unified viewport control module for ALL scenes (exterior & interior).
@@ -40,7 +41,7 @@ internal class ViewportControlModule(
     val walkingPose: VisualizationCameraPose?
     fun updateWalkingPose(pose: VisualizationCameraPose)
     fun resolveWalkMove(fromX: Double, fromZ: Double, toX: Double, toZ: Double): Pair<Double, Double>
-    fun onTouchDown()
+    fun onTouchDown(x: Float, y: Float)
     fun cancelPresentationIfActive(): Boolean
     fun onPresentationCancelled()
     fun onInteractionChange(active: Boolean)
@@ -48,6 +49,8 @@ internal class ViewportControlModule(
     fun onCancelSettle()
     fun onCameraMoved()
     fun onModelDragScreen(prevX: Float, prevY: Float, curX: Float, curY: Float, libraryMode: Boolean): Boolean
+    fun onLibraryRotateScreen(deltaDegrees: Float): Boolean
+    fun onLibraryRotateScreen(prevX: Float, prevY: Float, curX: Float, curY: Float): Boolean
     fun onModelDragFinished(libraryMode: Boolean)
     fun onTapAction(action: TapAction, x: Int, y: Int)
   }
@@ -56,11 +59,14 @@ internal class ViewportControlModule(
   var moveMode = false
   var libraryPlaceMode = false
   var libraryMoveMode = false
+  /** True only while the pointer is manipulating the selected asset's ring handle. */
+  var libraryRingRotateMode = false
   var libraryBrowseMode = false
   var materialMode = false
 
   private var draggingModel = false
   private var draggingLibraryAsset = false
+  private var rotatingLibraryAsset = false
   private var tapX = 0f
   private var tapY = 0f
   private var touchMoved = false
@@ -72,6 +78,7 @@ internal class ViewportControlModule(
   private var lastTapUpMs = 0L
   private var lastTapUpX = 0f
   private var lastTapUpY = 0f
+  private var lastPairAngle = Double.NaN
 
   private var lookVelYaw = 0.0
   private var lookVelPitch = 0.0
@@ -105,11 +112,14 @@ internal class ViewportControlModule(
 
     when (event.actionMasked) {
       MotionEvent.ACTION_DOWN -> {
-        cb.onTouchDown()
+        cb.onTouchDown(event.x, event.y)
         stopAllInertia()
         lastMoveTimeNs = 0L
         draggingModel = false
         draggingLibraryAsset = false
+        rotatingLibraryAsset = false
+        lastPairAngle = Double.NaN
+        libraryRingRotateMode = false
         if (cb.cancelPresentationIfActive()) cb.onPresentationCancelled()
         cb.onCancelSettle()
         tapX = event.x
@@ -198,6 +208,10 @@ internal class ViewportControlModule(
       draggingLibraryAsset = false
       cb.onModelDragFinished(libraryMode = true)
     }
+    if (rotatingLibraryAsset) {
+      rotatingLibraryAsset = false
+      cb.onModelDragFinished(libraryMode = true)
+    }
   }
 
   private fun dispatchTap(x: Float, y: Float, cb: Callbacks) {
@@ -234,6 +248,7 @@ internal class ViewportControlModule(
     val count = event.pointerCount - if (skip >= 0) 1 else 0
     if (count !in 1..2) {
       lastPointerCount = 0
+      lastPairAngle = Double.NaN
       return
     }
     val first = if (skip == 0) 1 else 0
@@ -247,12 +262,34 @@ internal class ViewportControlModule(
       span = hypot(x - otherX, y - otherY).coerceAtLeast(minimumPinchSpan)
       x = (x + otherX) * 0.5f
       y = (y + otherY) * 0.5f
+      val pairAngle = atan2((otherY - event.getY(first)).toDouble(), (otherX - event.getX(first)).toDouble())
+      if (!applyMovement) lastPairAngle = pairAngle
+    } else {
+      lastPairAngle = Double.NaN
     }
 
     if (applyMovement && count == lastPointerCount && (x != lastX || y != lastY || span != lastSpan)) {
       val (viewportWidth, viewportHeight) = cb.viewportSize
       val walk = cb.walkingPose
-      if ((moveMode || libraryMoveMode) && count == 1 && !materialMode && !panMode) {
+      if (libraryMoveMode && count == 2 && !materialMode && !panMode) {
+        val currentAngle = atan2(
+          (event.getY(if (skip == 0) 2 else 1) - event.getY(if (skip == 0) 1 else 0)).toDouble(),
+          (event.getX(if (skip == 0) 2 else 1) - event.getX(if (skip == 0) 1 else 0)).toDouble(),
+        )
+        if (lastPairAngle.isFinite()) {
+          var delta = Math.toDegrees(currentAngle - lastPairAngle).toFloat()
+          while (delta > 180f) delta -= 360f
+          while (delta < -180f) delta += 360f
+          if (delta.isFinite() && cb.onLibraryRotateScreen(delta.coerceIn(-12f, 12f))) {
+            rotatingLibraryAsset = true
+          }
+        }
+        lastPairAngle = currentAngle
+      } else if (libraryMoveMode && libraryRingRotateMode && count == 1 && !materialMode && !panMode) {
+        if (cb.onLibraryRotateScreen(lastX, lastY, x, y)) {
+          rotatingLibraryAsset = true
+        }
+      } else if ((moveMode || libraryMoveMode) && count == 1 && !materialMode && !panMode) {
         val isLib = libraryMoveMode
         if (cb.onModelDragScreen(lastX, lastY, x, y, isLib)) {
           if (isLib) draggingLibraryAsset = true else draggingModel = true

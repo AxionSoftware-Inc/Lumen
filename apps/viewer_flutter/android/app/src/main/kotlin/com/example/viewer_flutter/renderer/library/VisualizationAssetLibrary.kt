@@ -95,11 +95,13 @@ internal class VisualizationAssetLibrary(
         prepareMaterial(material);
         highp float2 p = getUV0();
         float r = length(p);
-        float ring = smoothstep(0.68, 0.78, r) * (1.0 - smoothstep(0.90, 0.99, r));
-        float fill = (1.0 - smoothstep(0.0, 0.95, r)) * 0.20;
-        float a = clamp(ring * 0.92 + fill, 0.0, 1.0);
-        material.baseColor = float4(float3(0.20, 0.85, 1.0) * a, a);
-        material.emissive = float4(0.18, 0.82, 1.0, a);
+        float innerBelt = smoothstep(0.54, 0.64, r) * (1.0 - smoothstep(0.82, 0.90, r));
+        float outerBelt = smoothstep(0.86, 0.91, r) * (1.0 - smoothstep(0.96, 1.0, r));
+        float softGlow = (1.0 - smoothstep(0.62, 1.0, r)) * 0.16;
+        float a = clamp(innerBelt * 0.92 + outerBelt * 0.72 + softGlow, 0.0, 1.0);
+        float3 beltColor = mix(float3(0.18, 0.78, 1.0), float3(0.62, 0.35, 1.0), smoothstep(0.48, 0.98, r));
+        material.baseColor = float4(beltColor * a, a);
+        material.emissive = float4(beltColor * 0.92, a);
       }
     """
   }
@@ -524,7 +526,12 @@ internal class VisualizationAssetLibrary(
     scale: Float? = null,
   ): Map<String, Any?>? {
     val resolvedScale = (scale ?: sceneStandardScale).coerceIn(0.15f, 20f)
-    val inst = spawnInstanceInternal(UUID.randomUUID().toString(), assetId, x, y, z, rotYDeg, resolvedScale, persist = true)
+    // `y` is the surface height returned by the viewport raycast. Asset files are
+    // not always authored with a ground-level origin, so compensate for the real
+    // lowest vertex before creating the instance.
+    val proto = ensurePrototype(assetId) ?: return null
+    val groundedY = y - localBaseY(proto) * resolvedScale
+    val inst = spawnInstanceInternal(UUID.randomUUID().toString(), assetId, x, groundedY, z, rotYDeg, resolvedScale, persist = true)
       ?: return null
     selectedInstanceId = inst.instanceId
     recomputeVisibilityAndBudgets(moving = false)
@@ -801,12 +808,19 @@ internal class VisualizationAssetLibrary(
   }
 
   fun selectByRenderable(entity: Int): String? {
+    if (isSelectionRingRenderable(entity)) return selectedInstanceId
     val instId = entityToInstance[entity] ?: return null
     selectedInstanceId = instId
     budgetDirty = true
     syncSelectionRing()
     return instId
   }
+
+  fun isSelectionRingRenderable(entity: Int): Boolean =
+    entity != 0 && entity == ringEntity && selectedInstanceId != null
+
+  fun isSelectedAssetRenderable(entity: Int): Boolean =
+    entityToInstance[entity] == selectedInstanceId && selectedInstanceId != null
 
   fun selectInstance(instanceId: String?): Map<String, Any?> {
     selectedInstanceId = if (instanceId != null && placed.containsKey(instanceId)) instanceId else null
@@ -850,6 +864,19 @@ internal class VisualizationAssetLibrary(
     syncSelectionRing()
   }
 
+  /** Rotates the selected asset around its own vertical centre without moving it. */
+  fun rotateSelectedDelta(degrees: Float) {
+    if (!degrees.isFinite()) return
+    val id = selectedInstanceId ?: return
+    val item = placed[id] ?: return
+    var next = (item.rotYDeg + degrees) % 360f
+    if (next > 180f) next -= 360f
+    if (next < -180f) next += 360f
+    item.rotYDeg = next
+    applyTransform(item)
+    syncSelectionRing()
+  }
+
   fun commitDragTransform() {
     if (selectedInstanceId != null) persistPlacements()
   }
@@ -859,7 +886,10 @@ internal class VisualizationAssetLibrary(
     val src = placed[id] ?: return getStateSnapshot()
     val proto = prototypes[src.assetId]
     val offset = max(0.8f, (proto?.entry?.dimW ?: 1f) * 1.15f) * src.scale
-    return placeAt(src.assetId, src.x + offset, src.y, src.z + 0.35f, src.rotYDeg, src.scale)
+    // `placeAt` accepts a surface height, while the instance stores its local
+    // origin. Convert the selected origin back to a surface height first.
+    val surfaceY = src.y + (proto?.let(::localBaseY) ?: 0f) * src.scale
+    return placeAt(src.assetId, src.x + offset, surfaceY, src.z + 0.35f, src.rotYDeg, src.scale)
       ?: getStateSnapshot()
   }
 
@@ -1156,6 +1186,10 @@ internal class VisualizationAssetLibrary(
     )
   }
 
+  /** Minimum local Y of the normalized prototype, used as the contact point. */
+  private fun localBaseY(proto: AssetPrototype): Float =
+    proto.bounds.center[1] - proto.bounds.halfExtent[1]
+
   private fun syncSelectionRing() {
     val selId = selectedInstanceId
     val item = selId?.let { placed[it] }
@@ -1169,7 +1203,7 @@ internal class VisualizationAssetLibrary(
     }
     ensureSelectionRing()
     val proto = prototypes[item.assetId]
-    val radius = (max(proto?.entry?.dimW ?: 1f, proto?.entry?.dimD ?: 1f) * 0.65f * item.scale).coerceIn(0.35f, 4.5f)
+    val radius = (max(proto?.entry?.dimW ?: 1f, proto?.entry?.dimD ?: 1f) * 0.80f * item.scale).coerceIn(0.45f, 7.0f)
     val rm = engine.renderableManager
     val rInst = rm.getInstance(ringEntity)
     if (rInst != 0) rm.setLayerMask(rInst, 0xff, 1)
@@ -1182,7 +1216,7 @@ internal class VisualizationAssetLibrary(
           radius, 0f, 0f, 0f,
           0f, 1f, 0f, 0f,
           0f, 0f, radius, 0f,
-          item.x, item.y + 0.015f, item.z, 1f,
+          item.x, item.y + 0.025f, item.z, 1f,
         ),
       )
     }

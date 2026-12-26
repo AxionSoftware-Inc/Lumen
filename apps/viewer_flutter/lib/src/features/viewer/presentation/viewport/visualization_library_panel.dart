@@ -771,6 +771,48 @@ class _SelectedAssetCard extends StatelessWidget {
             onPressed: () => onMoveSelectedChanged(!moveSelected),
           ),
           const SizedBox(height: 8),
+          Row(
+            children: [
+              Expanded(
+                child: OutlinedButton.icon(
+                  style: OutlinedButton.styleFrom(
+                    padding: const EdgeInsets.symmetric(vertical: 5),
+                    side: const BorderSide(color: ViewportStyle.border),
+                    foregroundColor: ViewportStyle.text,
+                    textStyle: const TextStyle(
+                        fontSize: 10.5, fontWeight: FontWeight.w600),
+                  ),
+                  onPressed: () =>
+                      onUpdate(rotY: item.rotY - 15.0, persist: true),
+                  icon: const Icon(Icons.rotate_left_rounded, size: 14),
+                  label: const Text('−15°'),
+                ),
+              ),
+              const SizedBox(width: 6),
+              Expanded(
+                child: OutlinedButton.icon(
+                  style: OutlinedButton.styleFrom(
+                    padding: const EdgeInsets.symmetric(vertical: 5),
+                    side: const BorderSide(color: ViewportStyle.border),
+                    foregroundColor: ViewportStyle.accentGlow,
+                    textStyle: const TextStyle(
+                        fontSize: 10.5, fontWeight: FontWeight.w600),
+                  ),
+                  onPressed: () =>
+                      onUpdate(rotY: item.rotY + 15.0, persist: true),
+                  icon: const Icon(Icons.rotate_right_rounded, size: 14),
+                  label: const Text('+15°'),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 4),
+          const Text(
+            'Sahnada surish rejimida ikki barmoq bilan burang',
+            textAlign: TextAlign.center,
+            style: TextStyle(fontSize: 9.5, color: ViewportStyle.muted),
+          ),
+          const SizedBox(height: 8),
           ViewportSlider(
             label: 'Balandlik (Y)',
             value: item.y.clamp(-5.0, 25.0),

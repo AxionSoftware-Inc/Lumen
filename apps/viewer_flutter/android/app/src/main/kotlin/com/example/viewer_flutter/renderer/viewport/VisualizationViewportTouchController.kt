@@ -43,7 +43,9 @@ internal class VisualizationViewportTouchController(
   private val onModelDragFinished: () -> Unit = {},
   private val onLibraryPlacePick: (x: Double, y: Double, z: Double) -> Unit = { _, _, _ -> },
   private val onLibrarySelectRenderable: (renderable: Int) -> Boolean = { false },
+  private val onLibraryRingHit: (renderable: Int) -> Boolean = { false },
   private val onLibraryDragDelta: (dx: Float, dz: Float) -> Unit = { _, _ -> },
+  private val onLibraryRotateDelta: (degrees: Float) -> Unit = {},
   private val onLibraryDragFinished: () -> Unit = {},
 ) {
   var panMode: Boolean
@@ -86,7 +88,10 @@ internal class VisualizationViewportTouchController(
     override fun resolveWalkMove(fromX: Double, fromZ: Double, toX: Double, toZ: Double): Pair<Double, Double> =
       cameraRig.walkNavigator?.resolveMove(fromX, fromZ, toX, toZ) ?: (toX to toZ)
 
-    override fun onTouchDown() = this@VisualizationViewportTouchController.onTouchDown()
+    override fun onTouchDown(x: Float, y: Float) {
+      this@VisualizationViewportTouchController.onTouchDown()
+      if (libraryMoveMode) requestLibraryRingPick(x.toInt(), y.toInt())
+    }
     override fun cancelPresentationIfActive(): Boolean = cameraRig.cancelPresentationIfActive()
     override fun onPresentationCancelled() = this@VisualizationViewportTouchController.onPresentationCancelled()
     override fun onInteractionChange(active: Boolean) = this@VisualizationViewportTouchController.onInteractionChange(active)
@@ -106,6 +111,19 @@ internal class VisualizationViewportTouchController(
       val dz = (curHit.second - prevHit.second).toFloat()
       if (!dx.isFinite() || !dz.isFinite()) return false
       if (libraryMode) onLibraryDragDelta(dx, dz) else onModelDragDelta(dx, dz)
+      return true
+    }
+
+    override fun onLibraryRotateScreen(deltaDegrees: Float): Boolean {
+      if (!deltaDegrees.isFinite()) return false
+      onLibraryRotateDelta(deltaDegrees)
+      return true
+    }
+
+    override fun onLibraryRotateScreen(prevX: Float, prevY: Float, curX: Float, curY: Float): Boolean {
+      val dx = curX - prevX
+      if (!dx.isFinite() || kotlin.math.abs(dx) < 0.01f) return false
+      onLibraryRotateDelta((dx * 0.42f).coerceIn(-12f, 12f))
       return true
     }
 
@@ -247,6 +265,20 @@ internal class VisualizationViewportTouchController(
       if (hit.renderable != 0 && onLibrarySelectRenderable(hit.renderable)) {
         hapticView?.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
       }
+    }
+    onRequestPickRender()
+  }
+
+  /** Arms ring rotation when the gesture begins on the selected Jupiter-style belt. */
+  private fun requestLibraryRingPick(x: Int, y: Int) {
+    val asset = sampleProvider()?.takeUnless { it.isLoading }
+    val (viewportWidth, viewportHeight) = viewportSizeProvider()
+    if (asset == null || !hasSwapChain() || x !in 0 until viewportWidth || y !in 0 until viewportHeight) return
+    onApplyCameraNow()
+    val generation = ++pickGeneration
+    view.pick(x, viewportHeight - 1 - y, pickHandler) { hit ->
+      if (isDisposed() || !libraryMoveMode || generation != pickGeneration || sampleProvider() !== asset) return@pick
+      cameraRig.control.libraryRingRotateMode = hit.renderable != 0 && onLibraryRingHit(hit.renderable)
     }
     onRequestPickRender()
   }
