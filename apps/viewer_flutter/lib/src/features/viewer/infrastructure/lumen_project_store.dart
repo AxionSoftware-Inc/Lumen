@@ -6,30 +6,11 @@ import 'package:file_selector/file_selector.dart';
 
 import '../../../core/infrastructure/io/atomic_file_writer.dart';
 import '../../../core/infrastructure/storage/app_project_storage.dart';
+import '../domain/lumen_project.dart';
 import 'importer/model_import_types.dart';
 import 'lumen_model_importer.dart';
 
-class LumenProject {
-  const LumenProject({
-    required this.id,
-    required this.name,
-    required this.isExterior,
-    this.templateId,
-    this.modelPath,
-    this.sizeBytes = 0,
-    this.sourceFormat,
-  });
-
-  final String id;
-  final String name;
-  final bool isExterior;
-  final String? templateId;
-  final String? modelPath;
-  final int sizeBytes;
-  final String? sourceFormat;
-
-  bool get isEmpty => templateId == null && modelPath == null;
-}
+export '../domain/lumen_project.dart';
 
 /// Keeps project records and imported models in app-owned persistent storage.
 class LumenProjectStore {

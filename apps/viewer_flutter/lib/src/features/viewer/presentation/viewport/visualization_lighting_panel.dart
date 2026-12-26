@@ -3,60 +3,10 @@ import 'dart:math' as math;
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 
+import '../../domain/viewport_models.dart';
 import 'visualization_style.dart';
 
-class ViewportLighting {
-  String preset = 'daylight';
-  String season = 'summer';
-  double azimuth = 215;
-  double altitude = 46;
-  double exposure = 0;
-  double cloudCover = .45;
-  double haze = .40;
-  double skyWarmth = .50;
-  String tint = 'natural';
-  double windStrength = .38;
-  double windDirection = 48;
-  double windGustiness = .55;
-  bool grassEnabled = true;
-  double grassDensity = .72;
-  double grassHeight = 1.0;
-  double grassDryness = .20;
-  double treeDensity = .68;
-  double treeHeight = 1.0;
-  String treeFamily = 'mixed';
-  double lightDensity = .45;
-  double lightIntensity = 1;
-  double lightWarmth = .72;
-  String ground = 'site';
-  bool backgroundCity = false;
-  double cityHeightScale = 1.0;
-  bool cityRoads = true;
-  double cityStreetLights = 1.0;
-  bool animate = false;
-  bool clayRender = false;
-  String interiorBackdrop = 'garden';
-
-  Map<String, Object> message(
-          {required bool interactive, required bool rebake}) =>
-      {
-        'preset': preset,
-        'season': season,
-        'azimuthDegrees': azimuth,
-        'altitudeDegrees': altitude,
-        'exposureBias': exposure,
-        'cloudCover': cloudCover,
-        'skyHaze': haze,
-        'skyWarmth': skyWarmth,
-        'skyTint': tint,
-        'buildingLightDensity': lightDensity,
-        'buildingLightIntensity': lightIntensity,
-        'buildingLightWarmth': lightWarmth,
-        'reBakeShadows': rebake,
-        'interactive': interactive,
-        'animate': !interactive && animate,
-      };
-}
+export '../../domain/viewport_models.dart' show ViewportLighting;
 
 class VisualizationLightingPanel extends StatefulWidget {
   const VisualizationLightingPanel({

@@ -3,98 +3,52 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
-  test('workspace consumes composition-owned persistence and scene services',
-      () {
-    final sourceRoot = _sourceRoot();
-    final app = StringBuffer()
-      ..write(
-        File('${sourceRoot.path}${Platform.pathSeparator}viewer_app.dart')
-            .readAsStringSync(),
-      )
-      ..write(
-        File(
-          '${sourceRoot.path}${Platform.pathSeparator}features'
-          '${Platform.pathSeparator}viewer${Platform.pathSeparator}presentation'
-          '${Platform.pathSeparator}workspace${Platform.pathSeparator}'
-          'viewer_home_page_state.dart',
-        ).readAsStringSync(),
+  group('viewer composition wiring', () {
+    test('composition root wires repositories and viewport gateway', () {
+      final root = _sourceRoot();
+      final deps = File(
+        '${root.path}/app/composition/viewer_app_dependencies.dart',
       );
+      expect(deps.existsSync(), isTrue);
 
-    expect(
-      app.toString(),
-      contains('_projectPersistence = _dependencies.projectPersistence;'),
-      reason: 'The workspace must reuse the companion-aware persistence stack '
-          'assembled by ViewerAppDependencies.',
-    );
-    expect(
-      app.toString(),
-      contains('_sceneViews = _dependencies.createSceneViewService();'),
-      reason:
-          'Scene gateway/session resolution belongs to the composition root.',
-    );
-    expect(
-      app.toString(),
-      isNot(contains('_projectPersistence = ProjectPersistenceService(')),
-      reason: 'Presentation code must not create a parallel persistence stack.',
-    );
-    expect(
-      app.toString(),
-      isNot(contains('_sceneViews = SceneViewService(')),
-      reason:
-          'Presentation code must not coordinate scene repository callbacks.',
-    );
-  });
+      final source = deps.readAsStringSync();
+      expect(source, contains('ViewerProjectRepository'));
+      expect(source, contains('LibraryAssetFilePicker'));
+      expect(source, contains('SettingsRepository'));
+      expect(source, contains('ViewportChannelGateway'));
+      expect(source, contains('factory ViewerAppDependencies.live()'));
+    });
 
-  test('start gate consumes composition-owned adapters', () {
-    final sourceRoot = _sourceRoot();
-    final start = File(
-      '${sourceRoot.path}${Platform.pathSeparator}features'
-      '${Platform.pathSeparator}viewer${Platform.pathSeparator}presentation'
-      '${Platform.pathSeparator}viewer_app_shell.dart',
-    ).readAsStringSync();
+    test('viewer_app_shell consumes ViewerAppDependencies without concrete infra',
+        () {
+      final root = _sourceRoot();
+      final shell = File(
+        '${root.path}/features/viewer/presentation/viewer_app_shell.dart',
+      ).readAsStringSync();
 
-    expect(start, contains('final ViewerStartDependencies dependencies;'));
-    expect(
-        start, contains('_recoveryRepository = widget.dependencies.recovery;'));
-    expect(
-        start, contains('_projectPicker = widget.dependencies.projectPicker;'));
-    expect(
-      start,
-      contains(
-        'templatePreferencesRepository: widget.dependencies.templatePreferences',
-      ),
-    );
-    expect(start, isNot(contains('FileStartScreenRecoveryRepository(')));
-    expect(start, isNot(contains('FileProjectOpenDocumentPicker(')));
-    expect(
-      start,
-      isNot(contains('FileStartScreenTemplatePreferencesRepository(')),
-    );
-  });
+      expect(shell, contains('ViewerAppDependencies'));
+      expect(shell, isNot(contains('LumenProjectStore')));
+      expect(shell, isNot(contains('PlatformFilePicker')));
+      expect(shell, isNot(contains('MethodChannelViewportGateway')));
+      expect(shell, isNot(contains('ViewerAppSettingsStore')));
+    });
 
-  test('legacy RenderScene source path stays a thin compatibility facade', () {
-    final sourceRoot = _sourceRoot();
-    final facade = File(
-      '${sourceRoot.path}${Platform.pathSeparator}render_scene_repository.dart',
-    );
-    final canonical = File(
-      '${sourceRoot.path}${Platform.pathSeparator}features'
-      '${Platform.pathSeparator}viewer${Platform.pathSeparator}infrastructure'
-      '${Platform.pathSeparator}render_scene_source.dart',
-    ).readAsStringSync();
+    test('navigation controls do not own libraryState channel events', () {
+      final root = _sourceRoot();
+      final nav = File(
+        '${root.path}/features/viewer/presentation/viewport/visualization_navigation_controls.dart',
+      ).readAsStringSync();
 
-    expect(facade.existsSync(), isFalse);
-    expect(canonical, contains('abstract interface class RenderSceneSource'));
-    expect(canonical, contains('final class AssetRenderSceneSource'));
+      expect(nav, isNot(contains("'libraryState'")));
+      expect(nav, isNot(contains('onLibraryStateChanged')));
+    });
   });
 }
 
 Directory _sourceRoot() {
-  final packageLocal = Directory('lib/src');
-  if (packageLocal.existsSync()) return packageLocal.absolute;
-
-  final repositoryLocal = Directory('apps/viewer_flutter/lib/src');
-  if (repositoryLocal.existsSync()) return repositoryLocal.absolute;
-
+  final local = Directory('lib/src');
+  if (local.existsSync()) return local.absolute;
+  final repo = Directory('apps/viewer_flutter/lib/src');
+  if (repo.existsSync()) return repo.absolute;
   throw StateError('Could not locate apps/viewer_flutter/lib/src.');
 }

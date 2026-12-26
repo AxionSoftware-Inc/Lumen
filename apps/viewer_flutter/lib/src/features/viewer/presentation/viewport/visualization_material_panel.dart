@@ -1,10 +1,22 @@
 import 'package:flutter/material.dart';
+import '../../domain/viewport_models.dart';
 import 'visualization_style.dart';
 
 class VisualizationMaterialPreset {
   const VisualizationMaterialPreset(
       this.id, this.title, this.color, this.preview,
       {this.group = 'Materiallar'});
+
+  factory VisualizationMaterialPreset.fromDomain(
+      ViewportMaterialPreset preset) {
+    return VisualizationMaterialPreset(
+      preset.id,
+      preset.title,
+      Color(preset.swatchRgb),
+      preset.preview,
+      group: preset.group,
+    );
+  }
 
   factory VisualizationMaterialPreset.fromMessage(Map<Object?, Object?> value) {
     return VisualizationMaterialPreset(
@@ -27,6 +39,18 @@ class VisualizationMaterialSelection {
   const VisualizationMaterialSelection(
       this.id, this.name, this.count, this.preset,
       {this.enhanced = false, this.finish});
+
+  factory VisualizationMaterialSelection.fromDomain(
+      ViewportMaterialSelection selection) {
+    return VisualizationMaterialSelection(
+      selection.id,
+      selection.name,
+      selection.count,
+      selection.preset,
+      enhanced: selection.enhanced,
+      finish: selection.finish,
+    );
+  }
 
   factory VisualizationMaterialSelection.fromMessage(
       Map<Object?, Object?> value) {
