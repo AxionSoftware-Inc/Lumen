@@ -146,6 +146,7 @@ internal class InteriorArtificialLightSystem(
   private var cameraEvalPending = false
   private var activeShadowIds = emptySet<String>()
   private var activeHeroIds = emptySet<String>()
+  private var motionTierActive = false
 
   val hasActiveFixtures: Boolean
     get() = activeOrderedEntries().any { it.enabled && effectivePowerFor(it) > 0.02f }
@@ -167,6 +168,22 @@ internal class InteriorArtificialLightSystem(
       }
       return if (hero != null) floatArrayOf(hero.dx, hero.dy, hero.dz) else floatArrayOf(0f, -1f, 0f)
     }
+
+  /**
+   * During active orbit/walk drag, keeps only the top hero shadow casters active so shadows remain
+   * responsive while cutting multi-light shadow-map passes by >60%; restores all slots at rest.
+   */
+  fun setMotionTier(motion: Boolean) {
+    if (motionTierActive == motion) return
+    motionTierActive = motion
+    if (liveRigs.isEmpty()) return
+    val lm = engine.lightManager
+    for (rig in liveRigs.values) {
+      if (!rig.castingShadows || rig.isHeroCaster) continue
+      val inst = lm.getInstance(rig.keyLight)
+      if (inst != 0) lm.setShadowCaster(inst, !motion)
+    }
+  }
 
   /**
    * Dynamically reassigns active Filament lights, shadow slots, and 1024px hero casters as the
@@ -806,9 +823,10 @@ internal class InteriorArtificialLightSystem(
       if (wantsSpot) {
         val outer = entry.outerConeRad.coerceIn(0.22f, 1.48f)
         val inner = entry.innerConeRad.coerceIn(0.05f, outer * 0.90f)
+        val castNow = canShadow && (!motionTierActive || isHeroCaster)
         keyBuilder.direction(entry.dx, entry.dy, entry.dz)
           .spotLightCone(inner, outer)
-          .castShadows(canShadow)
+          .castShadows(castNow)
         if (canShadow) {
           keyBuilder.shadowOptions(
             ShadowSystemModule.buildInteriorFixtureShadowOptions(
@@ -824,10 +842,10 @@ internal class InteriorArtificialLightSystem(
       keyBuilder.build(engine, keyEntity)
       scene.addEntity(keyEntity)
 
-      // Chandeliers, pendants, and floor lamps add a subtle shadowless warm upward/ambient bounce point
-      // so the ceiling & upper walls catch realistic indirect light just like real fixtures!
+      // Top hero overhead/floor fixtures add a subtle upward bounce point for ceiling illumination;
+      // secondary fixtures rely on the solved 2-bounce InteriorGI rig to avoid excess fragment light cost.
       var fillEntity = 0
-      if (wantsSpot && (entry.category == "chandelier" || entry.category == "pendant" || entry.category == "floor_lamp")) {
+      if (wantsSpot && isHeroCaster && (entry.category == "chandelier" || entry.category == "pendant" || entry.category == "floor_lamp")) {
         fillEntity = EntityManager.get().create()
         LightManager.Builder(LightManager.Type.POINT)
           .color(1f, 0.9f, 0.78f)

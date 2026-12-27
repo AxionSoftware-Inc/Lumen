@@ -326,9 +326,19 @@ internal class InteriorLightRig(
     }
 
     val halfWing = (portalHalfSpan * 0.24f).coerceIn(0.28f, 0.46f)
-    fun setWindow(r: Float, g: Float, b: Float, intensity: Float, aim: FloatArray, spreadScale: Float = 0.46f) {
-      // Split primary window flux 68/32 across twin offset emitters so the central umbra core stays
-      // dark while both outer left/right wings fade smoothly into bright light (natural area penumbra).
+    fun setWindow(
+      r: Float,
+      g: Float,
+      b: Float,
+      intensity: Float,
+      aim: FloatArray,
+      spreadScale: Float = 0.46f,
+      wingR: Float = r * 0.92f,
+      wingG: Float = g * 0.96f,
+      wingB: Float = (b * 1.04f).coerceAtMost(1.0f),
+    ) {
+      // Split primary window flux 68/34 across twin offset emitters with subtle sky-cooler outer
+      // penumbra wing so central umbra stays dark while outer edges fade with natural color temp.
       val mainShare = if (spreadScale > 0.2f) 0.68f else 0.96f
       val wingShare = if (spreadScale > 0.2f) 0.34f else spreadScale
       if (windowSpot != 0) {
@@ -350,7 +360,7 @@ internal class InteriorLightRig(
           (roomCenterPos[2] - p2z) * 0.14f + aim[2] * 0.86f,
         )
         lm.setDirection(instance2, aim2[0], aim2[1], aim2[2])
-        lm.setColor(instance2, r * 0.98f, g * 0.99f, b)
+        lm.setColor(instance2, wingR, wingG, wingB)
         lm.setIntensity(instance2, intensity * wingShare)
       }
     }
@@ -380,17 +390,28 @@ internal class InteriorLightRig(
 
     when (preset) {
       "golden" -> {
-        val winIntensity = (if (sunEntersPortal) 72000f else 310000f) * d2 * skyGain * hemiBoost
-        setWindow(1.0f, 0.84f, 0.62f, winIntensity, winAim)
+        val winIntensity = (if (sunEntersPortal) 76000f else 310000f) * d2 * skyGain * hemiBoost
+        // Golden amber sun beam mixed with cool twilight-blue sky wing for authentic sunset shadow edges.
+        setWindow(
+          1.0f, 0.80f, 0.54f,
+          winIntensity, winAim,
+          wingR = 0.74f, wingG = 0.80f, wingB = 1.0f,
+        )
         if (keyInst != 0) {
-          lm.setColor(keyInst, 1.0f, 0.88f, 0.72f)
+          lm.setColor(keyInst, 1.0f, 0.84f, 0.66f)
           lm.setIntensity(keyInst, 220f * d2 * skyGain)
         }
         if (ceilInst != 0) lm.setIntensity(ceilInst, 0f)
       }
       "evening" -> {
-        val winIntensity = if (hasDedicatedFixtureRig) 20000f * d2 else 38000f * d2
-        setWindow(0.52f, 0.66f, 1.0f, winIntensity, winAim, spreadScale = 0.46f)
+        // Blue Hour cool twilight portal contrasting against warm 2700-2900K room lamps.
+        val winIntensity = if (hasDedicatedFixtureRig) 25000f * d2 else 38000f * d2
+        setWindow(
+          0.38f, 0.58f, 1.0f,
+          winIntensity, winAim,
+          spreadScale = 0.46f,
+          wingR = 0.30f, wingG = 0.50f, wingB = 1.0f,
+        )
         val fillScale = if (hasDedicatedFixtureRig) 0.025f else 1.0f
         if (keyInst != 0) {
           lm.setDirection(keyInst, keyAim[0], keyAim[1], keyAim[2])
@@ -403,8 +424,14 @@ internal class InteriorLightRig(
         }
       }
       "night" -> {
-        val winIntensity = if (hasDedicatedFixtureRig) 7500f * d2 else 18000f * d2
-        setWindow(0.34f, 0.48f, 0.92f, winIntensity, winAim, spreadScale = if (hasDedicatedFixtureRig) 0.0f else 0.46f)
+        // Cool moonlight blue window accent contrasting with warm interior fixtures (wing shadow off for GPU budget).
+        val winIntensity = if (hasDedicatedFixtureRig) 10500f * d2 else 18000f * d2
+        setWindow(
+          0.28f, 0.48f, 0.96f,
+          winIntensity, winAim,
+          spreadScale = if (hasDedicatedFixtureRig) 0.0f else 0.46f,
+          wingR = 0.24f, wingG = 0.42f, wingB = 0.94f,
+        )
         val fillScale = if (hasDedicatedFixtureRig) 0.015f else 1.0f
         if (keyInst != 0) {
           lm.setDirection(keyInst, keyAim[0], keyAim[1], keyAim[2])
@@ -418,7 +445,11 @@ internal class InteriorLightRig(
       }
       "studio" -> {
         val winIntensity = (if (sunEntersPortal) 82000f else 350000f) * d2
-        setWindow(0.97f, 0.99f, 1.0f, winIntensity, winAim)
+        setWindow(
+          0.97f, 0.99f, 1.0f,
+          winIntensity, winAim,
+          wingR = 0.90f, wingG = 0.94f, wingB = 1.0f,
+        )
         if (keyInst != 0) {
           lm.setColor(keyInst, 0.98f, 0.99f, 1.0f)
           lm.setIntensity(keyInst, 220f * d2)
@@ -427,7 +458,12 @@ internal class InteriorLightRig(
       }
       else -> {
         val winIntensity = (if (sunEntersPortal) 72000f else 340000f) * d2 * skyGain * hemiBoost
-        setWindow(0.97f, 0.99f, 1.0f, winIntensity, winAim)
+        // Neutral-warm daylight beam paired with subtle azure sky penumbra wing.
+        setWindow(
+          0.98f, 0.97f, 0.95f,
+          winIntensity, winAim,
+          wingR = 0.84f, wingG = 0.93f, wingB = 1.0f,
+        )
         if (keyInst != 0) {
           lm.setColor(keyInst, 0.98f, 0.99f, 1.0f)
           lm.setIntensity(keyInst, 180f * d2 * skyGain)

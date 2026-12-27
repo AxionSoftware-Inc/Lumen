@@ -148,23 +148,24 @@ internal class VisualizationBounceRig(
     solution: InteriorGiSolver.GiSolution,
     preset: String,
     altitudeDegrees: Double,
+    hasDedicatedFixtureRig: Boolean = false,
   ) {
     lastGiSolution = solution
     if (!isInstalled) return
     val lm = engine.lightManager
     val daylight = ((altitudeDegrees + 4.0) / 28.0).coerceIn(0.0, 1.0).toFloat()
     val moodMult = when (preset) {
-      "night" -> 0.35f
-      "evening" -> 0.55f
-      "golden" -> 0.95f
-      else -> 0.75f + 0.35f * daylight
+      "night" -> if (hasDedicatedFixtureRig) 0.52f else 0.35f
+      "evening" -> if (hasDedicatedFixtureRig) 0.62f else 0.55f
+      "golden" -> 1.05f
+      else -> 0.80f + 0.35f * daylight
     }
     if (floorBounce != 0) {
       val inst = lm.getInstance(floorBounce)
       if (inst != 0) {
         lm.setPosition(inst, solution.floorBleedPos[0], solution.floorBleedPos[1], solution.floorBleedPos[2])
         lm.setColor(inst, solution.floorBleedRgb[0], solution.floorBleedRgb[1], solution.floorBleedRgb[2])
-        lm.setIntensity(inst, 110f * refD2 * solution.floorBleedPower * moodMult)
+        lm.setIntensity(inst, 150f * refD2 * solution.floorBleedPower * moodMult)
       }
     }
     if (wallBounce != 0) {
@@ -172,14 +173,14 @@ internal class VisualizationBounceRig(
       if (inst != 0) {
         lm.setPosition(inst, solution.wallBleedPos[0], solution.wallBleedPos[1], solution.wallBleedPos[2])
         lm.setColor(inst, solution.wallBleedRgb[0], solution.wallBleedRgb[1], solution.wallBleedRgb[2])
-        lm.setIntensity(inst, 100f * refD2 * solution.wallBleedPower * moodMult)
+        lm.setIntensity(inst, 110f * refD2 * solution.wallBleedPower * moodMult)
       }
     }
     if (centerBounce != 0) {
       val inst = lm.getInstance(centerBounce)
       if (inst != 0) {
         lm.setPosition(inst, solution.deepFillPos[0], solution.deepFillPos[1], solution.deepFillPos[2])
-        val lum = 90f * refD2 * solution.deepFillPower * moodMult
+        val lum = 105f * refD2 * solution.deepFillPower * moodMult
         centerBaseIntensity = lum
         lm.setColor(inst, solution.deepFillRgb[0], solution.deepFillRgb[1], solution.deepFillRgb[2])
         lm.setIntensity(inst, lum * if (dragLod) 1.60f else 1.0f)
@@ -229,24 +230,26 @@ internal class VisualizationBounceRig(
         for (f in fixturePools) setLight(lm, f, warmR, warmG, warmB, (80f * d2 * scale * poolScale) / fixDiv)
       }
       "evening" -> {
-        val rigFillScale = if (hasDedicatedFixtureRig) 0.08f else 1.0f
-        setLight(lm, centerBounce, warmR, warmG * 0.98f, warmB, 3800f * d2 * scale * rigFillScale)
-        setLight(lm, floorBounce, fRgb[0], fRgb[1] * 0.90f, fRgb[2] * 0.82f, 1800f * d2 * scale * rigFillScale)
-        setPortals(lm, 0.54f, 0.68f, 1.0f, 0f)
+        val centerScale = if (hasDedicatedFixtureRig) 0.06f else 1.0f
+        val floorScale = if (hasDedicatedFixtureRig) 0.14f else 1.0f
+        setLight(lm, centerBounce, cRgb[0] * warmR, cRgb[1] * warmG, cRgb[2] * warmB, 3800f * d2 * scale * centerScale)
+        setLight(lm, floorBounce, fRgb[0], fRgb[1] * 0.90f, fRgb[2] * 0.78f, 1800f * d2 * scale * floorScale)
+        setPortals(lm, 0.38f, 0.58f, 1.0f, 0f)
         for (f in fixturePools) setLight(lm, f, warmR, warmG * 0.95f, warmB * 0.88f, (19000f * d2 * scale * poolScale) / fixDiv)
       }
       "night" -> {
-        val rigFillScale = if (hasDedicatedFixtureRig) 0.06f else 1.0f
-        setLight(lm, centerBounce, warmR, warmG * 0.94f, warmB * 0.84f, 3400f * d2 * scale * rigFillScale)
-        setLight(lm, floorBounce, fRgb[0], fRgb[1] * 0.86f, fRgb[2] * 0.78f, 1400f * d2 * scale * rigFillScale)
-        setPortals(lm, 0.42f, 0.56f, 0.95f, 0f)
+        val centerScale = if (hasDedicatedFixtureRig) 0.05f else 1.0f
+        val floorScale = if (hasDedicatedFixtureRig) 0.13f else 1.0f
+        setLight(lm, centerBounce, cRgb[0] * warmR, cRgb[1] * warmG, cRgb[2] * warmB, 3400f * d2 * scale * centerScale)
+        setLight(lm, floorBounce, fRgb[0], fRgb[1] * 0.86f, fRgb[2] * 0.74f, 1400f * d2 * scale * floorScale)
+        setPortals(lm, 0.28f, 0.48f, 0.96f, 0f)
         for (f in fixturePools) setLight(lm, f, warmR, warmG * 0.92f, warmB * 0.80f, (23000f * d2 * scale * poolScale) / fixDiv)
       }
       else -> {
-        val dayGain = 0.72f + 0.35f * daylight
-        setLight(lm, centerBounce, cRgb[0], cRgb[1], cRgb[2], 90f * d2 * dayGain)
-        setLight(lm, floorBounce, fRgb[0], fRgb[1], fRgb[2], 110f * d2 * dayGain)
-        setPortals(lm, 0.92f, 0.96f, 1.0f, 0f)
+        val dayGain = 0.78f + 0.35f * daylight
+        setLight(lm, centerBounce, cRgb[0], cRgb[1], cRgb[2], 105f * d2 * dayGain)
+        setLight(lm, floorBounce, fRgb[0], fRgb[1], fRgb[2], 145f * d2 * dayGain)
+        setPortals(lm, 0.88f, 0.94f, 1.0f, 0f)
         for (f in fixturePools) setLight(lm, f, warmR, warmG, warmB, (80f * d2 * scale * poolScale) / fixDiv)
       }
     }

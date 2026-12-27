@@ -107,19 +107,19 @@ internal object AtmosphereFogController {
     val allowSsr = enabled && !lightingPreview && (!isExterior || studioExport || isCity || hasAnimatedWater)
     view.screenSpaceReflectionsOptions = View.ScreenSpaceReflectionsOptions().apply {
       this.enabled = allowSsr
-      bias = if (isExterior) 0.04f else 0.015f
+      bias = if (isExterior) 0.04f else 0.025f
       maxDistance = when {
         isCity -> (baseSceneDistance * .12).coerceIn(70.0, 260.0).toFloat()
         studioExport || hasAnimatedWater -> 12f
         isExterior -> 5.5f
-        motionTier -> 3.0f
-        else -> 4.6f
+        else -> 3.8f
       }
       stride = when {
         studioExport -> 1.0f
-        else -> 2.0f
+        isExterior -> 2.0f
+        else -> 3.0f
       }
-      thickness = if (isCity) 1.2f else if (isExterior) 0.14f else 0.22f
+      thickness = if (isCity) 1.2f else if (isExterior) 0.14f else 0.16f
     }
   }
 }

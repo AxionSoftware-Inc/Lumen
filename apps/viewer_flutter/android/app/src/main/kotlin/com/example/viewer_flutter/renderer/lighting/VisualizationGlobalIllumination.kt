@@ -25,6 +25,10 @@ internal class VisualizationGlobalIllumination(
 ) {
   private var room: RoomReflectance? = null
   private var portals: List<WindowPortal> = emptyList()
+  private var giFloorBleedRgb: FloatArray? = null
+  private var giWallBleedRgb: FloatArray? = null
+  private var giDeepFillRgb: FloatArray? = null
+  private var giFixtureBounceStrength: Float = 0f
 
   fun useRoomReflectance(value: RoomReflectance?) {
     room = value
@@ -34,6 +38,36 @@ internal class VisualizationGlobalIllumination(
   fun usePortals(value: List<WindowPortal>) {
     portals = value
     lastKey = ""
+  }
+
+  /**
+   * Feeds the 2-bounce interior radiosity colors from [InteriorGiSolver] directly into the
+   * 3-band Spherical Harmonics ambient fill so shadowed furniture undersides and room walls
+   * absorb authentic floor/wall color bounce instead of flat monochrome gray.
+   */
+  fun useGiBounce(
+    floorBleedRgb: FloatArray?,
+    wallBleedRgb: FloatArray?,
+    deepFillRgb: FloatArray?,
+    fixtureBounceStrength: Float,
+  ): Boolean {
+    fun differs(a: FloatArray?, b: FloatArray?): Boolean {
+      if (a == null && b == null) return false
+      if (a == null || b == null || a.size < 3 || b.size < 3) return true
+      return kotlin.math.abs(a[0] - b[0]) > 0.025f ||
+        kotlin.math.abs(a[1] - b[1]) > 0.025f ||
+        kotlin.math.abs(a[2] - b[2]) > 0.025f
+    }
+    val changed = differs(giFloorBleedRgb, floorBleedRgb) ||
+      differs(giWallBleedRgb, wallBleedRgb) ||
+      differs(giDeepFillRgb, deepFillRgb) ||
+      kotlin.math.abs(giFixtureBounceStrength - fixtureBounceStrength) > 0.05f
+    giFloorBleedRgb = floorBleedRgb?.clone()
+    giWallBleedRgb = wallBleedRgb?.clone()
+    giDeepFillRgb = deepFillRgb?.clone()
+    giFixtureBounceStrength = fixtureBounceStrength.coerceIn(0f, 1.5f)
+    if (changed) lastKey = ""
+    return changed
   }
 
   private var currentIbl: IndirectLight? = null
@@ -183,81 +217,45 @@ internal class VisualizationGlobalIllumination(
     skyTint: String,
     isExterior: Boolean,
   ): FloatArray {
+    val mix = resolveShadowColorMix(
+      preset = preset,
+      altitudeDegrees = altitude,
+      season = season,
+      skyWarmth = skyWarmth,
+      skyTint = skyTint,
+      isExterior = isExterior,
+      giFloorBleedRgb = if (!isExterior) giFloorBleedRgb else null,
+      giWallBleedRgb = if (!isExterior) giWallBleedRgb else null,
+      giDeepFillRgb = if (!isExterior) giDeepFillRgb else null,
+      fixtureBounceStrength = if (!isExterior) giFixtureBounceStrength else 0f,
+    )
     val daylight = ((altitude + 4.0) / 28.0).coerceIn(0.0, 1.0).toFloat()
-    val warmFactor = (skyWarmth - 0.5f) * 0.25f
 
-    // Sky zenith & horizon colors (clean neutral-cool architectural sky without yellow mud).
-    var skyR = if (isExterior) (0.42f + 0.44f * daylight + warmFactor).coerceIn(0.08f, 1.15f) else (0.52f + 0.42f * daylight + warmFactor * 0.6f).coerceIn(0.10f, 1.12f)
-    var skyG = if (isExterior) (0.52f + 0.48f * daylight).coerceIn(0.10f, 1.15f) else (0.56f + 0.44f * daylight).coerceIn(0.12f, 1.12f)
-    var skyB = if (isExterior) (0.76f + 0.42f * daylight - warmFactor * 0.5f).coerceIn(0.14f, 1.25f) else (0.64f + 0.46f * daylight - warmFactor * 0.4f).coerceIn(0.16f, 1.20f)
+    var skyR = mix.skyRgb[0]
+    var skyG = mix.skyRgb[1]
+    var skyB = mix.skyRgb[2]
+    var groundR = mix.groundBounceRgb[0]
+    var groundG = mix.groundBounceRgb[1]
+    var groundB = mix.groundBounceRgb[2]
+    val oppR = mix.oppositeBounceRgb[0]
+    val oppG = mix.oppositeBounceRgb[1]
+    val oppB = mix.oppositeBounceRgb[2]
 
-    // Ground bounce color (warm concrete/earth/wood bounce upward onto undersides).
-    var groundR = if (isExterior) (0.24f + 0.42f * daylight).coerceIn(0.06f, 0.92f) else (0.26f + 0.40f * daylight).coerceIn(0.08f, 0.90f)
-    var groundG = if (isExterior) (0.22f + 0.38f * daylight).coerceIn(0.06f, 0.88f) else (0.25f + 0.38f * daylight).coerceIn(0.07f, 0.86f)
-    var groundB = if (isExterior) (0.18f + 0.28f * daylight).coerceIn(0.06f, 0.78f) else (0.22f + 0.33f * daylight).coerceIn(0.06f, 0.80f)
-
-    when (preset) {
-      "golden" -> {
-        skyR = 0.82f; skyG = 0.54f; skyB = 0.42f
-        groundR = 0.48f; groundG = 0.32f; groundB = 0.20f
-      }
-      "evening" -> {
-        skyR = 0.26f; skyG = 0.34f; skyB = 0.68f
-        groundR = 0.16f; groundG = 0.16f; groundB = 0.24f
-      }
-      "night" -> {
-        skyR = 0.10f; skyG = 0.15f; skyB = 0.34f
-        groundR = 0.08f; groundG = 0.08f; groundB = 0.12f
-      }
-      "studio" -> {
-        skyR = 0.78f; skyG = 0.82f; skyB = 0.88f
-        groundR = 0.42f; groundG = 0.42f; groundB = 0.44f
-      }
-    }
-
-    when (season) {
-      "autumn" -> {
-        groundR *= 1.16f; groundG *= 0.96f; groundB *= 0.78f
-      }
-      "winter" -> {
-        skyR *= 0.92f; skyB *= 1.10f
-        groundR = max(groundR, 0.32f); groundG = max(groundG, 0.34f); groundB = max(groundB, 0.38f)
-      }
-    }
-
-    when (skyTint) {
-      "rose" -> { skyR *= 1.14f; skyB *= 1.06f }
-      "peach" -> { skyR *= 1.18f; skyG *= 1.02f }
-      "mint" -> { skyG *= 1.10f; skyB *= 1.08f }
-      "lavender" -> { skyR *= 1.06f; skyB *= 1.18f }
-    }
-
-    if (!isExterior) room?.let { surfaces ->
+    if (!isExterior && giFloorBleedRgb == null) room?.let { surfaces ->
       groundR *= surfaces.gain(0, sunDirection)
       groundG *= surfaces.gain(1, sunDirection)
       groundB *= surfaces.gain(2, sunDirection)
     }
-    if (preset != "night" && preset != "evening") {
-      // In architectural interiors, light bounces off floors and walls back up onto ceilings so
-      // white ceilings stay luminous off-white (~70-85% of wall radiance) instead of dark muddy grey.
-      if (!isExterior) {
-        groundR = max(groundR, skyR * 0.74f)
-        groundG = max(groundG, skyG * 0.74f)
-        groundB = max(groundB, skyB * 0.72f)
-      } else {
-        groundR = max(groundR, 0.24f)
-        groundG = max(groundG, 0.22f)
-        groundB = max(groundB, 0.19f)
-      }
-    }
 
     // Build 3-band SH (9 vec3 = 27 floats) oriented strongly toward the detected window/skylight
-    // openings for crisp Corona form shading on columns, curved chairs, and architectural walls.
+    // openings: portal side carries cool sky/twilight/moonlight temperature while opposite interior
+    // walls & lower hemisphere carry warm floor/wall GI bounce inside shadows.
     val shScale = when {
       isExterior -> 1.0f
       preset == "daylight" || preset == "studio" -> 0.90f
-      preset == "golden" -> 0.80f
-      else -> 0.72f
+      preset == "golden" -> 0.82f
+      preset == "evening" -> 0.80f
+      else -> 0.78f
     }
     var skylightBoost = 0f
     var portalDirX = -sunDirection[0]
@@ -274,7 +272,7 @@ internal class VisualizationGlobalIllumination(
         if (p.isSkylight) {
           skylightBoost += (p.area * 0.08f).coerceIn(0.08f, 0.36f)
         } else {
-          // Outward vector toward the bright sky outside the opening is -inwardNormal.
+          // Outward vector toward the sky outside the opening is -inwardNormal.
           sumX += -p.inwardNormal[0] * w
           sumZ += -p.inwardNormal[2] * w
           sumW += w
@@ -286,18 +284,30 @@ internal class VisualizationGlobalIllumination(
         portalDirZ = sumZ / mag
       }
     }
-    val l0R = (skyR + groundR) * 0.50f * shScale
-    val l0G = (skyG + groundG) * 0.50f * shScale
-    val l0B = (skyB + groundB) * 0.50f * shScale
+    val l0R = (skyR * 0.44f + groundR * 0.34f + oppR * 0.22f) * shScale
+    val l0G = (skyG * 0.44f + groundG * 0.34f + oppG * 0.22f) * shScale
+    val l0B = (skyB * 0.44f + groundB * 0.34f + oppB * 0.22f) * shScale
 
-    val dyCoef = if (isExterior) 0.38f else (0.22f + skylightBoost * 0.55f) * shScale
+    val dyCoef = if (isExterior) 0.38f else (0.24f + skylightBoost * 0.55f) * shScale
     val dyR = (skyR - groundR) * dyCoef
     val dyG = (skyG - groundG) * dyCoef
     val dyB = (skyB - groundB) * dyCoef
 
-    val dirWeight = (if (isExterior) 0.14f else 0.94f) * daylight
-    val sx = if (isExterior) -sunDirection[0] * dirWeight else (portalDirX * 0.84f - sunDirection[0] * 0.16f) * dirWeight
-    val sz = if (isExterior) -sunDirection[2] * dirWeight else (portalDirZ * 0.84f - sunDirection[2] * 0.16f) * dirWeight
+    val horizStrength = when {
+      isExterior -> 0.14f * daylight
+      preset == "evening" -> 0.72f
+      preset == "night" -> if (giFixtureBounceStrength > 0.15f) 0.62f else 0.38f
+      preset == "golden" -> 0.84f
+      else -> (0.92f * daylight).coerceAtLeast(0.45f)
+    }
+    val dirX = if (isExterior) -sunDirection[0] else (portalDirX * 0.84f - sunDirection[0] * 0.16f)
+    val dirZ = if (isExterior) -sunDirection[2] else (portalDirZ * 0.84f - sunDirection[2] * 0.16f)
+
+    // Chromatic dipole along portal axis: +dir receives cool sky/twilight/moonlight while -dir
+    // receives warm interior GI wall/floor color bounce, giving real dual-temperature shadows.
+    val dipoleR = (skyR - oppR * 0.72f) * 0.56f * shScale
+    val dipoleG = (skyG - oppG * 0.72f) * 0.56f * shScale
+    val dipoleB = (skyB - oppB * 0.72f) * 0.56f * shScale
 
     // Filament expects 9 SH coefficients (band 0, band 1 [y, z, x], band 2).
     return floatArrayOf(
@@ -305,8 +315,12 @@ internal class VisualizationGlobalIllumination(
       l0R, l0G, l0B,
       // Band 1: L_{1,-1} (Y), L_{1,0} (Z), L_{1,1} (X)
       dyR, dyG, dyB,
-      l0R * sz, l0G * sz, l0B * sz,
-      l0R * sx, l0G * sx, l0B * sx,
+      (l0R * 0.45f + dipoleR) * dirZ * horizStrength,
+      (l0G * 0.45f + dipoleG) * dirZ * horizStrength,
+      (l0B * 0.45f + dipoleB) * dirZ * horizStrength,
+      (l0R * 0.45f + dipoleR) * dirX * horizStrength,
+      (l0G * 0.45f + dipoleG) * dirX * horizStrength,
+      (l0B * 0.45f + dipoleB) * dirX * horizStrength,
       // Band 2: subtle quadratic vertical contrast
       0f, 0f, 0f,
       0f, 0f, 0f,
@@ -314,5 +328,147 @@ internal class VisualizationGlobalIllumination(
       0f, 0f, 0f,
       0f, 0f, 0f,
     )
+  }
+
+  companion object {
+    data class ShadowColorMixSpec(
+      val skyRgb: FloatArray,
+      val groundBounceRgb: FloatArray,
+      val oppositeBounceRgb: FloatArray,
+    )
+
+    /**
+     * Pure time-of-day + indirect GI color-bounce resolver for ambient/shadow SH lobes.
+     *
+     * Balances cool sky/twilight/moonlight coming through windows against authentic warm
+     * room-surface color bleeding (`giFloorBleedRgb` / `giWallBleedRgb` / `giDeepFillRgb`)
+     * so interior shadows carry living color temperature instead of flat monochrome gray.
+     */
+    fun resolveShadowColorMix(
+      preset: String,
+      altitudeDegrees: Double,
+      season: String,
+      skyWarmth: Float,
+      skyTint: String,
+      isExterior: Boolean,
+      giFloorBleedRgb: FloatArray? = null,
+      giWallBleedRgb: FloatArray? = null,
+      giDeepFillRgb: FloatArray? = null,
+      fixtureBounceStrength: Float = 0f,
+    ): ShadowColorMixSpec {
+      val daylight = ((altitudeDegrees + 4.0) / 28.0).coerceIn(0.0, 1.0).toFloat()
+      val warmFactor = (skyWarmth - 0.5f) * 0.25f
+
+      // Sky zenith & shadow-fill color temperature (cool azure in daylight, violet-blue in golden/evening/night).
+      var skyR = if (isExterior) (0.42f + 0.40f * daylight + warmFactor).coerceIn(0.08f, 1.15f) else (0.46f + 0.36f * daylight + warmFactor * 0.5f).coerceIn(0.10f, 1.10f)
+      var skyG = if (isExterior) (0.52f + 0.46f * daylight).coerceIn(0.10f, 1.15f) else (0.54f + 0.42f * daylight).coerceIn(0.12f, 1.12f)
+      var skyB = if (isExterior) (0.78f + 0.40f * daylight - warmFactor * 0.5f).coerceIn(0.14f, 1.25f) else (0.70f + 0.46f * daylight - warmFactor * 0.4f).coerceIn(0.18f, 1.24f)
+
+      // Ground upward bounce into shadow undersides.
+      var groundR = if (isExterior) (0.26f + 0.42f * daylight).coerceIn(0.06f, 0.92f) else (0.30f + 0.42f * daylight).coerceIn(0.10f, 0.92f)
+      var groundG = if (isExterior) (0.23f + 0.37f * daylight).coerceIn(0.06f, 0.88f) else (0.27f + 0.37f * daylight).coerceIn(0.09f, 0.86f)
+      var groundB = if (isExterior) (0.18f + 0.27f * daylight).coerceIn(0.06f, 0.78f) else (0.21f + 0.30f * daylight).coerceIn(0.07f, 0.78f)
+
+      var oppR = groundR * 1.06f
+      var oppG = groundG * 1.03f
+      var oppB = groundB * 0.98f
+
+      when (preset) {
+        "golden" -> {
+          // Cool twilight-lavender shadow sky opposing warm amber sunlit floor bounce.
+          skyR = if (isExterior) 0.78f else 0.54f
+          skyG = if (isExterior) 0.58f else 0.62f
+          skyB = if (isExterior) 0.54f else 0.92f
+          groundR = 0.62f; groundG = 0.40f; groundB = 0.22f
+          oppR = 0.72f; oppG = 0.48f; oppB = 0.26f
+        }
+        "evening" -> {
+          // Blue Hour twilight window vs warm interior lamp-bounced floor/walls.
+          skyR = 0.22f; skyG = 0.36f; skyB = 0.86f
+          val warmLamp = fixtureBounceStrength.coerceIn(0f, 1.2f)
+          groundR = 0.18f + 0.28f * warmLamp
+          groundG = 0.16f + 0.19f * warmLamp
+          groundB = 0.22f + 0.08f * warmLamp
+          oppR = 0.20f + 0.32f * warmLamp
+          oppG = 0.18f + 0.22f * warmLamp
+          oppB = 0.22f + 0.09f * warmLamp
+        }
+        "night" -> {
+          // Cool moonlight blue from window vs authentic warm floor/wall bounce inside lit room.
+          skyR = 0.12f; skyG = 0.20f; skyB = 0.54f
+          val warmLamp = fixtureBounceStrength.coerceIn(0f, 1.2f)
+          groundR = 0.10f + 0.28f * warmLamp
+          groundG = 0.09f + 0.18f * warmLamp
+          groundB = 0.13f + 0.07f * warmLamp
+          oppR = 0.11f + 0.30f * warmLamp
+          oppG = 0.10f + 0.20f * warmLamp
+          oppB = 0.13f + 0.08f * warmLamp
+        }
+        "studio" -> {
+          skyR = 0.76f; skyG = 0.82f; skyB = 0.92f
+          groundR = 0.46f; groundG = 0.44f; groundB = 0.42f
+          oppR = 0.52f; oppG = 0.50f; oppB = 0.48f
+        }
+      }
+
+      when (season) {
+        "autumn" -> {
+          groundR *= 1.16f; groundG *= 0.96f; groundB *= 0.78f
+          oppR *= 1.12f; oppG *= 0.96f; oppB *= 0.82f
+        }
+        "winter" -> {
+          skyR *= 0.92f; skyB *= 1.10f
+          groundR = max(groundR, 0.32f); groundG = max(groundG, 0.34f); groundB = max(groundB, 0.38f)
+        }
+      }
+
+      when (skyTint) {
+        "rose" -> { skyR *= 1.14f; skyB *= 1.06f }
+        "peach" -> { skyR *= 1.18f; skyG *= 1.02f }
+        "mint" -> { skyG *= 1.10f; skyB *= 1.08f }
+        "lavender" -> { skyR *= 1.06f; skyB *= 1.18f }
+      }
+
+      // Blend solved 2-bounce interior floor & wall color bleeding directly into the ground and
+      // interior-wall shadow lobes so real room materials tint shadowed surfaces naturally.
+      if (!isExterior) {
+        if (giFloorBleedRgb != null && giFloorBleedRgb.size >= 3) {
+          val bleedWeight = if (preset == "night" || preset == "evening") 0.68f else 0.58f
+          val gMag = (groundR + groundG + groundB) / 3f
+          val flMean = ((giFloorBleedRgb[0] + giFloorBleedRgb[1] + giFloorBleedRgb[2]) / 3f).coerceAtLeast(0.25f)
+          groundR = groundR * (1f - bleedWeight) + (gMag * (giFloorBleedRgb[0] / flMean)) * bleedWeight
+          groundG = groundG * (1f - bleedWeight) + (gMag * (giFloorBleedRgb[1] / flMean)) * bleedWeight
+          groundB = groundB * (1f - bleedWeight) + (gMag * (giFloorBleedRgb[2] / flMean)) * bleedWeight
+        }
+        val wallTint = giDeepFillRgb ?: giWallBleedRgb
+        if (wallTint != null && wallTint.size >= 3) {
+          val wallWeight = if (preset == "night" || preset == "evening") 0.62f else 0.52f
+          val oMag = (oppR + oppG + oppB) / 3f
+          val wMean = ((wallTint[0] + wallTint[1] + wallTint[2]) / 3f).coerceAtLeast(0.25f)
+          oppR = oppR * (1f - wallWeight) + (oMag * (wallTint[0] / wMean)) * wallWeight
+          oppG = oppG * (1f - wallWeight) + (oMag * (wallTint[1] / wMean)) * wallWeight
+          oppB = oppB * (1f - wallWeight) + (oMag * (wallTint[2] / wMean)) * wallWeight
+        }
+        if (preset != "night" && preset != "evening") {
+          // Keep interior ceilings airy while preserving warm-vs-cool chromatic separation.
+          val floorFloor = (skyR + skyG + skyB) * 0.24f
+          val curGround = ((groundR + groundG + groundB) / 3f).coerceAtLeast(0.05f)
+          if (curGround < floorFloor) {
+            val boost = floorFloor / curGround
+            groundR *= boost; groundG *= boost; groundB *= boost
+          }
+        }
+      } else if (preset != "night" && preset != "evening") {
+        groundR = max(groundR, 0.24f)
+        groundG = max(groundG, 0.22f)
+        groundB = max(groundB, 0.19f)
+      }
+
+      return ShadowColorMixSpec(
+        skyRgb = floatArrayOf(skyR.coerceIn(0.05f, 1.35f), skyG.coerceIn(0.05f, 1.35f), skyB.coerceIn(0.05f, 1.40f)),
+        groundBounceRgb = floatArrayOf(groundR.coerceIn(0.04f, 1.15f), groundG.coerceIn(0.04f, 1.10f), groundB.coerceIn(0.04f, 1.05f)),
+        oppositeBounceRgb = floatArrayOf(oppR.coerceIn(0.04f, 1.15f), oppG.coerceIn(0.04f, 1.10f), oppB.coerceIn(0.04f, 1.05f)),
+      )
+    }
   }
 }

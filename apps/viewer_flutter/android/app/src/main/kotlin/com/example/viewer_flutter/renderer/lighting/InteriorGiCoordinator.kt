@@ -81,6 +81,8 @@ internal class InteriorGiCoordinator(
     skyStrength: Float,
     buildingLightIntensity: Float,
     buildingLightDensity: Float,
+    lampWarmth: Float = 0.72f,
+    hasDedicatedFixtureRig: Boolean = false,
     interiorLightCount: Int,
     altitudeDegrees: Double,
     season: String,
@@ -91,25 +93,34 @@ internal class InteriorGiCoordinator(
     dominantLightDir: FloatArray = sunDirection,
     fixturePositions: List<FloatArray> = asset.interiorFixturePositions,
     cachePolicy: ShadowSystemModule.ShadowCachePolicy,
+    reflectionCubemap: Texture? = null,
     onCubemapBuilt: (Texture) -> Unit,
   ) {
     val roomCenter = bounds.center
     val roomHalf = bounds.halfExtent
+    val fixtureStrength = when (preset) {
+      "night" -> if (hasDedicatedFixtureRig) (1.25f * buildingLightIntensity).coerceIn(0f, 2.2f) else 0.70f * buildingLightIntensity
+      "evening" -> if (hasDedicatedFixtureRig) (0.95f * buildingLightIntensity).coerceIn(0f, 1.8f) else 0.55f * buildingLightIntensity
+      "golden" -> if (hasDedicatedFixtureRig) (0.34f * buildingLightIntensity).coerceIn(0f, 0.8f) else 0.18f * buildingLightIntensity
+      else -> if (hasDedicatedFixtureRig && sunStrength < 0.05f) (0.18f * buildingLightIntensity).coerceIn(0f, 0.5f) else 0f
+    }
+    val w = lampWarmth.coerceIn(0f, 1f)
+    val fixtureRgb = floatArrayOf(1.0f, (0.90f - 0.18f * w).coerceIn(0.62f, 0.96f), (0.72f - 0.36f * w).coerceIn(0.32f, 0.82f))
     val lightKey = "$preset|" +
       "${(sunDirection[0] * 100).toInt()}_${(sunDirection[1] * 100).toInt()}_${(sunDirection[2] * 100).toInt()}|" +
-      "${(buildingLightIntensity * 10).toInt()}_${(buildingLightDensity * 10).toInt()}_$interiorLightCount"
+      "${(buildingLightIntensity * 10).toInt()}_${(buildingLightDensity * 10).toInt()}_${(w * 10).toInt()}_$interiorLightCount"
     if (forceRebake) {
       giSolver.invalidate()
       shadowModule.invalidateCache()
     }
     val skyRgb = when (preset) {
-      "golden" -> floatArrayOf(1.0f, 0.80f, 0.58f)
-      "evening" -> floatArrayOf(0.54f, 0.68f, 1.0f)
-      "night" -> floatArrayOf(0.38f, 0.50f, 0.92f)
-      else -> floatArrayOf(0.88f, 0.94f, 1.0f)
+      "golden" -> floatArrayOf(0.68f, 0.74f, 0.98f)
+      "evening" -> floatArrayOf(0.38f, 0.56f, 1.0f)
+      "night" -> floatArrayOf(0.28f, 0.44f, 0.94f)
+      else -> floatArrayOf(0.84f, 0.92f, 1.0f)
     }
     val giSolution = giSolver.solveIfDirty(
-      lightKey = "$lightKey|$sunStrength|$skyStrength|${sunRgb.contentHashCode()}",
+      lightKey = "$lightKey|$sunStrength|$skyStrength|${(fixtureStrength * 10).toInt()}|${sunRgb.contentHashCode()}",
       sunDirection = sunDirection,
       sunRgb = sunRgb,
       sunStrength = sunStrength,
@@ -119,9 +130,18 @@ internal class InteriorGiCoordinator(
       roomCenter = roomCenter,
       roomHalf = roomHalf,
       floorY = floorY,
+      fixturePositions = fixturePositions,
+      fixtureRgb = fixtureRgb,
+      fixtureStrength = fixtureStrength,
     )
     if (giSolution != null) {
-      bounceRig.applyGiSolution(giSolution, preset, altitudeDegrees)
+      bounceRig.applyGiSolution(giSolution, preset, altitudeDegrees, hasDedicatedFixtureRig = hasDedicatedFixtureRig)
+      val shBounceChanged = globalIllumination.useGiBounce(
+        floorBleedRgb = giSolution.floorBleedRgb,
+        wallBleedRgb = giSolution.wallBleedRgb,
+        deepFillRgb = giSolution.deepFillRgb,
+        fixtureBounceStrength = fixtureStrength,
+      )
       lastGiFloorRgb = giSolution.avgFloorRgb
       lastGiWallRgb = giSolution.avgWallRgb
       if (!syncedIblWithGi) {
@@ -137,6 +157,19 @@ internal class InteriorGiCoordinator(
           floorRgb = giSolution.avgFloorRgb,
           wallRgb = giSolution.avgWallRgb,
           onCubemapBuilt = onCubemapBuilt,
+        )
+      } else if (shBounceChanged && reflectionCubemap != null) {
+        globalIllumination.updateIndirectLight(
+          reflectionCubemap = reflectionCubemap,
+          intensity = currentIblIntensity,
+          sunDirection = sunDirection,
+          altitudeDegrees = altitudeDegrees,
+          preset = preset,
+          season = season,
+          skyWarmth = skyWarmth,
+          skyTint = skyTint,
+          isExterior = false,
+          forceRebuild = true,
         )
       }
     }

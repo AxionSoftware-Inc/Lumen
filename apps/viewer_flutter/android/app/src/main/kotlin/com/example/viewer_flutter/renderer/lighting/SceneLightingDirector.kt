@@ -115,6 +115,7 @@ internal class SceneLightingDirector(
   private var lastSunStrength = 1.0f
   private var lastSkyStrength = 1.0f
   private var fixtureGlow = 0f
+  private var wasMotionInteractive = false
 
   var lightingPreview = false
     private set
@@ -370,7 +371,8 @@ internal class SceneLightingDirector(
     val outdoorLight = VisualizationLightingAnimator.outdoorLightFactor(altitude, exteriorEnv != null)
     val sunIntensity = VisualizationLightingAnimator.sunIntensityFor(state, exteriorEnv != null)
     val environmentScale = if (isExterior) (1.0f - exteriorRoomEnclosure * 0.82f) else 0.045f
-    val rawIbl = state.iblBaseIntensity * state.seasonIblScale * (0.11f + 0.89f * outdoorLight)
+    val nightBounceFloor = if (!isExterior && (preset == "night" || preset == "evening")) 0.22f else 0.11f
+    val rawIbl = state.iblBaseIntensity * state.seasonIblScale * (nightBounceFloor + (1.0f - nightBounceFloor) * outdoorLight)
     if (isExterior) lastExteriorIblUnattenuated = rawIbl
     val hdriExposure = if (activeHdriId == VisualizationHdriCatalog.PROCEDURAL_ID) {
       1.0f
@@ -438,9 +440,10 @@ internal class SceneLightingDirector(
         sunEntersPortal = shadowPlan.sunCastShadows,
       )
       val hasFixtures = artificialLights.hasActiveFixtures
+      val nightWithFixtures = preset == "night" && hasFixtures
       interiorLightRig.setWindowShadowEnabled(
-        enabled = shadowPlan.windowSpotCastShadows,
-        secondaryEnabled = shadowPlan.windowSpotCastShadows && !(preset == "night" && hasFixtures),
+        enabled = shadowPlan.windowSpotCastShadows && !nightWithFixtures,
+        secondaryEnabled = shadowPlan.windowSpotCastShadows && !nightWithFixtures,
       )
       interiorLightRig.updateMood(
         preset = preset,
@@ -613,7 +616,7 @@ internal class SceneLightingDirector(
         }
       }
     }
-    setScreenSpaceReflections(!isExterior || !interactionResolution, motionTier = interactionResolution)
+    setScreenSpaceReflections(!interactionResolution, motionTier = false)
   }
 
   fun onMaterialChanged(asset: TexturedGltfAsset) {
@@ -724,10 +727,15 @@ internal class SceneLightingDirector(
 
   fun updateInteractiveEffects() {
     val motion = isInteractingOrPresenting()
+    val exitedMotion = wasMotionInteractive && !motion
+    wasMotionInteractive = motion
     val keepInteriorStability = !isExterior && studioExportQuality == 0
-    val ssrEnabled = !lightingPreview && (!motion || keepInteriorStability)
+    // Pause SSR during active orbit/walk drag so Adreno GLES never corrupts reflection tiles on
+    // glass balustrades, chairs, or parquet seams, and so drag stays 2-3x faster.
+    val ssrEnabled = !lightingPreview && !motion
     val aoEnabled = !lightingPreview && (!motion || keepInteriorStability)
     sampleProvider()?.setMotionTier(motion)
+    if (!isExterior) artificialLights.setMotionTier(motion && studioExportQuality == 0)
     shadowModule.applyViewSoftShadows(
       view = view,
       contactHardening = true,
@@ -735,7 +743,7 @@ internal class SceneLightingDirector(
       studioQuality = studioExportQuality,
       motionTier = motion && studioExportQuality == 0,
     )
-    setScreenSpaceReflections(studioExportQuality > 0 || ssrEnabled, motionTier = motion && studioExportQuality == 0)
+    setScreenSpaceReflections(studioExportQuality > 0 || ssrEnabled, motionTier = false)
     updateBloom()
     globalIllumination.applyGtao(
       view = view,
@@ -748,6 +756,9 @@ internal class SceneLightingDirector(
       motionTier = motion && studioExportQuality == 0,
       studioQuality = studioExportQuality,
     )
+    if (exitedMotion && studioExportQuality == 0) {
+      view.clearFrameHistory(engine)
+    }
   }
 
   private fun effectiveSsctDirection(): FloatArray = when {
@@ -776,7 +787,7 @@ internal class SceneLightingDirector(
       motionTier = false,
       studioQuality = tier,
     )
-    setScreenSpaceReflections(enabled || !isInteractingOrPresenting() || !isExterior, motionTier = false)
+    setScreenSpaceReflections(enabled || !isInteractingOrPresenting(), motionTier = false)
     updateBloom()
   }
 
@@ -827,6 +838,8 @@ internal class SceneLightingDirector(
       skyStrength = lastSkyStrength,
       buildingLightIntensity = buildingLighting.intensity,
       buildingLightDensity = buildingLighting.density,
+      lampWarmth = buildingLighting.warmth,
+      hasDedicatedFixtureRig = artificialLights.hasActiveFixtures,
       interiorLightCount = interiorLightRig.lightCount + artificialLights.activeFixturePositions.size,
       altitudeDegrees = cur?.altitudeDegrees ?: 26.0,
       season = cur?.season ?: "summer",
@@ -837,6 +850,7 @@ internal class SceneLightingDirector(
       dominantLightDir = interiorLightRig.dominantLightDir,
       fixturePositions = combinedFixturePositions(asset),
       cachePolicy = lastCachePolicy,
+      reflectionCubemap = iblTexture,
       onCubemapBuilt = ::replaceIblTexture,
     )
   }

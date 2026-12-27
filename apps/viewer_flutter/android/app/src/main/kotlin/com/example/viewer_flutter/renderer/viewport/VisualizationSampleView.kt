@@ -341,10 +341,12 @@ internal class VisualizationSampleView(
     view.setVisibleLayers(WATER_LAYER or PROCEDURAL_SKY_LAYER, WATER_LAYER or PROCEDURAL_SKY_LAYER)
     view.setScreenSpaceRefractionEnabled(false)
     view.dithering = View.Dithering.TEMPORAL
-    view.renderQuality = View.RenderQuality().apply { hdrColorBuffer = View.QualityLevel.LOW }
+    view.renderQuality = View.RenderQuality().apply { hdrColorBuffer = View.QualityLevel.HIGH }
     view.dynamicResolutionOptions = View.DynamicResolutionOptions().apply {
-      enabled = true; homogeneousScaling = true; minScale = 0.55f
-      maxScale = if (isExterior) 1.0f else 0.90f; sharpness = 0.55f; quality = View.QualityLevel.MEDIUM
+      enabled = true; homogeneousScaling = true
+      minScale = if (isExterior) 0.55f else 0.62f
+      maxScale = if (isExterior) 1.0f else 0.62f
+      sharpness = if (isExterior) 0.55f else 0.62f; quality = View.QualityLevel.MEDIUM
     }
     view.antiAliasing = View.AntiAliasing.NONE
     view.temporalAntiAliasingOptions = View.TemporalAntiAliasingOptions().apply {
@@ -416,7 +418,7 @@ internal class VisualizationSampleView(
     assetLibrary.setStudioExportMode(true)
     assetLibrary.updateCamera(cameraRig.currentPose(), moving = false)
     environmentCoordinator.refreshExportReflection(renderer, camera, sample, viewportWidth, viewportHeight)
-    view.renderQuality = View.RenderQuality().apply { hdrColorBuffer = View.QualityLevel.MEDIUM }
+    view.renderQuality = View.RenderQuality().apply { hdrColorBuffer = View.QualityLevel.HIGH }
     view.dynamicResolutionOptions = View.DynamicResolutionOptions().apply { enabled = false }
     view.dithering = View.Dithering.TEMPORAL
     view.temporalAntiAliasingOptions = View.TemporalAntiAliasingOptions().apply {
@@ -432,7 +434,7 @@ internal class VisualizationSampleView(
     lightingDirector.setStudioExportMode(false, isPhoto = false)
     assetLibrary.setStudioExportMode(false)
     assetLibrary.updateCamera(cameraRig.currentPose(), moving = false)
-    view.renderQuality = View.RenderQuality().apply { hdrColorBuffer = View.QualityLevel.LOW }
+    view.renderQuality = View.RenderQuality().apply { hdrColorBuffer = View.QualityLevel.HIGH }
     frameScheduler.applyMotionQuality()
     frameScheduler.requestRender()
   }

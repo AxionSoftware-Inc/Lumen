@@ -139,7 +139,7 @@ internal fun buildViewportChannelBridge(
       val (vw, vh) = viewportSize()
       lightingDirector().setStudioExportMode(false, isPhoto = false)
       assetLibrary().setStudioExportMode(false)
-      view.renderQuality = View.RenderQuality().apply { hdrColorBuffer = View.QualityLevel.LOW }
+      view.renderQuality = View.RenderQuality().apply { hdrColorBuffer = View.QualityLevel.HIGH }
       view.viewport = Viewport(0, 0, vw, vh)
       frameScheduler.applyMotionQuality()
       environmentCoordinator.invalidateWaterReflection()

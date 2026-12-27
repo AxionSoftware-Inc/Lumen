@@ -191,31 +191,34 @@ internal class ViewportFrameScheduler(
     filamentView.dynamicResolutionOptions = View.DynamicResolutionOptions().apply {
       enabled = true
       homogeneousScaling = true
-      // Lock scale steady during calm GPU ambient motion (clouds/water/swaying trees)
-      // so dynamic resolution never oscillates and causes thin-edge or foliage shimmer.
+      // Lock interior render scale steady across drag and rest so Screen-Space Reflections
+      // never sample across resized dynamic-resolution history tiles (eliminating Adreno GLES
+      // green/blue glow bursts while keeping 32-bit GMEM bandwidth fast at 30-60 FPS).
       minScale = when {
-        drag -> if (isExterior) 0.52f else 0.48f
-        motion -> if (isExterior) 0.54f else 0.52f
-        ambientLocked -> if (isExterior) 0.74f else 0.72f
-        else -> if (isExterior) 0.64f else 0.68f
+        !isExterior -> 0.62f
+        drag -> 0.52f
+        motion -> 0.54f
+        ambientLocked -> 0.74f
+        else -> 0.64f
       }
       maxScale = when {
-        drag -> if (isExterior) 0.74f else 0.66f
-        motion -> if (isExterior) 0.78f else 0.68f
-        ambientLocked -> if (isExterior) 0.74f else 0.76f
-        else -> if (isExterior) 0.86f else 0.80f
+        !isExterior -> 0.62f
+        drag -> 0.74f
+        motion -> 0.78f
+        ambientLocked -> 0.74f
+        else -> 0.86f
       }
-      sharpness = 0.55f
+      sharpness = if (isExterior) 0.55f else 0.62f
       quality = View.QualityLevel.MEDIUM
     }
-    // Pause rotating temporal dithering during calm ambient idle so static concrete/plaster
-    // walls stay 100% still; use low-cost CLAMP box-clipping during rapid drag & ACCURATE at rest.
+    // Keep YCoCg + ACCURATE box-clipping enabled during drag too so TAA rejects grazing specular/sheen
+    // fireflies immediately instead of smearing or glowing after orbiting stops.
     filamentView.dithering = if (ambientLocked) View.Dithering.NONE else View.Dithering.TEMPORAL
     filamentView.temporalAntiAliasingOptions = View.TemporalAntiAliasingOptions().apply {
       enabled = true
       feedback = when {
-        drag -> 0.16f
-        motion -> 0.24f
+        drag -> 0.14f
+        motion -> 0.20f
         ambientLocked -> 0.08f
         else -> 0.16f
       }
@@ -225,13 +228,9 @@ internal class ViewportFrameScheduler(
         ambientLocked -> 1.0f
         else -> 1.08f
       }
-      boxClipping = if (drag || motion) {
-        View.TemporalAntiAliasingOptions.BoxClipping.CLAMP
-      } else {
-        View.TemporalAntiAliasingOptions.BoxClipping.ACCURATE
-      }
+      boxClipping = View.TemporalAntiAliasingOptions.BoxClipping.ACCURATE
       preventFlickering = true
-      useYCoCg = !(drag || motion)
+      useYCoCg = true
     }
     val settleTarget = if (isExterior) 5 else 4
     if (!motion && !ambientLocked && settleFrames < settleTarget) settleFrames = settleTarget

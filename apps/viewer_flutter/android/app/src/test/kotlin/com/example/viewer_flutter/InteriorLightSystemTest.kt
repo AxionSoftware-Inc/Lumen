@@ -3,6 +3,7 @@ package com.example.viewer_flutter
 import com.example.viewer_flutter.renderer.binary.GlbBinaryPacker
 import com.example.viewer_flutter.renderer.contracts.InteriorLightSpec
 import com.example.viewer_flutter.renderer.lighting.InteriorLightShadowPlanner
+import com.example.viewer_flutter.renderer.lighting.VisualizationGlobalIllumination
 import com.example.viewer_flutter.renderer.optimizer.GlbDrawCallConsolidator
 import com.example.viewer_flutter.renderer.optimizer.InteriorLightExtractor
 import com.example.viewer_flutter.renderer.shadows.ShadowSystemModule
@@ -300,5 +301,70 @@ class InteriorLightSystemTest {
       heroShadowCount = 1,
     )
     assertEquals(listOf("east"), slightWobble.shadowIds)
+  }
+
+  @Test
+  fun shadowColorMixProducesTimeOfDayDualTemperatureAndMaterialBounce() {
+    val warmWoodBleed = floatArrayOf(1.0f, 0.72f, 0.45f)
+    val coolStoneBleed = floatArrayOf(0.68f, 0.80f, 1.0f)
+
+    // Evening (Blue Hour): cool twilight sky opposing warm interior fixture floor/wall bounce.
+    val evening = VisualizationGlobalIllumination.resolveShadowColorMix(
+      preset = "evening",
+      altitudeDegrees = 4.0,
+      season = "summer",
+      skyWarmth = 0.5f,
+      skyTint = "natural",
+      isExterior = false,
+      giFloorBleedRgb = warmWoodBleed,
+      giWallBleedRgb = floatArrayOf(0.95f, 0.84f, 0.72f),
+      giDeepFillRgb = floatArrayOf(0.96f, 0.82f, 0.66f),
+      fixtureBounceStrength = 0.95f,
+    )
+    assertTrue("Evening sky should stay cool blue", evening.skyRgb[2] > evening.skyRgb[0] * 1.8f)
+    assertTrue("Evening ground bounce should carry warm floor bleed", evening.groundBounceRgb[0] > evening.groundBounceRgb[2])
+    assertTrue("Evening interior wall bounce should be warmer than window sky", evening.oppositeBounceRgb[0] > evening.oppositeBounceRgb[2])
+
+    // Night with warm wood floor vs cool blue-stone floor shifts indirect shadow bounce authentically.
+    val nightWood = VisualizationGlobalIllumination.resolveShadowColorMix(
+      preset = "night",
+      altitudeDegrees = -10.0,
+      season = "summer",
+      skyWarmth = 0.5f,
+      skyTint = "natural",
+      isExterior = false,
+      giFloorBleedRgb = warmWoodBleed,
+      giWallBleedRgb = warmWoodBleed,
+      giDeepFillRgb = warmWoodBleed,
+      fixtureBounceStrength = 1.2f,
+    )
+    val nightStone = VisualizationGlobalIllumination.resolveShadowColorMix(
+      preset = "night",
+      altitudeDegrees = -10.0,
+      season = "summer",
+      skyWarmth = 0.5f,
+      skyTint = "natural",
+      isExterior = false,
+      giFloorBleedRgb = coolStoneBleed,
+      giWallBleedRgb = coolStoneBleed,
+      giDeepFillRgb = coolStoneBleed,
+      fixtureBounceStrength = 1.2f,
+    )
+    assertTrue("Night moonlight sky should stay cool blue", nightWood.skyRgb[2] > nightWood.skyRgb[0] * 2.0f)
+    assertTrue("Warm wood floor bounces warmer shadows than cool stone", nightWood.groundBounceRgb[0] / nightWood.groundBounceRgb[2] > nightStone.groundBounceRgb[0] / nightStone.groundBounceRgb[2])
+
+    // Golden hour: cool opposite sky vs warm amber ground bounce inside shadows.
+    val golden = VisualizationGlobalIllumination.resolveShadowColorMix(
+      preset = "golden",
+      altitudeDegrees = 10.0,
+      season = "summer",
+      skyWarmth = 0.5f,
+      skyTint = "natural",
+      isExterior = false,
+      giFloorBleedRgb = warmWoodBleed,
+      fixtureBounceStrength = 0.35f,
+    )
+    assertTrue("Golden shadow sky stays cool lavender-blue", golden.skyRgb[2] > golden.skyRgb[0])
+    assertTrue("Golden floor bounce stays rich warm amber", golden.groundBounceRgb[0] > golden.groundBounceRgb[2])
   }
 }

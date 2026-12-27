@@ -182,6 +182,9 @@ internal class InteriorGiSolver {
     roomCenter: FloatArray,
     roomHalf: FloatArray,
     floorY: Float,
+    fixturePositions: List<FloatArray> = emptyList(),
+    fixtureRgb: FloatArray = floatArrayOf(1.0f, 0.78f, 0.54f),
+    fixtureStrength: Float = 0f,
   ): GiSolution? {
     if (lightKey == lastKey) return cachedSolution
     if (surfelCount == 0) return null
@@ -191,6 +194,16 @@ internal class InteriorGiSolver {
     val sx = -sunDirection[0]
     val sy = -sunDirection[1]
     val sz = -sunDirection[2]
+    val activeFixtures = if (fixtureStrength > 0.01f && fixturePositions.isNotEmpty()) {
+      fixturePositions.take(6)
+    } else {
+      emptyList()
+    }
+    val fixturePerLightGain = if (activeFixtures.isNotEmpty()) {
+      fixtureStrength / sqrt(activeFixtures.size.toFloat())
+    } else {
+      0f
+    }
 
     // Accumulators for 3 spatial bounce lobes: floor bleed, wall bleed, and deep room fill.
     var flW = 0f; var flR = 0f; var flG = 0f; var flB = 0f
@@ -211,9 +224,25 @@ internal class InteriorGiSolver {
       var sky = 0f
       for (window in portals) sky += transport.sky(p,window)
       sky = sky.coerceAtMost(1f)*skyStrength
-      first[3*i] = (sunRgb[0]*sun + skyRgb[0]*sky)*p.r
-      first[3*i+1] = (sunRgb[1]*sun + skyRgb[1]*sky)*p.g
-      first[3*i+2] = (sunRgb[2]*sun + skyRgb[2]*sky)*p.b
+      var fixtureIrr = 0f
+      if (fixturePerLightGain > 0f) {
+        for (fp in activeFixtures) {
+          val lx = fp[0] - p.x
+          val ly = fp[1] - p.y
+          val lz = fp[2] - p.z
+          val distSq = lx * lx + ly * ly + lz * lz
+          val dist = sqrt(distSq).coerceAtLeast(0.25f)
+          val ndl = (p.nx * lx + p.ny * ly + p.nz * lz) / dist
+          if (ndl > 0f) {
+            val att = 1.0f / (1.0f + distSq * 0.28f)
+            fixtureIrr += ndl * att * fixturePerLightGain
+          }
+        }
+        fixtureIrr = fixtureIrr.coerceAtMost(2.2f)
+      }
+      first[3*i] = (sunRgb[0]*sun + skyRgb[0]*sky + fixtureRgb[0]*fixtureIrr)*p.r
+      first[3*i+1] = (sunRgb[1]*sun + skyRgb[1]*sky + fixtureRgb[1]*fixtureIrr)*p.g
+      first[3*i+2] = (sunRgb[2]*sun + skyRgb[2]*sky + fixtureRgb[2]*fixtureIrr)*p.b
     }
     val second = transport.secondBounce(first)
     for ((i,p) in transport.patches.withIndex()) {
