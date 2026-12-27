@@ -112,71 +112,71 @@ class _LightingPanelState extends State<VisualizationLightingPanel> {
               ? 'site'
               : (_section == 'site' ? 'sun' : _section);
           return ViewportPanel(
-          child: ConstrainedBox(
-            constraints: BoxConstraints(maxHeight: constraints.maxHeight),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(12, 10, 12, 8),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(widget.environmentOnly ? 'Muhit' : 'Yoritish',
-                          style: ViewportStyle.title),
-                      if (widget.environmentOnly) ...[
-                        const SizedBox(height: 3),
-                        const Text('Yer, o‘t, daraxt va fon',
-                            style: ViewportStyle.detail),
-                      ] else ...[
-                        const SizedBox(height: 8),
-                        ViewportSegmentedControl(
-                          items: const [
-                            ('sun', 'Quyosh'),
-                            ('sky', 'Osmon'),
-                            ('lights', 'Chiroqlar'),
-                          ],
-                          selected: section,
-                          onSelected: (next) =>
-                              setState(() => _section = next),
-                        ),
+            child: ConstrainedBox(
+              constraints: BoxConstraints(maxHeight: constraints.maxHeight),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(12, 10, 12, 8),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(widget.environmentOnly ? 'Muhit' : 'Yoritish',
+                            style: ViewportStyle.title),
+                        if (widget.environmentOnly) ...[
+                          const SizedBox(height: 3),
+                          const Text('Yer, o‘t, daraxt va fon',
+                              style: ViewportStyle.detail),
+                        ] else ...[
+                          const SizedBox(height: 8),
+                          ViewportSegmentedControl(
+                            items: const [
+                              ('sun', 'Quyosh'),
+                              ('sky', 'Osmon'),
+                              ('lights', 'Chiroqlar'),
+                            ],
+                            selected: section,
+                            onSelected: (next) =>
+                                setState(() => _section = next),
+                          ),
+                        ],
                       ],
-                    ],
+                    ),
                   ),
-                ),
-                const Divider(height: 1),
-                Flexible(
-                  child: AnimatedSwitcher(
-                    duration: const Duration(milliseconds: 190),
-                    switchInCurve: Curves.easeOutCubic,
-                    switchOutCurve: Curves.easeInCubic,
-                    transitionBuilder: (child, anim) => FadeTransition(
-                      opacity: anim,
-                      child: SlideTransition(
-                        position: Tween<Offset>(
-                          begin: const Offset(0, 0.03),
-                          end: Offset.zero,
-                        ).animate(anim),
-                        child: child,
+                  const Divider(height: 1),
+                  Flexible(
+                    child: AnimatedSwitcher(
+                      duration: const Duration(milliseconds: 190),
+                      switchInCurve: Curves.easeOutCubic,
+                      switchOutCurve: Curves.easeInCubic,
+                      transitionBuilder: (child, anim) => FadeTransition(
+                        opacity: anim,
+                        child: SlideTransition(
+                          position: Tween<Offset>(
+                            begin: const Offset(0, 0.03),
+                            end: Offset.zero,
+                          ).animate(anim),
+                          child: child,
+                        ),
+                      ),
+                      child: SingleChildScrollView(
+                        key: ValueKey(section),
+                        padding: const EdgeInsets.fromLTRB(12, 10, 12, 8),
+                        child: switch (section) {
+                          'sky' => _sky(),
+                          'lights' => _lights(),
+                          'site' => _site(),
+                          _ => _sun(),
+                        },
                       ),
                     ),
-                    child: SingleChildScrollView(
-                      key: ValueKey(section),
-                      padding: const EdgeInsets.fromLTRB(12, 10, 12, 8),
-                      child: switch (section) {
-                        'sky' => _sky(),
-                        'lights' => _lights(),
-                        'site' => _site(),
-                        _ => _sun(),
-                      },
-                    ),
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
-          ),
-        );
+          );
         },
       );
 
@@ -280,7 +280,8 @@ class _LightingPanelState extends State<VisualizationLightingPanel> {
               padding: const EdgeInsets.only(top: 4),
               child: Column(
                 children: [
-                  _slider('Yo‘nalish', _value.azimuth, (v) => _value.azimuth = v,
+                  _slider(
+                      'Yo‘nalish', _value.azimuth, (v) => _value.azimuth = v,
                       max: 360,
                       display: '${_value.azimuth.round()}°',
                       shadows: true),
@@ -314,24 +315,47 @@ class _LightingPanelState extends State<VisualizationLightingPanel> {
   Widget _sky() => Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          _slider('Bulutlar', _value.cloudCover, (v) => _value.cloudCover = v),
-          _slider('Ufq tumani', _value.haze, (v) => _value.haze = v),
-          _slider(
-              'Osmon iliqligi', _value.skyWarmth, (v) => _value.skyWarmth = v),
-          const Text('Osmon tusi', style: ViewportStyle.label),
+          const Text('Osmon manbasi', style: ViewportStyle.sectionLabel),
           const SizedBox(height: 6),
           ViewportOptions(
             items: const [
-              ('natural', 'Tabiiy'),
-              ('rose', 'Pushti'),
-              ('peach', 'Shaftoli'),
-              ('lavender', 'Binafsha'),
-              ('cyan', 'Moviy')
+              ('procedural', 'Procedural'),
+              ('daylight_hdr', 'Daylight HDRI'),
+              ('studio_hdr', 'Studio HDRI'),
             ],
-            selected: _value.tint,
-            onSelected: (tint) =>
-                _change(() => _value.tint = tint, animate: true),
+            selected: _value.hdri,
+            onSelected: (hdri) =>
+                _change(() => _value.hdri = hdri, shadows: true, animate: true),
           ),
+          const SizedBox(height: 6),
+          Text(
+            _value.hdri == 'procedural'
+                ? 'Fotorealistik procedural osmon, fasl va vaqt bilan avtomatik o‘zgaradi.'
+                : 'HDRI fon, reflection va atrof-muhit yoritishini birgalikda almashtiradi.',
+            style: ViewportStyle.detail,
+          ),
+          const SizedBox(height: 14),
+          if (_value.hdri == 'procedural') ...[
+            _slider(
+                'Bulutlar', _value.cloudCover, (v) => _value.cloudCover = v),
+            _slider('Ufq tumani', _value.haze, (v) => _value.haze = v),
+            _slider('Osmon iliqligi', _value.skyWarmth,
+                (v) => _value.skyWarmth = v),
+            const Text('Osmon tusi', style: ViewportStyle.label),
+            const SizedBox(height: 6),
+            ViewportOptions(
+              items: const [
+                ('natural', 'Tabiiy'),
+                ('rose', 'Pushti'),
+                ('peach', 'Shaftoli'),
+                ('lavender', 'Binafsha'),
+                ('cyan', 'Moviy')
+              ],
+              selected: _value.tint,
+              onSelected: (tint) =>
+                  _change(() => _value.tint = tint, animate: true),
+            ),
+          ],
           if (widget.exterior) ...[
             const SizedBox(height: 12),
             const Text('Shamol', style: ViewportStyle.sectionLabel),
@@ -384,8 +408,7 @@ class _LightingPanelState extends State<VisualizationLightingPanel> {
             max: 2),
         _slider('Chiroqlar iliqligi', _value.lightWarmth,
             (v) => _value.lightWarmth = v),
-        if (!widget.exterior &&
-            onSetInteriorLightsModeNotNull)
+        if (!widget.exterior && onSetInteriorLightsModeNotNull)
           VisualizationInteriorLightsSection(
             snapshot: widget.interiorLights,
             browseMode: widget.lightBrowseMode,
@@ -592,7 +615,8 @@ class _LightingPanelState extends State<VisualizationLightingPanel> {
               SwitchListTile(
                 contentPadding: EdgeInsets.zero,
                 dense: true,
-                title: const Text('Magistral yo‘llar', style: ViewportStyle.label),
+                title:
+                    const Text('Magistral yo‘llar', style: ViewportStyle.label),
                 value: _value.cityRoads,
                 onChanged: (enabled) {
                   setState(() => _value.cityRoads = enabled);
@@ -725,7 +749,8 @@ class _SolarHemisphereState extends State<SolarHemisphere>
       _toAlt = widget.altitude;
       return;
     }
-    final azDelta = (((widget.azimuth - _toAz + 540) % 360 + 360) % 360 - 180).abs();
+    final azDelta =
+        (((widget.azimuth - _toAz + 540) % 360 + 360) % 360 - 180).abs();
     final altDelta = (widget.altitude - _toAlt).abs();
     if (azDelta > 0.4 || altDelta > 0.3) {
       _fromAz = _currentAz;
@@ -894,8 +919,8 @@ class _SolarDome extends CustomPainter {
       const Color(0xFF9AC4FF),
       nightT,
     )!;
-    canvas.drawLine(center, marker,
-        Paint()..color = markerColor.withValues(alpha: .70));
+    canvas.drawLine(
+        center, marker, Paint()..color = markerColor.withValues(alpha: .70));
     canvas.drawCircle(
         marker, 15, Paint()..color = markerColor.withValues(alpha: .12));
     canvas.drawCircle(

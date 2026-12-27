@@ -454,16 +454,16 @@ internal class ShadowSystemModule(
       }
     }
 
-    fun buildInteriorFixtureShadowOptions(range: Float): LightManager.ShadowOptions =
+    fun buildInteriorFixtureShadowOptions(range: Float, isHero: Boolean = false): LightManager.ShadowOptions =
       LightManager.ShadowOptions().apply {
-        mapSize = 512
+        mapSize = if (isHero) 1024 else 512
         shadowCascades = 1
         stable = true
         shadowNearHint = 0.28f
         shadowFarHint = max(range * 1.35f, 8.0f)
-        normalBias = 0.016f
-        constantBias = 0.00004f
-        shadowBulbRadius = 0.14f
+        normalBias = 0.011f
+        constantBias = 0.000025f
+        shadowBulbRadius = if (isHero) 0.068f else 0.085f
         screenSpaceContactShadows = false
         elvsm = false
         blurWidth = 0f

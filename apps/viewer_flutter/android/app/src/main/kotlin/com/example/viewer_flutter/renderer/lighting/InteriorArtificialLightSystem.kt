@@ -38,8 +38,8 @@ internal class InteriorArtificialLightSystem(
   companion object {
     private const val TAG = "LumenSample"
     private const val PREFS_NAME = "lumen_interior_lights"
-    private const val MAX_ACTIVE_FILAMENT_LIGHTS = 10
-    private const val MAX_FIXTURE_SHADOW_CASTERS = 4
+    private const val MAX_ACTIVE_FILAMENT_LIGHTS = 12
+    private const val MAX_FIXTURE_SHADOW_CASTERS = 6
   }
 
   data class LibraryLampLight(
@@ -141,6 +141,14 @@ internal class InteriorArtificialLightSystem(
 
   val activeShadowCasterCount: Int
     get() = liveRigs.values.count { it.castingShadows }
+
+  val primaryFixtureDirection: FloatArray
+    get() {
+      val hero = activeOrderedEntries().firstOrNull { entry ->
+        entry.enabled && liveRigs[entry.id]?.castingShadows == true
+      }
+      return if (hero != null) floatArrayOf(hero.dx, hero.dy, hero.dz) else floatArrayOf(0f, -1f, 0f)
+    }
 
   fun configureRoom(center: FloatArray, half: FloatArray, floorY: Float, ceilingY: Float) {
     roomCenter = center.clone()
@@ -560,26 +568,37 @@ internal class InteriorArtificialLightSystem(
   private fun findEntry(id: String): LightEntry? =
     userEntries[id] ?: libraryEntries[id] ?: importedEntries[id] ?: detectedEntries[id]
 
-    private fun effectivePowerFor(entry: LightEntry): Float {
+  private fun wantsSpotLight(entry: LightEntry): Boolean =
+    entry.type == "spot" || entry.category == "downlight" || entry.category == "spotlight" ||
+      entry.category == "pendant" || entry.category == "chandelier" || entry.category == "floor_lamp"
+
+  private fun effectivePowerFor(entry: LightEntry): Float {
     if (!entry.enabled) return 0f
+    val wantsSpot = wantsSpotLight(entry)
+    val actuallyCastsShadows = if (liveRigs.isNotEmpty()) {
+      liveRigs[entry.id]?.castingShadows == true
+    } else {
+      entry.castShadows && wantsSpot
+    }
+    val shadowlessLight = !actuallyCastsShadows && (entry.source == "detected" || wantsSpot)
     return when (mode) {
       "off" -> 0f
       "on" -> {
-        val unshadowedDetectedDamp = if (entry.source == "detected" && !entry.castShadows) 0.22f else 1.0f
-        entry.intensityScale * unshadowedDetectedDamp
+        val scale = if (shadowlessLight) 0.22f else 1.12f
+        entry.intensityScale * scale
       }
       else -> {
         val isNightLike = currentPreset == "night" || currentPreset == "evening"
-        val allowShadowlessDaylight = entry.castShadows || isNightLike
+        val allowShadowlessDaylight = actuallyCastsShadows || isNightLike
         val autoGain = when (currentPreset) {
-          "night" -> if (entry.source == "detected" && !entry.castShadows) 0.16f else 1.35f
-          "evening" -> if (entry.source == "detected" && !entry.castShadows) 0.18f else 1.10f
+          "night" -> if (shadowlessLight) 0.14f else 1.75f
+          "evening" -> if (shadowlessLight) 0.18f else 1.35f
           "golden" -> if (allowShadowlessDaylight) 0.32f else 0.0f
           "studio" -> if (allowShadowlessDaylight) 0.18f else 0.0f
           else -> if (!currentSunEnters && allowShadowlessDaylight) 0.24f else 0.0f
         }
-        // User-added and library lamps remain visibly active in auto mode unless user switches mode to "off".
-        val floorForAdded = if (entry.source == "user" || entry.source == "library") 0.50f else 0f
+        // User-added and library lamps remain visibly active in auto mode unless starved of shadows.
+        val floorForAdded = if ((entry.source == "user" || entry.source == "library") && (actuallyCastsShadows || !wantsSpot)) 0.50f else 0f
         max(autoGain, floorForAdded) * entry.intensityScale
       }
     }
@@ -593,6 +612,7 @@ internal class InteriorArtificialLightSystem(
         compareByDescending<LightEntry> { it.id == selectedLightId }
           .thenByDescending { it.source == "user" }
           .thenByDescending { it.source == "imported" }
+          .thenByDescending { it.source == "library" }
           .thenByDescending { it.category == "chandelier" || it.category == "pendant" || it.category == "downlight" }
           .thenBy {
             // Prefer central overhead fixtures over far perimeter ones so dining/island pendants get shadow casters.
@@ -600,7 +620,6 @@ internal class InteriorArtificialLightSystem(
             val dz = it.z - roomCenter[2]
             dx * dx + dz * dz
           }
-          .thenByDescending { it.source == "library" }
           .thenByDescending { it.lumens * it.intensityScale },
       )
       .take(MAX_ACTIVE_FILAMENT_LIGHTS)
@@ -608,9 +627,7 @@ internal class InteriorArtificialLightSystem(
     val chosenShadowIds = HashSet<String>()
     val chosenShadowEntries = mutableListOf<LightEntry>()
     for (entry in candidates) {
-      val wantsSpot = entry.type == "spot" || entry.category == "downlight" || entry.category == "spotlight" ||
-        entry.category == "pendant" || entry.category == "chandelier" || entry.category == "floor_lamp"
-      if (!wantsSpot || !entry.castShadows) continue
+      if (!wantsSpotLight(entry) || !entry.castShadows) continue
       // Spread shadow casters spatially (>= 1.4m apart) so distinct room zones (dining, island, etc.) each cast soft shadows.
       val tooClose = chosenShadowEntries.any { prev ->
         val dx = prev.x - entry.x; val dz = prev.z - entry.z
@@ -623,18 +640,17 @@ internal class InteriorArtificialLightSystem(
     }
     for (entry in candidates) {
       if (chosenShadowEntries.size >= MAX_FIXTURE_SHADOW_CASTERS) break
-      val wantsSpot = entry.type == "spot" || entry.category == "downlight" || entry.category == "spotlight" ||
-        entry.category == "pendant" || entry.category == "chandelier" || entry.category == "floor_lamp"
-      if (wantsSpot && entry.castShadows && entry.id !in chosenShadowIds) {
+      if (wantsSpotLight(entry) && entry.castShadows && entry.id !in chosenShadowIds) {
         chosenShadowEntries.add(entry)
         chosenShadowIds.add(entry.id)
       }
     }
 
     for (entry in candidates) {
-      val wantsSpot = entry.type == "spot" || entry.category == "downlight" || entry.category == "spotlight" ||
-        entry.category == "pendant" || entry.category == "chandelier" || entry.category == "floor_lamp"
-      val canShadow = wantsSpot && entry.castShadows && entry.id in chosenShadowIds
+      val wantsSpot = wantsSpotLight(entry)
+      val shadowSlot = chosenShadowEntries.indexOf(entry)
+      val canShadow = wantsSpot && entry.castShadows && shadowSlot >= 0
+      val isHeroCaster = shadowSlot in 0..1
 
       val keyType = if (wantsSpot) LightManager.Type.FOCUSED_SPOT else LightManager.Type.POINT
       val keyEntity = EntityManager.get().create()
@@ -650,7 +666,7 @@ internal class InteriorArtificialLightSystem(
           .spotLightCone(inner, outer)
           .castShadows(canShadow)
         if (canShadow) {
-          keyBuilder.shadowOptions(ShadowSystemModule.buildInteriorFixtureShadowOptions(entry.range))
+          keyBuilder.shadowOptions(ShadowSystemModule.buildInteriorFixtureShadowOptions(entry.range, isHero = isHeroCaster))
         }
       } else {
         keyBuilder.castShadows(false)
@@ -688,7 +704,7 @@ internal class InteriorArtificialLightSystem(
       val effKelvin = (entry.kelvin - warmthShift.toInt()).coerceIn(1900, 8500)
       val rgb = InteriorLightExtractor.kelvinToLinearRgb(effKelvin)
       val baseLumens = (entry.lumens / 1000f) * 8200f * refD2
-      val keyIntensity = if (rig.fillLight != 0) baseLumens * 1.15f * power else baseLumens * power
+      val keyIntensity = if (rig.fillLight != 0) baseLumens * 1.22f * power else baseLumens * 1.12f * power
 
       lm.getInstance(rig.keyLight).takeIf { it != 0 }?.let { inst ->
         lm.setColor(inst, rgb[0], rgb[1], rgb[2])
@@ -699,7 +715,7 @@ internal class InteriorArtificialLightSystem(
       if (rig.fillLight != 0) {
         lm.getInstance(rig.fillLight).takeIf { it != 0 }?.let { fInst ->
           lm.setColor(fInst, rgb[0], rgb[1], rgb[2])
-          lm.setIntensity(fInst, (baseLumens * 0.10f * power).coerceAtLeast(0f))
+          lm.setIntensity(fInst, (baseLumens * 0.075f * power).coerceAtLeast(0f))
           lm.setPosition(fInst, entry.x, (entry.y + 0.08f).coerceAtMost(roomCeilingY - 0.06f), entry.z)
         }
       }

@@ -119,11 +119,12 @@ internal object AssetShowcasePlanner {
           ?: return
         val px = centerX + (c - (cols - 1) * 0.5f) * spacing + (rng.nextFloat() - 0.5f) * 0.5f * scale
         val pz = centerZ + (r - (rows - 1) * 0.5f) * spacing + (rng.nextFloat() - 0.5f) * 0.5f * scale
+        val groundedY = y - proto.localBaseY() * scale
         val inst = PlacedInstance(
           instanceId = UUID.randomUUID().toString(),
           assetId = uid,
           x = px,
-          y = y,
+          y = groundedY,
           z = pz,
           rotYDeg = rng.nextFloat() * 360f,
           scale = scale,

@@ -75,7 +75,9 @@ internal class VisualizationAssetLibrary(
     var restored = 0
     for (entry in saved) {
       if (!catalogRepo.contains(entry.assetId)) continue
-      spawnInstanceInternal(entry.instanceId, entry.assetId, entry.x, entry.y, entry.z, entry.rotYDeg, entry.scale, persist = false)
+      val proto = ensurePrototype(entry.assetId) ?: continue
+      val surfaceY = entry.y + proto.localBaseY() * entry.scale
+      spawnInstanceInternal(entry.instanceId, entry.assetId, entry.x, surfaceY, entry.z, entry.rotYDeg, entry.scale, persist = false)
       restored++
     }
     if (restored > 0) {
@@ -126,9 +128,8 @@ internal class VisualizationAssetLibrary(
 
   fun placeAt(assetId: String, x: Float, y: Float, z: Float, rotYDeg: Float = 0f, scale: Float? = null): Map<String, Any?>? {
     val resolvedScale = (scale ?: sceneStandardScale).coerceIn(0.15f, 20f)
-    val proto = ensurePrototype(assetId) ?: return null
-    val groundedY = y - proto.localBaseY() * resolvedScale
-    val inst = spawnInstanceInternal(UUID.randomUUID().toString(), assetId, x, groundedY, z, rotYDeg, resolvedScale, persist = true)
+    ensurePrototype(assetId) ?: return null
+    val inst = spawnInstanceInternal(UUID.randomUUID().toString(), assetId, x, y, z, rotYDeg, resolvedScale, persist = true)
       ?: return null
     selectedInstanceId = inst.instanceId
     recomputeBudgets(moving = false)
@@ -198,11 +199,17 @@ internal class VisualizationAssetLibrary(
 
   fun updateSelectedTransform(x: Float?, y: Float?, z: Float?, rotYDeg: Float?, scale: Float?, persist: Boolean): Map<String, Any?> {
     val item = selectedInstanceId?.let { placed[it] } ?: return getStateSnapshot()
+    val proto = prototypeLoader.getLoaded(item.assetId)
+    val surfaceY = proto?.localBaseY()?.let { item.y + it * item.scale }
     if (x != null && x.isFinite()) item.x = x
-    if (y != null && y.isFinite()) item.y = y
     if (z != null && z.isFinite()) item.z = z
     if (rotYDeg != null && rotYDeg.isFinite()) item.rotYDeg = normalizeDeg(rotYDeg)
-    if (scale != null && scale.isFinite()) item.scale = scale.coerceIn(0.15f, 20f)
+    if (scale != null && scale.isFinite()) {
+      item.scale = scale.coerceIn(0.15f, 20f)
+      // Vertical transform is intentionally locked to the current floor contact.
+      // Scaling keeps the same contact point instead of lifting or burying the asset.
+      if (surfaceY != null) item.y = surfaceY - proto.localBaseY() * item.scale
+    }
     renderSystem.applyTransform(item)
     syncSelectionRing()
     if (persist) placementStore.save(placed.values)
@@ -321,7 +328,11 @@ internal class VisualizationAssetLibrary(
     persist: Boolean,
   ): PlacedInstance? {
     val proto = ensurePrototype(assetId) ?: return null
-    val item = PlacedInstance(instanceId, assetId, x, y, z, rotYDeg, scale, boundingRadius = proto.boundingRadius)
+    val safeScale = scale.coerceIn(0.15f, 20f)
+    // All callers provide a surface Y. Convert it once to the transform origin using
+    // the actual prototype bounds, so GLB pivots above/below their mesh still touch floor.
+    val groundedY = y - proto.localBaseY() * safeScale
+    val item = PlacedInstance(instanceId, assetId, x, groundedY, z, rotYDeg, safeScale, boundingRadius = proto.boundingRadius)
     item.activeLod = renderSystem.computeInitialLod(proto, item)
     renderSystem.createEntityForLod(item, proto)
     placed[instanceId] = item

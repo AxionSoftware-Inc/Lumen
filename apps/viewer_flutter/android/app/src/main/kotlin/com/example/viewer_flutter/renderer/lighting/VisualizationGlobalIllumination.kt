@@ -40,6 +40,10 @@ internal class VisualizationGlobalIllumination(
   private var lastKey: String = ""
   private var lastAoKey: String = ""
 
+  fun invalidateIndirectLight() {
+    lastKey = ""
+  }
+
   /**
    * Updates the scene's [IndirectLight] with dynamic 3-band SH sky + ground
    * bounce irradiance while keeping [reflectionCubemap] for crisp 360° reflections.

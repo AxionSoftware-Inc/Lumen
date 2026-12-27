@@ -22,6 +22,15 @@ internal class MaterialChannelBridge(
     val touchController: VisualizationViewportTouchController
 
     fun applyMaterialChange(id: Int, preset: String?, finish: MaterialFinish? = null): Map<String, Any>?
+    fun createCustomMaterial(
+      name: String,
+      swatch: Int,
+      metallic: Float,
+      roughness: Float,
+      reflectance: Float,
+      clearCoat: Float,
+      emission: Float,
+    ): Map<String, Any>?
   }
 
   private val channel: MethodChannel? = messenger?.let {
@@ -39,6 +48,24 @@ internal class MaterialChannelBridge(
         "setMode" -> {
           host.touchController.setMaterialMode(call.arguments == true)
           result.success(null)
+        }
+        "create" -> {
+          val name = call.argument<String>("name")
+          val swatch = call.argument<Number>("swatch")?.toInt()
+          val metallic = call.argument<Number>("metallic")?.toFloat()
+          val roughness = call.argument<Number>("roughness")?.toFloat()
+          val reflectance = call.argument<Number>("reflectance")?.toFloat()
+          val clearCoat = call.argument<Number>("clearCoat")?.toFloat()
+          val emission = call.argument<Number>("emission")?.toFloat()
+          if (name == null || swatch == null || metallic == null || roughness == null ||
+            reflectance == null || clearCoat == null || emission == null
+          ) {
+            result.success(null)
+          } else {
+            result.success(host.createCustomMaterial(
+              name, swatch, metallic, roughness, reflectance, clearCoat, emission,
+            ))
+          }
         }
         "apply" -> {
           val id = call.argument<Int>("material")

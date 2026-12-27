@@ -308,7 +308,9 @@ internal class VisualizationSampleView(
       cameraRig = { cameraRig }, touchController = { touchController },
       assetLibrary = { assetLibrary }, mediaExporter = { mediaExporter },
       renderer = renderer, camera = camera, view = view,
-      onApplyMaterialChange = ::applyMaterialChange, onApplyModelTransform = ::applyModelTransform,
+      onApplyMaterialChange = ::applyMaterialChange, onCreateCustomMaterial = ::createCustomMaterial,
+      onSetHdri = ::setHdri,
+      onApplyModelTransform = ::applyModelTransform,
       onSetModelTransform = ::setModelTransform, onAfterModelTransformChange = ::afterModelTransformChange,
       onCaptureStudioPhoto = ::captureStudioPhoto,
       onSetLibraryPlaceMode = { assetId, multiStamp, browseMode, moveSelected ->
@@ -377,6 +379,28 @@ internal class VisualizationSampleView(
     frameScheduler.setSettleFrames(2)
     frameScheduler.requestRender()
     return applied
+  }
+
+  private fun createCustomMaterial(
+    name: String,
+    swatch: Int,
+    metallic: Float,
+    roughness: Float,
+    reflectance: Float,
+    clearCoat: Float,
+    emission: Float,
+  ): Map<String, Any>? = sample?.createCustomMaterial(
+    name, swatch, metallic, roughness, reflectance, clearCoat, emission,
+  )
+
+  private fun setHdri(id: String): Boolean {
+    val environmentChanged = environmentCoordinator.setHdri(id)
+    val lightingChanged = lightingDirector.setHdri(id)
+    if (environmentChanged || lightingChanged) {
+      frameScheduler.setSettleFrames(5)
+      frameScheduler.requestRender()
+    }
+    return environmentChanged && lightingChanged
   }
 
   private fun captureStudioPhoto(onComplete: (Result<Map<String, Any>>) -> Unit) {

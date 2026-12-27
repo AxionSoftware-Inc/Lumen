@@ -127,7 +127,9 @@ internal class PlantGenerator(
           else -> .22f
         }
         val overlapStart = if (i == 0) trunk else Node(trunk.x, trunk.y - 0.055f, trunk.z)
-        val trunkSides = if (lowDetail) 3 else 6
+        // Four sides are still extremely cheap for distant instances, but remove the
+        // obvious triangular trunk silhouette that reads as a low-poly placeholder.
+        val trunkSides = if (lowDetail) 4 else 6
         stem(overlapStart, joint, base * (1f - t) + .020f, base * (1f - t - 1f / count) + .020f, trunkSides)
         trunk = joint
         if (!conifer && splitNode == null && variant > 0 && t in 0.34f..0.52f) {
@@ -194,8 +196,8 @@ internal class PlantGenerator(
   }
 
   /**
-   * Volumetric 3D botanical sprig rosette: 5 arched leaf blades arranged in a 3D dome
-   * around the branch tip (zero flat billboard quads, 20 tris/rosette, lush silhouette).
+   * Volumetric 3D botanical sprig rosette: adaptive arched leaf blades arranged in a 3D dome
+   * around the branch tip (zero flat billboard quads, lightweight lush silhouette).
    */
   private fun leafRosette(base: Node, baseAngle: Float, size: Float) {
     val shade = (.76f + .34f * random.nextFloat()) * (0.94f + (variant % 3) * 0.055f)
@@ -211,9 +213,12 @@ internal class PlantGenerator(
     val green = baseG * shade
     val blue = baseB * shade
     val blades = when {
-      lowDetail -> 3
+      // Outer trees use four blades instead of three: +33% leaf silhouette coverage,
+      // while keeping the low-detail prototype comfortably below a heavy foliage pass.
+      lowDetail -> 4
       shrub -> 4
-      else -> 5
+      conifer -> 5
+      else -> 6
     }
     repeat(blades) { b ->
       val rot = baseAngle + b * (6.283185f / blades) + (random.nextFloat() - .5f) * .45f

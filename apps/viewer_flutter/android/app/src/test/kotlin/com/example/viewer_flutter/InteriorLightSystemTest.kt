@@ -144,5 +144,9 @@ class InteriorLightSystemTest {
     assertEquals(512, opts.mapSize)
     assertTrue(opts.stable)
     assertEquals(1, opts.shadowCascades)
+
+    val heroOpts = ShadowSystemModule.buildInteriorFixtureShadowOptions(6.5f, isHero = true)
+    assertEquals(1024, heroOpts.mapSize)
+    assertTrue(heroOpts.shadowBulbRadius < opts.shadowBulbRadius)
   }
 }

@@ -99,8 +99,7 @@ class VisualizationViewportOverlay extends StatelessWidget {
               unawaited(session.setInteriorLightsMode(m)),
           onToggleLightPlaceCategory: (c) =>
               unawaited(session.toggleInteriorLightPlaceCategory(c)),
-          onSetLightBrowseMode: (v) =>
-              unawaited(session.setLightBrowseMode(v)),
+          onSetLightBrowseMode: (v) => unawaited(session.setLightBrowseMode(v)),
           onAddLightAtCamera: (c) =>
               unawaited(session.addInteriorLightAtCamera(c)),
           onSelectInteriorLight: (id) =>
@@ -139,8 +138,7 @@ class VisualizationViewportOverlay extends StatelessWidget {
               unawaited(session.duplicateInteriorLight(id)),
           onDeleteInteriorLight: (id) =>
               unawaited(session.deleteInteriorLight(id)),
-          onClearUserLights: () =>
-              unawaited(session.clearUserInteriorLights()),
+          onClearUserLights: () => unawaited(session.clearUserInteriorLights()),
         ),
       ViewportInspector.materials => VisualizationMaterialPanel(
           key: materialShelfKey,
@@ -154,6 +152,7 @@ class VisualizationViewportOverlay extends StatelessWidget {
                 ),
           applying: session.applyingMaterial,
           onApply: session.applyMaterial,
+          onCreate: session.createCustomMaterial,
           onFinish: session.adjustMaterialFinish,
           onDragActivity: session.setMaterialDrag,
           error: session.materialError,

@@ -28,6 +28,7 @@ internal class LightingChannelBridge(
     fun onClayToggled(enabled: Boolean)
     fun onSettleAndRender(frames: Int)
     fun onRequestRender()
+    fun setHdri(id: String): Boolean
     fun setBackgroundCityEnabled(enabled: Boolean)
     fun configureBackgroundCity(heightScale: Float, roadsEnabled: Boolean, streetLightIntensity: Float)
     fun setLightPlaceMode(category: String?, browseMode: Boolean)
@@ -57,6 +58,8 @@ internal class LightingChannelBridge(
           val skyHaze = (args?.get("skyHaze") as? Number)?.toFloat() ?: 0.40f
           val skyWarmth = (args?.get("skyWarmth") as? Number)?.toFloat() ?: 0.50f
           val skyTint = args?.get("skyTint") as? String ?: "natural"
+          val hdri = args?.get("hdri") as? String ?: "procedural"
+          host.setHdri(hdri)
           host.lightingDirector.configureBuildingLights(
             density = (args?.get("buildingLightDensity") as? Number)?.toFloat(),
             intensity = (args?.get("buildingLightIntensity") as? Number)?.toFloat(),

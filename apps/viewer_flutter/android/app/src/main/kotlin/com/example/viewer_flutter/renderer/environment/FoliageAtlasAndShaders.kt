@@ -141,6 +141,15 @@ internal object FoliageAtlasAndShaders {
         base = mix(base, float3(0.78, 0.84, 0.92), up * frost * 0.82);
       }
 
+      // Subtle folded-leaf response. The generator gives each blade a raised centre
+      // ridge, so normal-based shading adds depth without another texture or mesh pass.
+      float3 leafNormal = normalize(getWorldGeometricNormalVector());
+      float topLight = smoothstep(0.58, 0.96, leafNormal.y);
+      float foldShade = 0.91 + 0.13 * topLight;
+      float microTone = 0.975 + 0.025 * sin(wp.x * 3.7 + wp.z * 4.1 + groveSeed * 5.2);
+      base *= foldShade * microTone;
+      base += float3(0.004, 0.010, 0.001) * (1.0 - topLight) * (0.35 + 0.65 * luma);
+
       material.baseColor = float4(base, 1.0);
       material.roughness = mix(0.64, 0.78, frost * 0.6);
       material.metallic = 0.0;

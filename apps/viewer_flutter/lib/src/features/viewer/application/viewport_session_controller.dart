@@ -175,8 +175,7 @@ class ViewportSessionController extends ViewerChangeNotifier {
   }
 
   Future<void> toggleInteriorLightPlaceCategory(String category) async {
-    final next =
-        _interiorLights.placingCategory == category ? null : category;
+    final next = _interiorLights.placingCategory == category ? null : category;
     await setInteriorLightPlaceCategory(next);
   }
 
@@ -455,6 +454,25 @@ class ViewportSessionController extends ViewerChangeNotifier {
       <String, Object?>{'material': selected.id, 'preset': preset},
       expectedSelection: selected.id,
     );
+  }
+
+  Future<String?> createCustomMaterial(Map<String, Object?> definition) async {
+    if (_viewId == null) return null;
+    final result = await _gateway.invokeMaterial('create', definition);
+    if (isDisposed || result == null) return null;
+    final id = result['id'] as String?;
+    final messages = await _gateway.getMaterialCatalog();
+    if (isDisposed) return id;
+    if (messages != null) {
+      _materialPresets = messages
+          .map(ViewportMaterialPreset.fromMessage)
+          .toList(growable: false);
+    }
+    notifyListeners();
+    if (id != null && _materialSelection != null) {
+      await applyMaterial(id);
+    }
+    return id;
   }
 
   void adjustMaterialFinish(Map<String, double> finish) {

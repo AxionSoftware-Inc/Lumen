@@ -7,6 +7,7 @@ import com.example.viewer_flutter.renderer.environment.VisualizationEnvironment
 import com.example.viewer_flutter.renderer.environment.VisualizationWaterReflection
 import com.example.viewer_flutter.renderer.environment.WindController
 import com.example.viewer_flutter.renderer.geometry.TexturedGltfAsset
+import com.example.viewer_flutter.renderer.lighting.VisualizationHdriCatalog
 import com.google.android.filament.Box
 import com.google.android.filament.Camera
 import com.google.android.filament.Engine
@@ -42,6 +43,9 @@ internal class SceneEnvironmentCoordinator(
 
   private var skybox: Skybox? = null
   private var skyboxTexture: Texture? = null
+  private var skyboxAsset: String? = null
+  private var assetReader: ((String) -> ByteBuffer)? = null
+  private var activeHdriId: String = VisualizationHdriCatalog.PROCEDURAL_ID
 
   fun initUnifiedEnvironment(
     rawBounds: Box,
@@ -71,9 +75,16 @@ internal class SceneEnvironmentCoordinator(
     readAsset: (String) -> ByteBuffer,
     onApplyInitialLighting: () -> Unit,
   ) {
+    assetReader = readAsset
+    if (activeHdriId != VisualizationHdriCatalog.PROCEDURAL_ID) {
+      setHdri(activeHdriId)
+      onApplyInitialLighting()
+      return
+    }
     if (exteriorEnvironment == null) {
       if (skybox == null) {
-        skyboxTexture = KTX1Loader.createTexture(engine, readAsset("envs/daylight/daylight_skybox.ktx"))
+        skyboxAsset = "envs/daylight/daylight_skybox.ktx"
+        skyboxTexture = KTX1Loader.createTexture(engine, readAsset(skyboxAsset!!))
         skybox = Skybox.Builder().environment(skyboxTexture!!).build(engine)
         scene.skybox = skybox
       }
@@ -81,6 +92,50 @@ internal class SceneEnvironmentCoordinator(
       exteriorEnvironment?.setProceduralSkyVisible(true)
       onApplyInitialLighting()
     }
+  }
+
+  /** Switches the visible environment between the procedural atmosphere and a bundled HDRI. */
+  fun setHdri(id: String): Boolean {
+    val reader = assetReader ?: return false
+    if (id != VisualizationHdriCatalog.PROCEDURAL_ID && VisualizationHdriCatalog.find(id) == null) {
+      return false
+    }
+    if (id == activeHdriId) return true
+
+    if (id == VisualizationHdriCatalog.PROCEDURAL_ID) {
+      exteriorEnvironment?.setProceduralSkyVisible(true)
+      if (skybox == null) {
+        skyboxAsset = "envs/daylight/daylight_skybox.ktx"
+        skyboxTexture = KTX1Loader.createTexture(engine, reader(skyboxAsset!!))
+        skybox = Skybox.Builder().environment(skyboxTexture!!).build(engine)
+      }
+      scene.skybox = skybox
+      activeHdriId = id
+      return true
+    }
+
+    val preset = VisualizationHdriCatalog.find(id) ?: return false
+    exteriorEnvironment?.setProceduralSkyVisible(false)
+    if (skyboxAsset != preset.skyboxAsset || skybox == null) {
+      clearSkybox()
+      skyboxAsset = preset.skyboxAsset
+      skyboxTexture = KTX1Loader.createTexture(engine, reader(preset.skyboxAsset))
+      skybox = Skybox.Builder().environment(skyboxTexture!!).build(engine)
+    }
+    scene.skybox = skybox
+    activeHdriId = id
+    return true
+  }
+
+  fun activeHdri(): String = activeHdriId
+
+  private fun clearSkybox() {
+    scene.skybox = null
+    skybox?.let(engine::destroySkybox)
+    skybox = null
+    skyboxTexture?.let(engine::destroyTexture)
+    skyboxTexture = null
+    skyboxAsset = null
   }
 
   fun setBackgroundCityEnabled(
@@ -207,10 +262,6 @@ internal class SceneEnvironmentCoordinator(
     backgroundCity = null
     exteriorEnvironment?.destroy()
     exteriorEnvironment = null
-    scene.skybox = null
-    skybox?.let { engine.destroySkybox(it) }
-    skybox = null
-    skyboxTexture?.let { engine.destroyTexture(it) }
-    skyboxTexture = null
+    clearSkybox()
   }
 }

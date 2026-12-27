@@ -50,6 +50,8 @@ internal class SceneLightingDirector(
   private val sunController = SunLightController(engine, scene, isExterior)
   private var ibl: IndirectLight? = null
   private var iblTexture: Texture? = null
+  private var environmentAssetReader: ((String) -> ByteBuffer)? = null
+  private var activeHdriId: String = VisualizationHdriCatalog.PROCEDURAL_ID
   private val buildingLighting = VisualizationBuildingLighting()
   private val lightingAnimator = VisualizationLightingAnimator()
   private val globalIllumination = VisualizationGlobalIllumination(engine, scene)
@@ -147,9 +149,13 @@ internal class SceneLightingDirector(
   }
 
   fun loadInitialEnvironmentLight(readAsset: (String) -> ByteBuffer): Float {
+    environmentAssetReader = readAsset
     // Use the clean outdoor daylight sky/horizon IBL so water and glass skyscrapers
     // reflect natural sky and clouds instead of a closed courtyard facade.
-    val daylight = KTX1Loader.createIndirectLight(engine, readAsset("envs/daylight/daylight_ibl.ktx"))
+    val daylight = KTX1Loader.createIndirectLight(
+      engine,
+      readAsset(checkNotNull(VisualizationHdriCatalog.find("daylight_hdr")).iblAsset),
+    )
     ibl = daylight.indirectLight
     iblTexture = daylight.cubemap
     val initialIblIntensity = if (isExterior) 55000f else 1600f
@@ -174,6 +180,38 @@ internal class SceneLightingDirector(
     }
     return initialIblIntensity
   }
+
+  /** Changes the reflection / IBL source while preserving the current sun and grading state. */
+  fun setHdri(id: String): Boolean {
+    if (id != VisualizationHdriCatalog.PROCEDURAL_ID && VisualizationHdriCatalog.find(id) == null) {
+      return false
+    }
+    if (id == activeHdriId) return true
+    val reader = environmentAssetReader ?: return false
+    val target = if (id == VisualizationHdriCatalog.PROCEDURAL_ID) {
+      VisualizationHdriCatalog.find("daylight_hdr")
+    } else {
+      VisualizationHdriCatalog.find(id)
+    } ?: return false
+    val next = runCatching {
+      KTX1Loader.createIndirectLight(engine, reader(target.iblAsset))
+    }.getOrElse {
+      Log.w("LumenSample", "Could not load HDRI ${target.id}", it)
+      return false
+    }
+
+    iblTexture?.let(engine::destroyTexture)
+    ibl?.let(engine::destroyIndirectLight)
+    ibl = next.indirectLight
+    iblTexture = next.cubemap
+    scene.indirectLight = ibl
+    activeHdriId = id
+    globalIllumination.invalidateIndirectLight()
+    lightingAnimator.currentState()?.let { renderLightingState(it, interactive = false) }
+    return true
+  }
+
+  fun activeHdri(): String = activeHdriId
 
   fun computeRoomBoundsIfInterior(asset: TexturedGltfAsset, rawBounds: Box): Box {
     if (isExterior) return rawBounds
@@ -333,7 +371,14 @@ internal class SceneLightingDirector(
     val environmentScale = if (isExterior) (1.0f - exteriorRoomEnclosure * 0.82f) else 0.045f
     val rawIbl = state.iblBaseIntensity * state.seasonIblScale * (0.11f + 0.89f * outdoorLight)
     if (isExterior) lastExteriorIblUnattenuated = rawIbl
-    val iblIntensity = rawIbl * environmentScale
+    val hdriExposure = if (activeHdriId == VisualizationHdriCatalog.PROCEDURAL_ID) {
+      1.0f
+    } else if (isExterior) {
+      1.15f
+    } else {
+      2.40f
+    }
+    val iblIntensity = rawIbl * environmentScale * hdriExposure
     val baseSensitivity = state.baseSensitivity
     fixtureGlow = state.fixtureGlowTarget
     lowSun = altitude in 0.0..20.0 && preset != "night" && cloudCover < .85f
@@ -384,13 +429,17 @@ internal class SceneLightingDirector(
     } else {
       val direct = 1f - 0.94f * cloudCover * cloudCover
       val skyGain = (0.06f + 0.94f * outdoorLight) * (1f - 0.22f * cloudCover)
-      interiorLightRig.setWindowShadowEnabled(shadowPlan.windowSpotCastShadows)
       artificialLights.updateMood(
         preset = preset,
         fixtureGlow = fixtureGlow,
         lampScale = buildingLighting.intensity,
         lampWarmth = buildingLighting.warmth,
         sunEntersPortal = shadowPlan.sunCastShadows,
+      )
+      val hasFixtures = artificialLights.hasActiveFixtures
+      interiorLightRig.setWindowShadowEnabled(
+        enabled = shadowPlan.windowSpotCastShadows,
+        secondaryEnabled = shadowPlan.windowSpotCastShadows && !(preset == "night" && hasFixtures),
       )
       interiorLightRig.updateMood(
         preset = preset,
@@ -401,7 +450,7 @@ internal class SceneLightingDirector(
         lampScale = buildingLighting.intensity,
         lampWarmth = buildingLighting.warmth,
         sunEntersPortal = shadowPlan.sunCastShadows,
-        hasDedicatedFixtureRig = artificialLights.hasActiveFixtures,
+        hasDedicatedFixtureRig = hasFixtures,
       )
       val nextSig =
         artificialLights.activeFixturePositions.size * 31 + artificialLights.activeShadowCasterCount
@@ -432,7 +481,6 @@ internal class SceneLightingDirector(
       lampWarmth = buildingLighting.warmth,
       hasDedicatedFixtureRig = !isExterior && artificialLights.hasActiveFixtures,
     )
-    exteriorEnv?.setProceduralSkyVisible(true)
     val baseSceneDistance = baseSceneDistanceProvider()
     if (interactive) {
       (scene.indirectLight ?: ibl)?.intensity = iblIntensity
@@ -449,7 +497,6 @@ internal class SceneLightingDirector(
         isExterior = isExterior,
       )
       if (giLight != null) {
-        ibl?.let { engine.destroyIndirectLight(it) }
         ibl = null
       } else {
         ibl?.intensity = iblIntensity
@@ -459,7 +506,7 @@ internal class SceneLightingDirector(
         enabled = true,
         radius = aoRadius,
         intensity = aoIntensity,
-        sunDirection = if (isExterior) sunController.direction else interiorLightRig.dominantLightDir,
+        sunDirection = effectiveSsctDirection(),
         sceneDistance = baseSceneDistance,
         isExterior = isExterior,
         motionTier = isInteractingOrPresenting() && studioExportQuality == 0,
@@ -668,12 +715,19 @@ internal class SceneLightingDirector(
       enabled = aoEnabled,
       radius = aoRadius,
       intensity = aoIntensity,
-      sunDirection = if (isExterior) sunController.direction else interiorLightRig.dominantLightDir,
+      sunDirection = effectiveSsctDirection(),
       sceneDistance = baseSceneDistanceProvider(),
       isExterior = isExterior,
       motionTier = motion && studioExportQuality == 0,
       studioQuality = studioExportQuality,
     )
+  }
+
+  private fun effectiveSsctDirection(): FloatArray = when {
+    isExterior -> sunController.direction
+    (lastLightingPreset == "night" || lastLightingPreset == "evening") && artificialLights.hasActiveFixtures ->
+      artificialLights.primaryFixtureDirection
+    else -> interiorLightRig.dominantLightDir
   }
 
   private var studioExportQuality: Int = 0 // 0=viewport, 1=video, 2=photo
@@ -689,7 +743,7 @@ internal class SceneLightingDirector(
       enabled = true,
       radius = aoRadius,
       intensity = aoIntensity,
-      sunDirection = if (isExterior) sunController.direction else interiorLightRig.dominantLightDir,
+      sunDirection = effectiveSsctDirection(),
       sceneDistance = baseSceneDistanceProvider(),
       isExterior = isExterior,
       motionTier = false,

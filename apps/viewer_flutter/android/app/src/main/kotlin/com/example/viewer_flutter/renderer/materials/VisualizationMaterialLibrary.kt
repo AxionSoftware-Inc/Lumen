@@ -1,5 +1,6 @@
 package com.example.viewer_flutter.renderer.materials
 
+import android.content.SharedPreferences
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.util.Log
@@ -17,40 +18,98 @@ import java.util.Locale
 import kotlin.math.max
 import kotlin.math.pow
 import kotlin.math.roundToInt
+import org.json.JSONArray
+import org.json.JSONObject
+
+internal data class MaterialTuning(
+  val reflectance: Float = 0.5f,
+  val clearCoat: Float = 0f,
+  val emission: Float = 0f,
+  val opacity: Float = 1f,
+)
+
+internal interface MaterialDefinition {
+  val id: String
+  val title: String
+  val swatch: Int
+  val pattern: Float
+  val roughness: Float
+  val metallic: Float
+  val optical: OpticalSurface?
+  val textureMeters: Float?
+  val group: String
+  val tuning: MaterialTuning
+}
 
 internal enum class ViewportMaterial(
-  val id: String,
-  val title: String,
-  val swatch: Int,
-  val pattern: Float,
-  val roughness: Float,
-  val metallic: Float = 0f,
-  val optical: OpticalSurface? = null,
-  val textureMeters: Float? = null,
-) {
+  override val id: String,
+  override val title: String,
+  override val swatch: Int,
+  override val pattern: Float,
+  override val roughness: Float,
+  override val metallic: Float = 0f,
+  override val optical: OpticalSurface? = null,
+  override val textureMeters: Float? = null,
+  override val tuning: MaterialTuning = MaterialTuning(),
+) : MaterialDefinition {
   OAK("oak", "Eman", 0xa8794c, 1f, 0.43f, textureMeters = 1.2f),
+  WALNUT("walnut", "Yong‘oq yog‘ochi", 0x704127, 1f, 0.34f,
+    tuning = MaterialTuning(reflectance = 0.42f, clearCoat = 0.10f)),
   CONCRETE("concrete", "Beton", 0xacadab, 0f, 0.82f, textureMeters = 1.805f),
   LIMESTONE("limestone", "Tosh plitka", 0xc5b497, 2f, 0.64f, textureMeters = 3.17f),
+  MARBLE("marble", "Oq marmar", 0xd9d5ca, 2f, 0.22f,
+    tuning = MaterialTuning(reflectance = 0.48f, clearCoat = 0.08f)),
+  TRAVERTINE("travertine", "Travertin", 0xb89d7b, 2f, 0.58f),
+  PLASTER("plaster", "Ohak suvoq", 0xd8d0c2, 0f, 0.92f),
   CERAMIC("ceramic", "Keramika", 0xdedfd9, 3f, 0.23f, textureMeters = 2f),
   ASPHALT("asphalt", "Asfalt", 0x49484a, 0f, 0.83f, textureMeters = 2.05f),
   BRICK("brick", "G‘isht", 0x9a523a, 2f, 0.80f, textureMeters = 3f),
   STEEL("steel", "Po‘lat", 0xcfd6dc, 4f, 0.34f, 0.72f),
+  BRUSHED_ALUMINUM("brushed_aluminum", "Cho‘tkalangan alyuminiy", 0xb8c0c5, 4f, 0.24f, 0.92f,
+    tuning = MaterialTuning(reflectance = 0.52f)),
+  PAINTED_METAL("painted_metal", "Bo‘yalgan metall", 0x344a62, 4f, 0.29f, 0.68f,
+    tuning = MaterialTuning(reflectance = 0.44f, clearCoat = 0.28f)),
   BRONZE("bronze", "Bronza", 0xba8958, 4f, 0.28f, 1f),
+  BRASS("brass", "Latun", 0xc18b42, 4f, 0.20f, 1f,
+    tuning = MaterialTuning(reflectance = 0.50f, clearCoat = 0.12f)),
+  FABRIC("fabric", "Mato", 0x8c7770, 0f, 0.98f),
+  RUBBER("rubber", "Rezina", 0x242628, 0f, 0.88f),
   GLASS("glass", "Shaffof shisha", 0xafceda, 0f, 0f, optical = OpticalSurface.GLASS),
   FROSTED("frosted", "Xira shisha", 0xc2d7d9, 0f, 0f, optical = OpticalSurface.FROSTED_GLASS),
   WATER("water", "Suv", 0x468da2, 0f, 0f, optical = OpticalSurface.WATER);
 
   fun texturePath(map: String) = "assets/visualization/materials/${id}_$map.jpg"
 
-  val group get() = when {
+  override val group get() = when {
     optical != null -> "Suv va shisha"
+    id in setOf("oak", "walnut") -> "Yog‘och"
+    id in setOf("fabric") -> "Tekstil"
     metallic > 0f -> "Metall"
-    this == OAK -> "Yog‘och"
     else -> "Tosh va qoplama"
   }
 
   companion object {
-    fun catalog(): List<Map<String, Any>> = entries.map {
+    private const val CUSTOM_PREFS_KEY = "lumen_custom_materials_v1"
+    private val custom = linkedMapOf<String, CustomMaterialDefinition>()
+    private var customPreferences: SharedPreferences? = null
+    private var customLoaded = false
+
+    fun loadCustomMaterials(preferences: SharedPreferences?) {
+      if (preferences == null || customLoaded && customPreferences === preferences) return
+      customPreferences = preferences
+      custom.clear()
+      runCatching {
+        val json = preferences.getString(CUSTOM_PREFS_KEY, null) ?: return@runCatching
+        val array = JSONArray(json)
+        for (index in 0 until array.length()) {
+          val item = array.optJSONObject(index) ?: continue
+          CustomMaterialDefinition.fromJson(item)?.let { custom[it.id] = it }
+        }
+      }
+      customLoaded = true
+    }
+
+    fun catalog(): List<Map<String, Any>> = (entries.map {
       buildMap {
         put("id", it.id)
         put("title", it.title)
@@ -58,9 +117,47 @@ internal enum class ViewportMaterial(
         put("group", it.group)
         if (it.textureMeters != null) put("preview", it.texturePath("color"))
       }
+    } + custom.values.map { it.toCatalogMap() })
+
+    fun find(id: String): MaterialDefinition? = entries.firstOrNull { it.id == id } ?: custom[id]
+
+    fun createCustom(
+      name: String,
+      swatch: Int,
+      metallic: Float,
+      roughness: Float,
+      reflectance: Float,
+      clearCoat: Float,
+      emission: Float,
+      pattern: Float = 0f,
+    ): CustomMaterialDefinition {
+      val cleanName = name.trim().ifEmpty { "Yangi material" }.take(48)
+      val id = "custom_${System.currentTimeMillis()}_${cleanName.lowercase(Locale.ROOT)
+        .replace(Regex("[^a-z0-9]+"), "_").trim('_').take(18)}"
+      val value = CustomMaterialDefinition(
+        id = id,
+        title = cleanName,
+        swatch = swatch and 0xffffff,
+        pattern = pattern.coerceIn(0f, 4f),
+        roughness = roughness.coerceIn(0.02f, 1f),
+        metallic = metallic.coerceIn(0f, 1f),
+        tuning = MaterialTuning(
+          reflectance = reflectance.coerceIn(0f, 1f),
+          clearCoat = clearCoat.coerceIn(0f, 1f),
+          emission = emission.coerceIn(0f, 2f),
+        ),
+      )
+      custom[id] = value
+      persistCustomMaterials()
+      return value
     }
 
-    fun find(id: String) = entries.firstOrNull { it.id == id }
+    private fun persistCustomMaterials() {
+      val preferences = customPreferences ?: return
+      val array = JSONArray()
+      custom.values.forEach { array.put(it.toJson()) }
+      preferences.edit().putString(CUSTOM_PREFS_KEY, array.toString()).apply()
+    }
 
     private val materialWords = Regex("[\\p{L}]+")
     private val concreteNames = setOf("concrete", "beton")
@@ -181,8 +278,60 @@ internal enum class ViewportMaterial(
           .uniformParameter(MaterialBuilder.UniformType.FLOAT, "roughness")
           .uniformParameter(MaterialBuilder.UniformType.FLOAT, "metallic")
           .uniformParameter(MaterialBuilder.UniformType.FLOAT, "pattern")
+          .uniformParameter(MaterialBuilder.UniformType.FLOAT4, "materialTuning")
       }
       return builder.material(if (scanned) SCANNED_SHADER else PBR_SHADER).build(featureLevel)
+    }
+  }
+}
+
+internal data class CustomMaterialDefinition(
+  override val id: String,
+  override val title: String,
+  override val swatch: Int,
+  override val pattern: Float,
+  override val roughness: Float,
+  override val metallic: Float,
+  override val tuning: MaterialTuning,
+) : MaterialDefinition {
+  override val optical: OpticalSurface? = null
+  override val textureMeters: Float? = null
+  override val group: String = "Mening materiallarim"
+
+  fun toCatalogMap(): Map<String, Any> = mapOf(
+    "id" to id,
+    "title" to title,
+    "swatch" to swatch,
+    "group" to group,
+    "custom" to true,
+  )
+
+  fun toJson() = JSONObject().apply {
+    put("id", id); put("title", title); put("swatch", swatch)
+    put("pattern", pattern.toDouble()); put("roughness", roughness.toDouble())
+    put("metallic", metallic.toDouble())
+    put("reflectance", tuning.reflectance.toDouble())
+    put("clearCoat", tuning.clearCoat.toDouble())
+    put("emission", tuning.emission.toDouble())
+  }
+
+  companion object {
+    fun fromJson(json: JSONObject): CustomMaterialDefinition? {
+      val id = json.optString("id").takeIf { it.startsWith("custom_") } ?: return null
+      val title = json.optString("title", "Yangi material")
+      return CustomMaterialDefinition(
+        id = id,
+        title = title,
+        swatch = json.optInt("swatch", 0xb8a58a) and 0xffffff,
+        pattern = json.optDouble("pattern", 0.0).toFloat().coerceIn(0f, 4f),
+        roughness = json.optDouble("roughness", 0.6).toFloat().coerceIn(0.02f, 1f),
+        metallic = json.optDouble("metallic", 0.0).toFloat().coerceIn(0f, 1f),
+        tuning = MaterialTuning(
+          reflectance = json.optDouble("reflectance", 0.5).toFloat().coerceIn(0f, 1f),
+          clearCoat = json.optDouble("clearCoat", 0.0).toFloat().coerceIn(0f, 1f),
+          emission = json.optDouble("emission", 0.0).toFloat().coerceIn(0f, 2f),
+        ),
+      )
     }
   }
 }
@@ -206,17 +355,19 @@ internal class VisualizationMaterialLibrary(
   private val engine: Engine,
   private val optics: VisualizationOptics,
   private val openAsset: ((String) -> InputStream)?,
+  private val preferences: SharedPreferences? = null,
 ) {
+  init { ViewportMaterial.loadCustomMaterials(preferences) }
   private var material: Material? = null
   private var scannedMaterial: Material? = null
   private data class TextureSet(val color: Texture, val normal: Texture, val arm: Texture)
   private val packs = mutableMapOf<ViewportMaterial, TextureSet>()
-  private val defaults = mutableMapOf<ViewportMaterial, MaterialInstance>()
+  private val defaults = mutableMapOf<MaterialDefinition, MaterialInstance>()
   private val sampler = TextureSampler(
     TextureSampler.MinFilter.LINEAR_MIPMAP_LINEAR, TextureSampler.MagFilter.LINEAR, TextureSampler.WrapMode.REPEAT,
   ).apply { anisotropy = 2f }
 
-  fun instance(preset: ViewportMaterial, finish: MaterialFinish): MaterialInstance? {
+  fun instance(preset: MaterialDefinition, finish: MaterialFinish): MaterialInstance? {
     preset.optical?.let { return optics.instance(it) }
     if (finish == MaterialFinish()) defaults[preset]?.let { return it }
     return createInstance(preset, finish)?.also {
@@ -224,12 +375,12 @@ internal class VisualizationMaterialLibrary(
     }
   }
 
-  fun release(instance: MaterialInstance, preset: ViewportMaterial, finish: MaterialFinish) {
+  fun release(instance: MaterialInstance, preset: MaterialDefinition, finish: MaterialFinish) {
     if (preset.optical == null && finish != MaterialFinish()) engine.destroyMaterialInstance(instance)
   }
 
-  private fun createInstance(preset: ViewportMaterial, finish: MaterialFinish): MaterialInstance? {
-    if (preset.textureMeters != null && openAsset != null) {
+  private fun createInstance(preset: MaterialDefinition, finish: MaterialFinish): MaterialInstance? {
+    if (preset is ViewportMaterial && preset.textureMeters != null && openAsset != null) {
       scannedInstance(preset, finish)?.let { return it }
     }
     val surface = material ?: compile(scanned = false)?.also { material = it } ?: return null
@@ -242,6 +393,13 @@ internal class VisualizationMaterialLibrary(
       setParameter("roughness", preset.roughness)
       setParameter("metallic", preset.metallic)
       setParameter("pattern", preset.pattern)
+      setParameter(
+        "materialTuning",
+        preset.tuning.reflectance,
+        preset.tuning.clearCoat,
+        preset.tuning.emission,
+        preset.tuning.opacity,
+      )
       setFinish(finish)
     }
   }
@@ -486,5 +644,9 @@ private const val PBR_SHADER = """
     material.roughness = clamp(materialParams.roughness + materialParams.finish.z +
       (1.0 - pattern.x) * 0.13, 0.05, 1.0);
     material.metallic = materialParams.metallic;
+    material.reflectance = materialParams.materialTuning.x;
+    material.clearCoat = materialParams.materialTuning.y;
+    material.clearCoatRoughness = clamp(materialParams.roughness + 0.08, 0.05, 1.0);
+    material.emissive = float4(materialParams.albedo * materialParams.materialTuning.z, 0.0);
   }
 """

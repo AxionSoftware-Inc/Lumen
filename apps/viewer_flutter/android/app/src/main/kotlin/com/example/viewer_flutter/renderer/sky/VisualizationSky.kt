@@ -488,10 +488,21 @@ private const val PROCEDURAL_SKY_SHADER = """
       highp float radius = length(cross(ray, materialParams.sun));
       highp float aa = max(fwidth(radius), 0.00025);
       float disk = 1.0 - smoothstep(0.0135 - aa, 0.0155 + aa, radius);
-      float limb = mix(0.75, 1.0, 1.0 - clamp(radius / 0.0155, 0.0, 1.0));
-      float corona = exp(-radius * 26.0) * 1.45 + exp(-radius * 9.0) * 0.28;
-      sunDiskGlow = (14.0 * disk * limb + corona) * smoothstep(-0.004, 0.012, ray.y) * sunVis;
-      sky += sunColor * sunDiskGlow;
+      float diskRadius = clamp(radius / 0.0155, 0.0, 1.0);
+      // Limb darkening: the solar edge is slightly dimmer and warmer than the white-hot core.
+      float centreProfile = sqrt(max(0.0, 1.0 - diskRadius * diskRadius));
+      float limb = 0.70 + 0.30 * centreProfile;
+      float coreMix = 1.0 - smoothstep(0.08, 0.78, diskRadius);
+      float3 coreColor = mix(sunColor, float3(1.0, 0.985, 0.92), 0.58);
+      float3 rimColor = mix(sunColor, float3(1.0, 0.48, 0.12), 0.12 + 0.24 * lowSun);
+      float3 diskColor = mix(rimColor, coreColor, coreMix);
+      // Two corona scales keep the disk from reading as a flat white decal on mobile.
+      float tightCorona = exp(-radius * 42.0) * (0.48 + 0.22 * haze);
+      float wideCorona = exp(-radius * 13.0) * (0.11 + 0.12 * haze);
+      sunDiskGlow = (14.0 * disk * limb + tightCorona + wideCorona) *
+        smoothstep(-0.004, 0.012, ray.y) * sunVis;
+      sky += diskColor * (14.0 * disk * limb) * smoothstep(-0.004, 0.012, ray.y) * sunVis;
+      sky += sunColor * (tightCorona + wideCorona) * smoothstep(-0.004, 0.012, ray.y) * sunVis;
     }
     float3 tint = mix(float3(1.0), materialParams.skyTint.rgb, materialParams.skyTint.a);
     sky *= tint;

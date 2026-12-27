@@ -81,6 +81,7 @@ class VisualizationMaterialPanel extends StatefulWidget {
     required this.selection,
     required this.applying,
     required this.onApply,
+    required this.onCreate,
     required this.onFinish,
     required this.onDragActivity,
     this.error,
@@ -90,6 +91,7 @@ class VisualizationMaterialPanel extends StatefulWidget {
   final VisualizationMaterialSelection? selection;
   final bool applying;
   final ValueChanged<String?> onApply;
+  final Future<String?> Function(Map<String, Object?> definition) onCreate;
   final ValueChanged<Map<String, double>> onFinish;
   final ValueChanged<bool> onDragActivity;
   final String? error;
@@ -123,6 +125,18 @@ class _VisualizationMaterialPanelState
           crossAxisAlignment: CrossAxisAlignment.start,
           mainAxisSize: MainAxisSize.min,
           children: [
+            SizedBox(
+              width: double.infinity,
+              child: OutlinedButton.icon(
+                onPressed: widget.applying ? null : _openCreateMaterial,
+                icon: const Icon(Icons.add_rounded, size: 18),
+                label: const Text('Yangi parametrik material'),
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: ViewportStyle.accent,
+                  side: const BorderSide(color: ViewportStyle.accent),
+                ),
+              ),
+            ),
             if (selected == null)
               const Text(
                 'Materialni model yuzasiga sudrab tashlang.',
@@ -219,6 +233,16 @@ class _VisualizationMaterialPanelState
     );
   }
 
+  Future<void> _openCreateMaterial() async {
+    FocusScope.of(context).unfocus();
+    final definition = await showDialog<Map<String, Object?>>(
+      context: context,
+      builder: (_) => const _CreateMaterialDialog(),
+    );
+    if (!mounted || definition == null) return;
+    await widget.onCreate(definition);
+  }
+
   Widget _draggable(VisualizationMaterialPreset preset,
       VisualizationMaterialSelection? selected) {
     return Draggable<VisualizationMaterialPreset>(
@@ -244,6 +268,183 @@ class _VisualizationMaterialPanelState
             ? null
             : () => widget.onApply(preset.id),
       ),
+    );
+  }
+}
+
+class _CreateMaterialDialog extends StatefulWidget {
+  const _CreateMaterialDialog();
+
+  @override
+  State<_CreateMaterialDialog> createState() => _CreateMaterialDialogState();
+}
+
+class _CreateMaterialDialogState extends State<_CreateMaterialDialog> {
+  final _name = TextEditingController(text: 'Mening materialim');
+  final _hex = TextEditingController(text: '#B8A58A');
+  Color _color = const Color(0xffb8a58a);
+  double _metallic = 0.0;
+  double _roughness = 0.55;
+  double _reflectance = 0.5;
+  double _clearCoat = 0.0;
+  double _emission = 0.0;
+  double _pattern = 0.0;
+
+  @override
+  void dispose() {
+    _name.dispose();
+    _hex.dispose();
+    super.dispose();
+  }
+
+  void _setColor(Color color) {
+    setState(() {
+      _color = color;
+      _hex.text =
+          '#${(color.toARGB32() & 0xffffff).toRadixString(16).padLeft(6, '0').toUpperCase()}';
+    });
+  }
+
+  void _parseHex(String raw) {
+    final value = raw.trim().replaceFirst('#', '');
+    final parsed =
+        int.tryParse(value.length == 6 ? 'ff$value' : value, radix: 16);
+    if (parsed == null || value.length != 6) return;
+    setState(() => _color = Color(parsed));
+  }
+
+  Widget _slider(String label, double value, double min, double max,
+      ValueChanged<double> onChanged) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text('$label  ${value.toStringAsFixed(2)}',
+            style: const TextStyle(color: ViewportStyle.text, fontSize: 12)),
+        Slider(value: value, min: min, max: max, onChanged: onChanged),
+      ],
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      backgroundColor: ViewportStyle.panel,
+      title: const Text('Parametrik material',
+          style: TextStyle(color: Colors.white, fontWeight: FontWeight.w700)),
+      content: SizedBox(
+        width: 420,
+        child: SingleChildScrollView(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              TextField(
+                controller: _name,
+                style: const TextStyle(color: Colors.white),
+                decoration: const InputDecoration(labelText: 'Material nomi'),
+              ),
+              const SizedBox(height: 12),
+              Row(
+                children: [
+                  Container(
+                    width: 34,
+                    height: 34,
+                    decoration: BoxDecoration(
+                      color: _color,
+                      borderRadius: BorderRadius.circular(8),
+                      border: Border.all(color: Colors.white54),
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: TextField(
+                      controller: _hex,
+                      onChanged: _parseHex,
+                      style: const TextStyle(color: Colors.white),
+                      decoration: const InputDecoration(
+                        labelText: 'Rang (HEX)',
+                        hintText: '#B8A58A',
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 8),
+              Wrap(
+                spacing: 7,
+                children: [
+                  for (final color in const [
+                    Color(0xffb8a58a),
+                    Color(0xffd8d9d5),
+                    Color(0xff374452),
+                    Color(0xff8f3e2e),
+                    Color(0xff315c68),
+                    Color(0xffc79b52),
+                  ])
+                    InkWell(
+                      onTap: () => _setColor(color),
+                      borderRadius: BorderRadius.circular(20),
+                      child: CircleAvatar(radius: 13, backgroundColor: color),
+                    ),
+                ],
+              ),
+              const SizedBox(height: 12),
+              DropdownButtonFormField<double>(
+                initialValue: _pattern,
+                dropdownColor: ViewportStyle.panel,
+                style: const TextStyle(color: Colors.white),
+                decoration: const InputDecoration(labelText: 'Sirt naqshi'),
+                items: const [
+                  DropdownMenuItem(
+                      value: 0, child: Text('Beton / tabiiy donador')),
+                  DropdownMenuItem(value: 1, child: Text('Yog‘och tolasi')),
+                  DropdownMenuItem(value: 2, child: Text('Tosh teksturasi')),
+                  DropdownMenuItem(value: 3, child: Text('Plitka')),
+                  DropdownMenuItem(value: 4, child: Text('Metall brush')),
+                ],
+                onChanged: (value) => setState(() => _pattern = value ?? 0),
+              ),
+              const SizedBox(height: 8),
+              _slider('Metallik', _metallic, 0, 1,
+                  (value) => setState(() => _metallic = value)),
+              _slider('G‘adir-budurlik', _roughness, .02, 1,
+                  (value) => setState(() => _roughness = value)),
+              _slider('Specular / aks', _reflectance, 0, 1,
+                  (value) => setState(() => _reflectance = value)),
+              _slider('Clearcoat / lak', _clearCoat, 0, 1,
+                  (value) => setState(() => _clearCoat = value)),
+              _slider('Emissive / yoritish', _emission, 0, 2,
+                  (value) => setState(() => _emission = value)),
+              const Padding(
+                padding: EdgeInsets.only(top: 4),
+                child: Text(
+                  'Material yaratilgach tanlangan yuzaga avtomatik qo‘llanadi. Naqsh masshtabi va relyefini material panelidan keyin ham sozlash mumkin.',
+                  style: TextStyle(color: ViewportStyle.muted, fontSize: 11),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('Bekor qilish'),
+        ),
+        FilledButton.icon(
+          onPressed: () => Navigator.pop(context, <String, Object?>{
+            'name': _name.text.trim(),
+            'swatch': _color.toARGB32() & 0xffffff,
+            'pattern': _pattern,
+            'metallic': _metallic,
+            'roughness': _roughness,
+            'reflectance': _reflectance,
+            'clearCoat': _clearCoat,
+            'emission': _emission,
+          }),
+          icon: const Icon(Icons.check_rounded),
+          label: const Text('Yaratish'),
+        ),
+      ],
     );
   }
 }

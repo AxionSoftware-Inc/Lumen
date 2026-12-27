@@ -41,6 +41,8 @@ internal fun buildViewportChannelBridge(
   camera: Camera,
   view: View,
   onApplyMaterialChange: (Int, String?, MaterialFinish?) -> Map<String, Any>?,
+  onCreateCustomMaterial: (String, Int, Float, Float, Float, Float, Float) -> Map<String, Any>?,
+  onSetHdri: (String) -> Boolean,
   onApplyModelTransform: (Float, Float, Float, Float) -> Unit,
   onSetModelTransform: (Float, Float, Float, Float, Boolean) -> Map<String, Any>,
   onAfterModelTransformChange: () -> Unit,
@@ -64,6 +66,7 @@ internal fun buildViewportChannelBridge(
       frameScheduler.requestRender()
     }
     override fun onRequestRender() = frameScheduler.requestRender()
+    override fun setHdri(id: String): Boolean = onSetHdri(id)
     override fun setBackgroundCityEnabled(enabled: Boolean) {
       environmentCoordinator.setBackgroundCityEnabled(enabled, isDisposed()) {
         lightingDirector().syncBackgroundCity(it)
@@ -98,6 +101,17 @@ internal fun buildViewportChannelBridge(
     override val touchController: VisualizationViewportTouchController get() = touchController()
     override fun applyMaterialChange(id: Int, preset: String?, finish: MaterialFinish?): Map<String, Any>? =
       onApplyMaterialChange(id, preset, finish)
+    override fun createCustomMaterial(
+      name: String,
+      swatch: Int,
+      metallic: Float,
+      roughness: Float,
+      reflectance: Float,
+      clearCoat: Float,
+      emission: Float,
+    ): Map<String, Any>? = onCreateCustomMaterial(
+      name, swatch, metallic, roughness, reflectance, clearCoat, emission,
+    )
   }
 
   val navigationHost = object : NavigationChannelBridge.Host {

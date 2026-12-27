@@ -78,7 +78,7 @@ internal class TexturedGltfAsset private constructor(
     private set
   private val waterEntities = mutableSetOf<Int>()
   private val optics = VisualizationOptics(engine)
-  private val materialLibrary = VisualizationMaterialLibrary(engine, optics, openMaterialAsset)
+  private val materialLibrary = VisualizationMaterialLibrary(engine, optics, openMaterialAsset, materialPreferences)
   private val autoFacade = VisualizationAutoFacade(engine)
   private val autoInterior = VisualizationAutoInterior(engine)
   private val materialEnhancement = VisualizationMaterialEnhancementLibrary(engine)
@@ -410,6 +410,18 @@ internal class TexturedGltfAsset private constructor(
       shadowProxy.afterMaterialChange()
     }
   }
+
+  fun createCustomMaterial(
+    name: String,
+    swatch: Int,
+    metallic: Float,
+    roughness: Float,
+    reflectance: Float,
+    clearCoat: Float,
+    emission: Float,
+  ): Map<String, Any>? = materialEditor?.createCustomMaterial(
+    name, swatch, metallic, roughness, reflectance, clearCoat, emission,
+  )
 
   fun setPlanarReflection(texture: Texture?) = optics.setPlanarReflection(texture, waterPlane?.height ?: 0f)
 

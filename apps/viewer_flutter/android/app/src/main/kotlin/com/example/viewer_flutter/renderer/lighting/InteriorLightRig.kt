@@ -44,6 +44,7 @@ internal class InteriorLightRig(
   private var primaryIsSkylight: Boolean = false
 
   private var windowShadowEnabled = true
+  private var secondaryWindowShadowEnabled = true
 
   val hasPortals: Boolean
     get() = installedPortals.isNotEmpty()
@@ -257,16 +258,20 @@ internal class InteriorLightRig(
     }
   }
 
-  fun setWindowShadowEnabled(enabled: Boolean) {
-    if (windowShadowEnabled == enabled) return
-    windowShadowEnabled = enabled
-    if (windowSpot != 0) {
-      val inst = engine.lightManager.getInstance(windowSpot)
-      if (inst != 0) engine.lightManager.setShadowCaster(inst, enabled)
+  fun setWindowShadowEnabled(enabled: Boolean, secondaryEnabled: Boolean = enabled) {
+    if (windowShadowEnabled != enabled) {
+      windowShadowEnabled = enabled
+      if (windowSpot != 0) {
+        val inst = engine.lightManager.getInstance(windowSpot)
+        if (inst != 0) engine.lightManager.setShadowCaster(inst, enabled)
+      }
     }
-    if (windowSpot2 != 0) {
-      val inst2 = engine.lightManager.getInstance(windowSpot2)
-      if (inst2 != 0) engine.lightManager.setShadowCaster(inst2, enabled)
+    if (secondaryWindowShadowEnabled != secondaryEnabled) {
+      secondaryWindowShadowEnabled = secondaryEnabled
+      if (windowSpot2 != 0) {
+        val inst2 = engine.lightManager.getInstance(windowSpot2)
+        if (inst2 != 0) engine.lightManager.setShadowCaster(inst2, secondaryEnabled)
+      }
     }
   }
 
@@ -384,7 +389,8 @@ internal class InteriorLightRig(
         if (ceilInst != 0) lm.setIntensity(ceilInst, 0f)
       }
       "evening" -> {
-        setWindow(0.52f, 0.66f, 1.0f, 38000f * d2, winAim, spreadScale = 0.46f)
+        val winIntensity = if (hasDedicatedFixtureRig) 20000f * d2 else 38000f * d2
+        setWindow(0.52f, 0.66f, 1.0f, winIntensity, winAim, spreadScale = 0.46f)
         val fillScale = if (hasDedicatedFixtureRig) 0.025f else 1.0f
         if (keyInst != 0) {
           lm.setDirection(keyInst, keyAim[0], keyAim[1], keyAim[2])
@@ -397,7 +403,8 @@ internal class InteriorLightRig(
         }
       }
       "night" -> {
-        setWindow(0.34f, 0.48f, 0.92f, 18000f * d2, winAim, spreadScale = 0.46f)
+        val winIntensity = if (hasDedicatedFixtureRig) 7500f * d2 else 18000f * d2
+        setWindow(0.34f, 0.48f, 0.92f, winIntensity, winAim, spreadScale = if (hasDedicatedFixtureRig) 0.0f else 0.46f)
         val fillScale = if (hasDedicatedFixtureRig) 0.015f else 1.0f
         if (keyInst != 0) {
           lm.setDirection(keyInst, keyAim[0], keyAim[1], keyAim[2])

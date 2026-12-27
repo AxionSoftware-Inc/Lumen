@@ -18,6 +18,7 @@ class ViewportLighting {
   double haze = .40;
   double skyWarmth = .50;
   String tint = 'natural';
+  String hdri = 'procedural';
   double windStrength = .38;
   double windDirection = 48;
   double windGustiness = .55;
@@ -52,6 +53,7 @@ class ViewportLighting {
         'skyHaze': haze,
         'skyWarmth': skyWarmth,
         'skyTint': tint,
+        'hdri': hdri,
         'buildingLightDensity': lightDensity,
         'buildingLightIntensity': lightIntensity,
         'buildingLightWarmth': lightWarmth,

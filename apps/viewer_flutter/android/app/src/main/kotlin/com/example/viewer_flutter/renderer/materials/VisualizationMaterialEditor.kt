@@ -27,7 +27,7 @@ internal class VisualizationMaterialEditor(
     val primitive: VisualizationGlbMaterials.Primitive,
     val original: MaterialInstance,
   )
-  private data class Applied(val preset: ViewportMaterial, val finish: MaterialFinish, val instance: MaterialInstance)
+  private data class Applied(val preset: MaterialDefinition, val finish: MaterialFinish, val instance: MaterialInstance)
 
   private val renderables = engine.renderableManager
   private val entities = mutableMapOf<Int, List<Slot>>()
@@ -114,6 +114,27 @@ internal class VisualizationMaterialEditor(
     return selection(id)
   }
 
+  fun createCustomMaterial(
+    name: String,
+    swatch: Int,
+    metallic: Float,
+    roughness: Float,
+    reflectance: Float,
+    clearCoat: Float,
+    emission: Float,
+  ): Map<String, Any> {
+    val material = ViewportMaterial.createCustom(
+      name = name,
+      swatch = swatch,
+      metallic = metallic,
+      roughness = roughness,
+      reflectance = reflectance,
+      clearCoat = clearCoat,
+      emission = emission,
+    )
+    return material.toCatalogMap()
+  }
+
   private fun selection(id: Int): Map<String, Any> {
     val slots = groups.getValue(id)
     return buildMap {
@@ -132,7 +153,7 @@ internal class VisualizationMaterialEditor(
     }
   }
 
-  private fun replace(id: Int, preset: ViewportMaterial?, settings: MaterialFinish): Boolean {
+  private fun replace(id: Int, preset: MaterialDefinition?, settings: MaterialFinish): Boolean {
     val slots = groups[id] ?: return false
     val finish = if (preset?.optical == null) settings else MaterialFinish()
     val previous = overrides[id]

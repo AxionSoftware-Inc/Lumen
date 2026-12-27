@@ -240,24 +240,16 @@ internal class VisualizationViewportTouchController(
     val maxReach = max(60.0, cameraRig.baseSceneDistance * 2.5)
     view.pick(x, viewportHeight - 1 - y, pickHandler) { hit ->
       if (isDisposed() || (requirePlaceMode && !libraryPlaceMode) || generation != pickGeneration || sampleProvider() !== asset) return@pick
-      var hx: Double
-      var hy: Double
-      var hz: Double
-      val validHit = hit.renderable != 0 && hit.depth > 0f
-      if (validHit) {
-        val depth = (near / hit.depth).toDouble()
-        if (depth.isFinite() && depth in 0.2..maxReach) {
-          hx = model[12] + ray[0] * depth
-          hy = model[13] + ray[1] * depth
-          hz = model[14] + ray[2] * depth
-        } else {
-          val gHit = groundRayHit(model, x.toFloat(), y.toFloat(), viewportWidth, viewportHeight, floorY, maxReach) ?: return@pick
-          hx = gHit.first; hy = floorY; hz = gHit.second
-        }
-      } else {
-        val gHit = groundRayHit(model, x.toFloat(), y.toFloat(), viewportWidth, viewportHeight, floorY, maxReach) ?: return@pick
-        hx = gHit.first; hy = floorY; hz = gHit.second
-      }
+      // Library objects are floor assets, not wall/ceiling decorations. A raw Filament
+      // pick returns the first visible triangle, so accepting its Y would place a sofa
+      // on a facade or leave a plant floating on an occluder. Always resolve the tap to
+      // the active scene floor plane; the asset library then subtracts localBaseY().
+      // This also makes empty-ground taps and mesh-ground taps use exactly one rule.
+      val gHit = groundRayHit(model, x.toFloat(), y.toFloat(), viewportWidth, viewportHeight, floorY, maxReach)
+        ?: return@pick
+      val hx = gHit.first
+      val hy = floorY
+      val hz = gHit.second
       hapticView?.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
       onHit(hx, hy, hz)
     }
