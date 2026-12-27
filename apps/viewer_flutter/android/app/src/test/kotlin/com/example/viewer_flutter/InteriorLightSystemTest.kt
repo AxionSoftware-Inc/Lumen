@@ -2,6 +2,7 @@ package com.example.viewer_flutter
 
 import com.example.viewer_flutter.renderer.binary.GlbBinaryPacker
 import com.example.viewer_flutter.renderer.contracts.InteriorLightSpec
+import com.example.viewer_flutter.renderer.lighting.InteriorArtificialLightSystem
 import com.example.viewer_flutter.renderer.lighting.InteriorLightShadowPlanner
 import com.example.viewer_flutter.renderer.lighting.VisualizationGlobalIllumination
 import com.example.viewer_flutter.renderer.optimizer.GlbDrawCallConsolidator
@@ -366,5 +367,45 @@ class InteriorLightSystemTest {
     )
     assertTrue("Golden shadow sky stays cool lavender-blue", golden.skyRgb[2] > golden.skyRgb[0])
     assertTrue("Golden floor bounce stays rich warm amber", golden.groundBounceRgb[0] > golden.groundBounceRgb[2])
+  }
+
+  @Test
+  fun compactSingleRoomLocksLightTopologyWhileLargeMultiRoomStreamsDynamically() {
+    // Interyer 1: 8 enabled lights (7 spot casters) in a compact ~6.6x4.6m room -> locked across orbit.
+    assertFalse(
+      InteriorArtificialLightSystem.requiresDynamicCameraStreaming(
+        enabledCount = 8,
+        shadowEligibleCount = 7,
+        roomHalfX = 3.3f,
+        roomHalfZ = 2.3f,
+      ),
+    )
+    // Large multi-room house with 6 or fewer shadow casters still needs no slot churn.
+    assertFalse(
+      InteriorArtificialLightSystem.requiresDynamicCameraStreaming(
+        enabledCount = 10,
+        shadowEligibleCount = 6,
+        roomHalfX = 12.0f,
+        roomHalfZ = 9.0f,
+      ),
+    )
+    // Large multi-room house with >6 shadow casters streams slots as camera crosses rooms.
+    assertTrue(
+      InteriorArtificialLightSystem.requiresDynamicCameraStreaming(
+        enabledCount = 10,
+        shadowEligibleCount = 8,
+        roomHalfX = 10.0f,
+        roomHalfZ = 7.0f,
+      ),
+    )
+    // Any interior exceeding the 12 active Filament light budget streams dynamically.
+    assertTrue(
+      InteriorArtificialLightSystem.requiresDynamicCameraStreaming(
+        enabledCount = 16,
+        shadowEligibleCount = 12,
+        roomHalfX = 4.0f,
+        roomHalfZ = 4.0f,
+      ),
+    )
   }
 }

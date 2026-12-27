@@ -729,11 +729,12 @@ internal class SceneLightingDirector(
     val motion = isInteractingOrPresenting()
     val exitedMotion = wasMotionInteractive && !motion
     wasMotionInteractive = motion
-    // Pause SSR and GTAO during active orbit/walk drag so Adreno GLES skips full-screen
-    // reflection + AO passes while orbiting (2-3x faster drag, zero glass/chair artifacts);
-    // both restore cleanly at locked 0.72x scale 180ms after drag ends.
+    // Keep GTAO, Bloom, DPCF soft shadows, and all 6 fixture shadow casters active across
+    // interior orbit so nothing disappears during drag or visibly pops/recalculates after
+    // stopping. Only SSR pauses during drag (preventing Adreno GLES motion reflection
+    // artifacts) and blends cleanly back in at rest over TAA without a hard history reset.
     val ssrEnabled = !lightingPreview && !motion
-    val aoEnabled = !lightingPreview && !motion
+    val aoEnabled = !lightingPreview && (isExterior.not() || !motion)
     sampleProvider()?.setMotionTier(motion)
     if (!isExterior) artificialLights.setMotionTier(motion && studioExportQuality == 0)
     shadowModule.applyViewSoftShadows(
@@ -756,7 +757,7 @@ internal class SceneLightingDirector(
       motionTier = motion && studioExportQuality == 0,
       studioQuality = studioExportQuality,
     )
-    if (exitedMotion && studioExportQuality == 0) {
+    if (isExterior && exitedMotion && studioExportQuality == 0) {
       view.clearFrameHistory(engine)
     }
   }
@@ -808,7 +809,7 @@ internal class SceneLightingDirector(
   fun updateBloom() {
     val motion = isInteractingOrPresenting() && studioExportQuality == 0
     postProcessing.applyBloom(
-      enabled = !lightingPreview && !motion,
+      enabled = !lightingPreview && (!isExterior || !motion),
       fixtureGlow = fixtureGlow,
       lowSun = lowSun,
       hasFixtures = bounceRig.isInstalled || (sampleProvider()?.interiorFixturePositions?.isNotEmpty() == true),

@@ -1,5 +1,7 @@
 package com.example.viewer_flutter
 
+import com.example.viewer_flutter.renderer.contracts.ShadowContracts
+import com.example.viewer_flutter.renderer.shadows.ShadowProxyOptimizer
 import com.example.viewer_flutter.renderer.shadows.ShadowSystemModule
 import com.example.viewer_flutter.renderer.shadows.ShadowSystemModule.RealtimeShadowCaster
 import com.example.viewer_flutter.renderer.shadows.ShadowSystemModule.ShadowSceneContext
@@ -10,14 +12,23 @@ import org.junit.Test
 
 class ShadowSystemModuleTest {
   @Test
-  fun softShadowSpecUsesPcfInMotionAndDpcfAtRest() {
-    val motionSpec = ShadowSystemModule.resolveSoftShadowSpec(
+  fun softShadowSpecUsesPcfForExteriorMotionAndContinuousDpcfForInteriors() {
+    val exteriorMotion = ShadowSystemModule.resolveSoftShadowSpec(
+      contactHardening = true,
+      isExterior = true,
+      studioQuality = 0,
+      motionTier = true,
+    )
+    assertFalse(exteriorMotion.useDpcf)
+
+    val interiorMotion = ShadowSystemModule.resolveSoftShadowSpec(
       contactHardening = true,
       isExterior = false,
       studioQuality = 0,
       motionTier = true,
     )
-    assertFalse(motionSpec.useDpcf)
+    assertTrue(interiorMotion.useDpcf)
+    assertEquals(0.92f, interiorMotion.penumbraScale, 1e-5f)
 
     val settledInterior = ShadowSystemModule.resolveSoftShadowSpec(
       contactHardening = true,
@@ -106,7 +117,7 @@ class ShadowSystemModuleTest {
   }
 
   @Test
-  fun ssctSpecIsInteriorOnlyAndHaltsDuringMotion() {
+  fun ssctSpecIsInteriorOnlyAndContinuousAcrossInteriorMotion() {
     val exterior = ShadowSystemModule.resolveSsctSpec(
       aoEnabled = true,
       sceneDistance = 25.0,
@@ -123,7 +134,8 @@ class ShadowSystemModuleTest {
       motionTier = true,
       studioQuality = 0,
     )
-    assertFalse(interiorDrag.enabled)
+    assertTrue(interiorDrag.enabled)
+    assertEquals(4, interiorDrag.sampleCount)
 
     val interiorSettled = ShadowSystemModule.resolveSsctSpec(
       aoEnabled = true,
@@ -133,7 +145,44 @@ class ShadowSystemModuleTest {
       studioQuality = 0,
     )
     assertTrue(interiorSettled.enabled)
-    assertEquals(5, interiorSettled.sampleCount)
+    assertEquals(4, interiorSettled.sampleCount)
+  }
+
+  @Test
+  fun clusterSimplifyReducesDenseRibbedShadowMeshWhilePreservingBounds() {
+    // Build a dense 60x60 grid sphere (~7,200 triangles) mimicking a ribbed pendant shade.
+    val rings = 60
+    val segs = 60
+    val verts = FloatArray((rings + 1) * (segs + 1) * 3)
+    var vp = 0
+    for (r in 0..rings) {
+      val phi = Math.PI * r / rings
+      val y = (0.10 * Math.cos(phi)).toFloat()
+      val rad = (0.22 * Math.sin(phi)).toFloat()
+      for (s in 0..segs) {
+        val theta = 2.0 * Math.PI * s / segs
+        verts[vp++] = (rad * Math.cos(theta)).toFloat()
+        verts[vp++] = y
+        verts[vp++] = (rad * Math.sin(theta)).toFloat()
+      }
+    }
+    val idxList = IntArray(rings * segs * 6)
+    var ip = 0
+    for (r in 0 until rings) {
+      for (s in 0 until segs) {
+        val a = r * (segs + 1) + s
+        val b = a + (segs + 1)
+        idxList[ip++] = a; idxList[ip++] = b; idxList[ip++] = a + 1
+        idxList[ip++] = a + 1; idxList[ip++] = b; idxList[ip++] = b + 1
+      }
+    }
+    val source = ShadowContracts.Mesh(verts, idxList)
+    val simplified = ShadowProxyOptimizer.clusterSimplify(source, worldScale = 1.0f, maxErrorMeters = 0.015f)
+    assertTrue("Dense mesh should simplify cleanly via 3D voxel clustering", simplified != null)
+    val out = simplified!!
+    assertTrue("Triangle count should drop sharply (<25%)", out.indices.size < idxList.size / 4)
+    val outVerts = out.positions.size / 3
+    assertTrue(out.indices.all { it in 0 until outVerts })
   }
 
   @Test

@@ -137,7 +137,8 @@ internal class VisualizationGlobalIllumination(
     motionTier: Boolean = false,
     studioQuality: Int = 0, // 0=viewport fast, 1=video studio, 2=photo studio ultra
   ) {
-    val aoKey = "$isExterior|$enabled|$motionTier|$studioQuality|${(radius * 100).toInt()}|${(intensity * 100).toInt()}|" +
+    val effectiveMotion = isExterior && motionTier
+    val aoKey = "$isExterior|$enabled|$effectiveMotion|$studioQuality|${(radius * 100).toInt()}|${(intensity * 100).toInt()}|" +
       "${(sunDirection[0] * 50).toInt()}_${(sunDirection[1] * 50).toInt()}_${(sunDirection[2] * 50).toInt()}|" +
       "${sceneDistance.toInt()}"
     if (aoKey == lastAoKey) return
@@ -147,24 +148,23 @@ internal class VisualizationGlobalIllumination(
       this.enabled = enabled
       aoType = View.AmbientOcclusionOptions.AmbientOcclusionType.GTAO
       this.radius = radius
-      this.intensity = when {
-        !isExterior && motionTier && studioQuality == 0 -> intensity * 0.85f
-        else -> intensity
-      }
+      this.intensity = intensity
       power = if (isExterior) 0.96f else 0.65f
       bias = 0.0028f
       minHorizonAngleRad = if (isExterior) 0.04f else 0.22f
-      resolution = if (studioQuality >= 1 || (!isExterior && !motionTier)) 1.0f else 0.5f
+      // Keep interior viewport GTAO on a steady half-res bilateral-upsampled pass across both
+      // drag and rest (4x cheaper on Adreno, zero SSAO shader-variant/target rebind on orbit);
+      // photo/video studio export still renders full-res 1.0x GTAO.
+      resolution = if (studioQuality >= 1) 1.0f else 0.5f
       quality = when {
         studioQuality >= 2 -> View.QualityLevel.HIGH
         studioQuality == 1 -> View.QualityLevel.MEDIUM
-        !isExterior && !motionTier -> View.QualityLevel.MEDIUM
+        !isExterior -> View.QualityLevel.MEDIUM
         else -> View.QualityLevel.LOW
       }
       lowPassFilter = when {
         studioQuality >= 2 -> View.QualityLevel.HIGH
-        studioQuality == 1 || (!isExterior && !motionTier) -> View.QualityLevel.HIGH
-        !isExterior -> View.QualityLevel.MEDIUM
+        studioQuality == 1 || !isExterior -> View.QualityLevel.HIGH
         else -> View.QualityLevel.LOW
       }
       upsampling = when {
@@ -176,12 +176,12 @@ internal class VisualizationGlobalIllumination(
       bentNormals = false
       gtaoSampleSliceCount = when {
         studioQuality >= 2 -> 4
-        studioQuality == 1 || (!isExterior && !motionTier) -> 3
+        studioQuality == 1 -> 3
         else -> 2
       }
       gtaoSampleStepsPerSlice = when {
         studioQuality >= 2 -> 4
-        studioQuality == 1 || (!isExterior && !motionTier) -> 3
+        studioQuality == 1 || !isExterior -> 3
         else -> 2
       }
       gtaoUseVisibilityBitmasks = false
@@ -194,7 +194,7 @@ internal class VisualizationGlobalIllumination(
         sunDirection = sunDirection,
         sceneDistance = sceneDistance,
         isExterior = isExterior,
-        motionTier = motionTier,
+        motionTier = effectiveMotion,
         studioQuality = studioQuality,
       )
     }

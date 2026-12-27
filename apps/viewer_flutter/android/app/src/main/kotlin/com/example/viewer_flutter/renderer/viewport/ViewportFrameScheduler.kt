@@ -123,7 +123,7 @@ internal class ViewportFrameScheduler(
 
   fun scheduleSettle() {
     hostView.removeCallbacks(settleRunnable)
-    hostView.postDelayed(settleRunnable, 180L)
+    hostView.postDelayed(settleRunnable, if (isExterior) 180L else 85L)
   }
 
   fun cancelSettle() {
@@ -191,27 +191,23 @@ internal class ViewportFrameScheduler(
     filamentView.dynamicResolutionOptions = View.DynamicResolutionOptions().apply {
       enabled = true
       homogeneousScaling = true
-      // SSR is paused during drag and history is cleared on settle, so interiors can drop to 0.48x
-      // during fast orbit/walk drag (-40% RGBA16F pixels) and lock steady at crisp 0.72x at rest.
+      // Lock interiors at a single crisp 0.60x scale across drag and rest so lifting a finger
+      // never causes a blurry-to-sharp resolution pop or TAA reprojection reset while staying fast.
       minScale = when {
-        !isExterior && drag -> 0.48f
-        !isExterior && motion -> 0.52f
-        !isExterior -> 0.72f
+        !isExterior -> 0.60f
         drag -> 0.52f
         motion -> 0.54f
         ambientLocked -> 0.74f
         else -> 0.64f
       }
       maxScale = when {
-        !isExterior && drag -> 0.50f
-        !isExterior && motion -> 0.54f
-        !isExterior -> 0.72f
+        !isExterior -> 0.60f
         drag -> 0.74f
         motion -> 0.78f
         ambientLocked -> 0.74f
         else -> 0.86f
       }
-      sharpness = if (isExterior) 0.55f else 0.62f
+      sharpness = if (isExterior) 0.55f else 0.65f
       quality = View.QualityLevel.MEDIUM
     }
     // Keep YCoCg + ACCURATE box-clipping enabled during drag too so TAA rejects grazing specular/sheen
@@ -235,7 +231,7 @@ internal class ViewportFrameScheduler(
       preventFlickering = true
       useYCoCg = true
     }
-    val settleTarget = if (isExterior) 5 else 4
+    val settleTarget = if (isExterior) 5 else 3
     if (!motion && !ambientLocked && settleFrames < settleTarget) settleFrames = settleTarget
     onUpdateInteractiveEffects()
     requestRender()

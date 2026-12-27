@@ -92,7 +92,7 @@ internal class ShadowProxyController(private val engine: Engine, private val sce
       val structural = STRUCTURE.containsMatchIn(node) || names.any(STRUCTURE::containsMatchIn)
       val bulkyFurniture = !isExterior && !structural &&
         ((width[0] >= 0.14f && width[1] >= 0.36f && width[2] >= 0.62f && triangles >= 1200) ||
-          triangles >= 6000)
+          triangles >= 2500)
       val structuralOrExterior = (structural || isExterior) && width[1] >= 0.55f && width[2] >= 1.4f
       if (!bulkyFurniture && !structuralOrExterior) return@mapNotNull null
 

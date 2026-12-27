@@ -43,6 +43,23 @@ internal class InteriorArtificialLightSystem(
     private const val MAX_FIXTURE_SHADOW_CASTERS = 6
     private const val HERO_SHADOW_CASTER_COUNT = 2
     private const val CAMERA_REBUILD_MIN_INTERVAL_NS = 450_000_000L
+    private const val COMPACT_ROOM_HALF_SPAN_METERS = 6.5f
+
+    /**
+     * Compact single-room interiors keep a locked light/shadow-slot topology across orbit so
+     * rotating around a room never destroys/recreates Filament lights or pops hero shadow maps.
+     * Larger multi-room interiors dynamically stream active lights & shadow slots as the camera moves.
+     */
+    internal fun requiresDynamicCameraStreaming(
+      enabledCount: Int,
+      shadowEligibleCount: Int,
+      roomHalfX: Float,
+      roomHalfZ: Float,
+    ): Boolean {
+      if (enabledCount > MAX_ACTIVE_FILAMENT_LIGHTS) return true
+      val roomSpan = max(roomHalfX, roomHalfZ)
+      return shadowEligibleCount > MAX_FIXTURE_SHADOW_CASTERS && roomSpan > COMPACT_ROOM_HALF_SPAN_METERS
+    }
   }
 
   data class LibraryLampLight(
@@ -172,26 +189,17 @@ internal class InteriorArtificialLightSystem(
     }
 
   /**
-   * During active orbit/walk drag, keeps only the single primary hero shadow caster active so
-   * shadows stay anchored while slashing multi-light shadow passes; restores all 6 slots at rest.
+   * Preserves all assigned shadow-casting fixtures continuously across orbit/walk motion
+   * (backed by QEM shadow proxies) so shadows never disappear during drag or pop back on settle.
    */
   fun setMotionTier(motion: Boolean) {
-    if (motionTierActive == motion) return
     motionTierActive = motion
-    if (liveRigs.isEmpty()) return
-    val lm = engine.lightManager
-    val keepId = primaryHeroId
-    for ((id, rig) in liveRigs) {
-      if (!rig.castingShadows || id == keepId) continue
-      val inst = lm.getInstance(rig.keyLight)
-      if (inst != 0) lm.setShadowCaster(inst, !motion)
-    }
   }
 
   /**
    * Dynamically reassigns active Filament lights, shadow slots, and 1024px hero casters as the
-   * camera moves across large multi-room interiors. Deferred during rapid orbit drag and
-   * protected by hysteresis + topology diffing so frames never hitch or flicker.
+   * camera moves across large multi-room interiors. Compact single-room scenes lock their
+   * topology so orbiting never destroys/recreates lights or triggers post-orbit shadow pops.
    */
   fun updateCamera(pose: VisualizationCameraPose, moving: Boolean): Boolean {
     val camView = InteriorLightShadowPlanner.CameraView(
@@ -206,10 +214,13 @@ internal class InteriorArtificialLightSystem(
 
     if (!hasActiveFixtures) return false
     val enabledCount = countEnabledLights()
-    if (enabledCount <= 1) return false
+    val shadowEligibleCount = countShadowEligibleLights()
+    if (!requiresDynamicCameraStreaming(enabledCount, shadowEligibleCount, roomHalf[0], roomHalf[2])) {
+      return false
+    }
 
-    val posThreshold = if (moving) 1.35f else 0.55f
-    val rotThreshold = if (moving) 0.48 else 0.30
+    val posThreshold = if (moving) 1.50f else 0.95f
+    val rotThreshold = if (moving) 0.55 else 0.42
     val movedEnough = !lastEvalCamX.isFinite() ||
       abs(camView.x - lastEvalCamX) >= posThreshold ||
       abs(camView.y - lastEvalCamY) >= posThreshold ||
@@ -252,6 +263,15 @@ internal class InteriorArtificialLightSystem(
     for (e in libraryEntries.values) if (e.enabled) n++
     for (e in importedEntries.values) if (e.enabled) n++
     for (e in detectedEntries.values) if (e.enabled) n++
+    return n
+  }
+
+  private fun countShadowEligibleLights(): Int {
+    var n = 0
+    for (e in userEntries.values) if (e.enabled && e.castShadows && wantsSpotLight(e)) n++
+    for (e in libraryEntries.values) if (e.enabled && e.castShadows && wantsSpotLight(e)) n++
+    for (e in importedEntries.values) if (e.enabled && e.castShadows && wantsSpotLight(e)) n++
+    for (e in detectedEntries.values) if (e.enabled && e.castShadows && wantsSpotLight(e)) n++
     return n
   }
 
@@ -827,10 +847,9 @@ internal class InteriorArtificialLightSystem(
       if (wantsSpot) {
         val outer = entry.outerConeRad.coerceIn(0.22f, 1.48f)
         val inner = entry.innerConeRad.coerceIn(0.05f, outer * 0.90f)
-        val castNow = canShadow && (!motionTierActive || id == primaryHeroId)
         keyBuilder.direction(entry.dx, entry.dy, entry.dz)
           .spotLightCone(inner, outer)
-          .castShadows(castNow)
+          .castShadows(canShadow)
         if (canShadow) {
           keyBuilder.shadowOptions(
             ShadowSystemModule.buildInteriorFixtureShadowOptions(

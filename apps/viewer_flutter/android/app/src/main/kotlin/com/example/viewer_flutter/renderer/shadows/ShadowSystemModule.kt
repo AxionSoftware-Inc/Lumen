@@ -43,7 +43,8 @@ internal class ShadowSystemModule(
     studioQuality: Int = 0,
     motionTier: Boolean = false,
   ) {
-    val shadowKey = "$isExterior|$contactHardening|$studioQuality|$motionTier"
+    val effectiveMotion = isExterior && motionTier
+    val shadowKey = "$isExterior|$contactHardening|$studioQuality|$effectiveMotion"
     if (shadowKey == lastViewShadowKey) return
     lastViewShadowKey = shadowKey
     val spec = resolveSoftShadowSpec(
@@ -321,7 +322,9 @@ internal class ShadowSystemModule(
           penumbraRatioScale = if (isExterior) 2.25f else 2.65f,
         )
       }
-      if (motionTier || !contactHardening) {
+      // Keep DPCF continuous in interiors during orbit/walk motion so shadows never snap
+      // between hard PCF and soft DPCF and Filament never switches shader variants on touch up/down.
+      if (!contactHardening || (isExterior && motionTier)) {
         return SoftShadowSpec(useDpcf = false)
       }
       return SoftShadowSpec(
@@ -557,7 +560,9 @@ internal class ShadowSystemModule(
       motionTier: Boolean,
       studioQuality: Int,
     ): SsctSpec = SsctSpec(
-      enabled = aoEnabled && !isExterior && (!motionTier || studioQuality > 0),
+      // Keep interior SSCT continuously active on the steady half-res GTAO pass so orbiting
+      // never triggers an SSAO shader-variant recompile or post-orbit contact-shadow pop.
+      enabled = aoEnabled && !isExterior,
       lightConeRad = if (isExterior) 0.42f else 0.72f,
       intensity = when {
         isExterior -> 0.28f
@@ -580,8 +585,7 @@ internal class ShadowSystemModule(
         isExterior -> 4
         studioQuality >= 2 -> 8
         studioQuality == 1 -> 6
-        motionTier -> 2
-        else -> 5
+        else -> 4
       },
       rayCount = if (!isExterior && studioQuality >= 2) 2 else 1,
       minUpComponent = if (isExterior) 0.05f else 0.40f,

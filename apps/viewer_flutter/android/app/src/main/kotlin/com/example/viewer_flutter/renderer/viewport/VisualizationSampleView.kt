@@ -344,9 +344,9 @@ internal class VisualizationSampleView(
     view.renderQuality = View.RenderQuality().apply { hdrColorBuffer = View.QualityLevel.HIGH }
     view.dynamicResolutionOptions = View.DynamicResolutionOptions().apply {
       enabled = true; homogeneousScaling = true
-      minScale = if (isExterior) 0.55f else 0.72f
-      maxScale = if (isExterior) 1.0f else 0.72f
-      sharpness = if (isExterior) 0.55f else 0.62f; quality = View.QualityLevel.MEDIUM
+      minScale = if (isExterior) 0.55f else 0.60f
+      maxScale = if (isExterior) 1.0f else 0.60f
+      sharpness = if (isExterior) 0.55f else 0.65f; quality = View.QualityLevel.MEDIUM
     }
     view.antiAliasing = View.AntiAliasing.NONE
     view.temporalAntiAliasingOptions = View.TemporalAntiAliasingOptions().apply {
