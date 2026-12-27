@@ -186,6 +186,18 @@ internal class ShadowSystemModule(
       val shadowBulbRadius: Float,
     )
 
+    data class FixtureShadowSpec(
+      val category: String,
+      val mapSize: Int,
+      val cascades: Int,
+      val stable: Boolean,
+      val shadowNearHint: Float,
+      val shadowFarHint: Float,
+      val normalBias: Float,
+      val constantBias: Float,
+      val shadowBulbRadius: Float,
+    )
+
     data class SsctSpec(
       val enabled: Boolean,
       val lightConeRad: Float,
@@ -454,20 +466,89 @@ internal class ShadowSystemModule(
       }
     }
 
-    fun buildInteriorFixtureShadowOptions(range: Float, isHero: Boolean = false): LightManager.ShadowOptions =
-      LightManager.ShadowOptions().apply {
-        mapSize = if (isHero) 1024 else 512
-        shadowCascades = 1
-        stable = true
-        shadowNearHint = 0.28f
-        shadowFarHint = max(range * 1.35f, 8.0f)
-        normalBias = 0.011f
-        constantBias = 0.000025f
-        shadowBulbRadius = if (isHero) 0.068f else 0.085f
+    /**
+     * Resolves physically differentiated interior shadow options per fixture category:
+     * tight spotlights & recessed downlights cast sharper edges, floor/table shades cast
+     * medium-soft gradients, and wide pendants/chandeliers cast broad silky penumbras so
+     * overlapping multi-light shadows blend naturally without harsh stadium stripes.
+     */
+    fun resolveInteriorFixtureShadowSpec(
+      category: String,
+      range: Float,
+      isHero: Boolean = false,
+    ): FixtureShadowSpec {
+      val normCategory = category.lowercase()
+      val baseBulbRadius = when (normCategory) {
+        "spotlight" -> 0.032f
+        "downlight" -> 0.044f
+        "sconce" -> 0.068f
+        "table_lamp" -> 0.078f
+        "floor_lamp" -> 0.082f
+        "pendant" -> 0.095f
+        "chandelier" -> 0.132f
+        "linear" -> 0.145f
+        else -> 0.088f
+      }
+      val heroCrispScale = if (isHero) 0.88f else 1.0f
+      val normalBias = when (normCategory) {
+        "spotlight" -> 0.008f
+        "downlight" -> 0.009f
+        "sconce", "table_lamp" -> 0.011f
+        "floor_lamp", "pendant" -> 0.012f
+        "chandelier" -> 0.014f
+        "linear" -> 0.015f
+        else -> 0.011f
+      }
+      val constantBias = when (normCategory) {
+        "spotlight" -> 0.000018f
+        "downlight" -> 0.000020f
+        "sconce", "table_lamp" -> 0.000026f
+        "floor_lamp", "pendant" -> 0.000028f
+        "chandelier" -> 0.000032f
+        "linear" -> 0.000035f
+        else -> 0.000025f
+      }
+      val nearHint = when (normCategory) {
+        "table_lamp" -> 0.16f
+        "sconce" -> 0.18f
+        "spotlight" -> 0.20f
+        "downlight", "floor_lamp" -> 0.24f
+        else -> 0.28f
+      }
+      val mapSize = if (isHero && normCategory != "linear") 1024 else 512
+      return FixtureShadowSpec(
+        category = normCategory,
+        mapSize = mapSize,
+        cascades = 1,
+        stable = true,
+        shadowNearHint = nearHint,
+        shadowFarHint = max(range * 1.35f, 8.0f),
+        normalBias = normalBias,
+        constantBias = constantBias,
+        shadowBulbRadius = baseBulbRadius * heroCrispScale,
+      )
+    }
+
+    fun buildInteriorFixtureShadowOptions(
+      range: Float,
+      isHero: Boolean = false,
+      category: String = "pendant",
+    ): LightManager.ShadowOptions {
+      val spec = resolveInteriorFixtureShadowSpec(category = category, range = range, isHero = isHero)
+      return LightManager.ShadowOptions().apply {
+        mapSize = spec.mapSize
+        shadowCascades = spec.cascades
+        stable = spec.stable
+        shadowNearHint = spec.shadowNearHint
+        shadowFarHint = spec.shadowFarHint
+        normalBias = spec.normalBias
+        constantBias = spec.constantBias
+        shadowBulbRadius = spec.shadowBulbRadius
         screenSpaceContactShadows = false
         elvsm = false
         blurWidth = 0f
       }
+    }
 
     fun resolveSsctSpec(
       aoEnabled: Boolean,

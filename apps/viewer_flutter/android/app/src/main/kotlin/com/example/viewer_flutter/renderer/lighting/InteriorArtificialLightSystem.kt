@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.SharedPreferences
 import android.util.Log
 import com.example.viewer_flutter.renderer.contracts.InteriorLightSpec
+import com.example.viewer_flutter.renderer.contracts.VisualizationCameraPose
 import com.example.viewer_flutter.renderer.optimizer.InteriorLightExtractor
 import com.example.viewer_flutter.renderer.shadows.ShadowSystemModule
 import com.google.android.filament.Engine
@@ -40,6 +41,8 @@ internal class InteriorArtificialLightSystem(
     private const val PREFS_NAME = "lumen_interior_lights"
     private const val MAX_ACTIVE_FILAMENT_LIGHTS = 12
     private const val MAX_FIXTURE_SHADOW_CASTERS = 6
+    private const val HERO_SHADOW_CASTER_COUNT = 2
+    private const val CAMERA_REBUILD_MIN_INTERVAL_NS = 450_000_000L
   }
 
   data class LibraryLampLight(
@@ -100,6 +103,8 @@ internal class InteriorArtificialLightSystem(
     val keyLight: Int,
     val fillLight: Int,
     val castingShadows: Boolean,
+    val isHeroCaster: Boolean,
+    val category: String,
   )
 
   private val prefs: SharedPreferences = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
@@ -131,6 +136,17 @@ internal class InteriorArtificialLightSystem(
   private var currentFixtureGlow = 0f
   private var currentSunEnters = false
 
+  private var lastCameraView: InteriorLightShadowPlanner.CameraView? = null
+  private var lastEvalCamX = Float.NaN
+  private var lastEvalCamY = Float.NaN
+  private var lastEvalCamZ = Float.NaN
+  private var lastEvalCamYaw = Double.NaN
+  private var lastEvalCamPitch = Double.NaN
+  private var lastCameraRebuildNanos = 0L
+  private var cameraEvalPending = false
+  private var activeShadowIds = emptySet<String>()
+  private var activeHeroIds = emptySet<String>()
+
   val hasActiveFixtures: Boolean
     get() = activeOrderedEntries().any { it.enabled && effectivePowerFor(it) > 0.02f }
 
@@ -145,10 +161,85 @@ internal class InteriorArtificialLightSystem(
   val primaryFixtureDirection: FloatArray
     get() {
       val hero = activeOrderedEntries().firstOrNull { entry ->
+        entry.enabled && entry.id in activeHeroIds
+      } ?: activeOrderedEntries().firstOrNull { entry ->
         entry.enabled && liveRigs[entry.id]?.castingShadows == true
       }
       return if (hero != null) floatArrayOf(hero.dx, hero.dy, hero.dz) else floatArrayOf(0f, -1f, 0f)
     }
+
+  /**
+   * Dynamically reassigns active Filament lights, shadow slots, and 1024px hero casters as the
+   * camera moves across large multi-room interiors. Deferred during rapid orbit drag and
+   * protected by hysteresis + topology diffing so frames never hitch or flicker.
+   */
+  fun updateCamera(pose: VisualizationCameraPose, moving: Boolean): Boolean {
+    val camView = InteriorLightShadowPlanner.CameraView(
+      x = pose.x.toFloat(),
+      y = pose.y.toFloat(),
+      z = pose.z.toFloat(),
+      yawRad = pose.yaw,
+      pitchRad = pose.pitch,
+      walkMode = pose.walk,
+    )
+    lastCameraView = camView
+
+    if (!hasActiveFixtures) return false
+    val enabledCount = countEnabledLights()
+    if (enabledCount <= 1) return false
+
+    val posThreshold = if (moving) 1.35f else 0.55f
+    val rotThreshold = if (moving) 0.48 else 0.30
+    val movedEnough = !lastEvalCamX.isFinite() ||
+      abs(camView.x - lastEvalCamX) >= posThreshold ||
+      abs(camView.y - lastEvalCamY) >= posThreshold ||
+      abs(camView.z - lastEvalCamZ) >= posThreshold ||
+      shortestAngleRad(camView.yawRad, lastEvalCamYaw) >= rotThreshold ||
+      abs(camView.pitchRad - lastEvalCamPitch) >= rotThreshold
+
+    if (moving) {
+      if (movedEnough) cameraEvalPending = true
+      if (!pose.walk || !cameraEvalPending) return false
+      val now = System.nanoTime()
+      if (now - lastCameraRebuildNanos < CAMERA_REBUILD_MIN_INTERVAL_NS) return false
+    } else if (!movedEnough && !cameraEvalPending) {
+      return false
+    }
+
+    lastEvalCamX = camView.x
+    lastEvalCamY = camView.y
+    lastEvalCamZ = camView.z
+    lastEvalCamYaw = camView.yawRad
+    lastEvalCamPitch = camView.pitchRad
+    cameraEvalPending = false
+
+    val nextPlan = computeAllocationPlan()
+    val topologyUnchanged =
+      nextPlan.activeIds.size == liveRigs.size &&
+        nextPlan.activeIds.all { it in liveRigs } &&
+        nextPlan.shadowIds.toSet() == activeShadowIds &&
+        nextPlan.heroShadowIds == activeHeroIds
+    if (topologyUnchanged) return false
+
+    lastCameraRebuildNanos = System.nanoTime()
+    rebuildFilamentRigs(precomputedPlan = nextPlan)
+    return true
+  }
+
+  private fun countEnabledLights(): Int {
+    var n = 0
+    for (e in userEntries.values) if (e.enabled) n++
+    for (e in libraryEntries.values) if (e.enabled) n++
+    for (e in importedEntries.values) if (e.enabled) n++
+    for (e in detectedEntries.values) if (e.enabled) n++
+    return n
+  }
+
+  private fun shortestAngleRad(a: Double, b: Double): Double {
+    if (!b.isFinite()) return PI
+    val diff = ((a - b + PI) % (2.0 * PI) + 2.0 * PI) % (2.0 * PI) - PI
+    return abs(diff)
+  }
 
   fun configureRoom(center: FloatArray, half: FloatArray, floorY: Float, ceilingY: Float) {
     roomCenter = center.clone()
@@ -343,11 +434,25 @@ internal class InteriorArtificialLightSystem(
     lampWarmth: Float,
     sunEntersPortal: Boolean,
   ) {
+    val wasActive = hasActiveFixtures
+    val presetChanged = currentPreset != preset
     currentPreset = preset
     currentFixtureGlow = fixtureGlow
     currentLampScale = lampScale.coerceIn(0f, 2.5f)
     currentLampWarmth = lampWarmth.coerceIn(0f, 1f)
     currentSunEnters = sunEntersPortal
+    if ((!wasActive || presetChanged) && hasActiveFixtures && lastCameraView != null) {
+      val nextPlan = computeAllocationPlan()
+      val topologyUnchanged =
+        nextPlan.activeIds.size == liveRigs.size &&
+          nextPlan.activeIds.all { it in liveRigs } &&
+          nextPlan.shadowIds.toSet() == activeShadowIds &&
+          nextPlan.heroShadowIds == activeHeroIds
+      if (!topologyUnchanged) {
+        rebuildFilamentRigs(precomputedPlan = nextPlan)
+        return
+      }
+    }
     applyLiveIntensitiesAndColors()
   }
 
@@ -355,7 +460,21 @@ internal class InteriorArtificialLightSystem(
     if (nextMode == "auto" || nextMode == "on" || nextMode == "off") {
       mode = nextMode
       saveState()
-      applyLiveIntensitiesAndColors()
+      if (hasActiveFixtures && lastCameraView != null) {
+        val nextPlan = computeAllocationPlan()
+        val topologyUnchanged =
+          nextPlan.activeIds.size == liveRigs.size &&
+            nextPlan.activeIds.all { it in liveRigs } &&
+            nextPlan.shadowIds.toSet() == activeShadowIds &&
+            nextPlan.heroShadowIds == activeHeroIds
+        if (!topologyUnchanged) {
+          rebuildFilamentRigs(precomputedPlan = nextPlan)
+        } else {
+          applyLiveIntensitiesAndColors()
+        }
+      } else {
+        applyLiveIntensitiesAndColors()
+      }
       onLightsChanged()
     }
     return getSnapshot()
@@ -396,7 +515,12 @@ internal class InteriorArtificialLightSystem(
       intensityScale = 1.0f,
       range = if (cat == "chandelier" || cat == "linear") 7.5f else 6.0f,
       innerConeRad = if (cat == "spotlight" || cat == "downlight") 0.30f else 0.45f,
-      outerConeRad = if (cat == "spotlight") 0.72f else if (cat == "downlight") 0.94f else 1.12f,
+      outerConeRad = when (cat) {
+        "spotlight" -> 0.72f
+        "downlight" -> 0.94f
+        "chandelier" -> 1.24f
+        else -> 1.12f
+      },
       enabled = true,
       castShadows = cat != "table_lamp" && cat != "linear",
     )
@@ -418,7 +542,13 @@ internal class InteriorArtificialLightSystem(
   }
 
   fun selectLight(id: String?): Map<String, Any?> {
-    selectedLightId = id?.takeIf { findEntry(it) != null }
+    val nextId = id?.takeIf { findEntry(it) != null }
+    if (selectedLightId != nextId) {
+      selectedLightId = nextId
+      if (nextId != null && nextId !in activeHeroIds && liveRigs.isNotEmpty()) {
+        rebuildFilamentRigs()
+      }
+    }
     syncSelectionRing()
     return getSnapshot()
   }
@@ -440,7 +570,12 @@ internal class InteriorArtificialLightSystem(
   ): Map<String, Any?> {
     val entry = findEntry(id) ?: return getSnapshot()
     var topologyDirty = false
-    enabled?.let { entry.enabled = it }
+    enabled?.let {
+      if (entry.enabled != it) {
+        entry.enabled = it
+        topologyDirty = true
+      }
+    }
     castShadows?.let {
       if (entry.castShadows != it) {
         entry.castShadows = it
@@ -487,13 +622,19 @@ internal class InteriorArtificialLightSystem(
     intensity: Float?,
     kelvin: Int?,
   ): Map<String, Any?> {
+    var topologyDirty = false
     for (entry in activeOrderedEntries()) {
       if (entry.category != category) continue
-      enabled?.let { entry.enabled = it }
+      enabled?.let {
+        if (entry.enabled != it) {
+          entry.enabled = it
+          topologyDirty = true
+        }
+      }
       intensity?.let { entry.intensityScale = it.coerceIn(0f, 3.5f) }
       kelvin?.let { entry.kelvin = it.coerceIn(1800, 9000) }
     }
-    applyLiveIntensitiesAndColors()
+    if (topologyDirty) rebuildFilamentRigs() else applyLiveIntensitiesAndColors()
     saveState()
     onLightsChanged()
     return getSnapshot()
@@ -569,7 +710,9 @@ internal class InteriorArtificialLightSystem(
     userEntries[id] ?: libraryEntries[id] ?: importedEntries[id] ?: detectedEntries[id]
 
   private fun wantsSpotLight(entry: LightEntry): Boolean =
-    entry.type == "spot" || entry.category == "downlight" || entry.category == "spotlight" ||
+    entry.type == "spot" ||
+      (entry.category == "table_lamp" && entry.castShadows) ||
+      entry.category == "downlight" || entry.category == "spotlight" ||
       entry.category == "pendant" || entry.category == "chandelier" || entry.category == "floor_lamp"
 
   private fun effectivePowerFor(entry: LightEntry): Float {
@@ -604,53 +747,54 @@ internal class InteriorArtificialLightSystem(
     }
   }
 
-  private fun rebuildFilamentRigs() {
-    destroyLiveRigs()
-    val candidates = activeOrderedEntries()
+  private fun computeAllocationPlan(): InteriorLightShadowPlanner.AllocationPlan {
+    val plannerCandidates = activeOrderedEntries()
       .filter { it.enabled }
-      .sortedWith(
-        compareByDescending<LightEntry> { it.id == selectedLightId }
-          .thenByDescending { it.source == "user" }
-          .thenByDescending { it.source == "imported" }
-          .thenByDescending { it.source == "library" }
-          .thenByDescending { it.category == "chandelier" || it.category == "pendant" || it.category == "downlight" }
-          .thenBy {
-            // Prefer central overhead fixtures over far perimeter ones so dining/island pendants get shadow casters.
-            val dx = it.x - roomCenter[0]
-            val dz = it.z - roomCenter[2]
-            dx * dx + dz * dz
-          }
-          .thenByDescending { it.lumens * it.intensityScale },
-      )
-      .take(MAX_ACTIVE_FILAMENT_LIGHTS)
+      .map { e ->
+        InteriorLightShadowPlanner.LightCandidate(
+          id = e.id,
+          source = e.source,
+          category = e.category,
+          x = e.x,
+          y = e.y,
+          z = e.z,
+          dx = e.dx,
+          dy = e.dy,
+          dz = e.dz,
+          range = e.range,
+          lumens = e.lumens,
+          intensityScale = e.intensityScale,
+          wantsSpot = wantsSpotLight(e),
+          castShadows = e.castShadows,
+        )
+      }
+    return InteriorLightShadowPlanner.plan(
+      candidates = plannerCandidates,
+      roomCenter = roomCenter,
+      roomFloorY = roomFloorY,
+      camera = lastCameraView,
+      selectedLightId = selectedLightId,
+      previousShadowIds = activeShadowIds,
+      previousHeroIds = activeHeroIds,
+      maxActiveLights = MAX_ACTIVE_FILAMENT_LIGHTS,
+      maxShadowCasters = MAX_FIXTURE_SHADOW_CASTERS,
+      heroShadowCount = HERO_SHADOW_CASTER_COUNT,
+    )
+  }
 
-    val chosenShadowIds = HashSet<String>()
-    val chosenShadowEntries = mutableListOf<LightEntry>()
-    for (entry in candidates) {
-      if (!wantsSpotLight(entry) || !entry.castShadows) continue
-      // Spread shadow casters spatially (>= 1.4m apart) so distinct room zones (dining, island, etc.) each cast soft shadows.
-      val tooClose = chosenShadowEntries.any { prev ->
-        val dx = prev.x - entry.x; val dz = prev.z - entry.z
-        dx * dx + dz * dz < 1.4f * 1.4f
-      }
-      if (!tooClose && chosenShadowEntries.size < MAX_FIXTURE_SHADOW_CASTERS) {
-        chosenShadowEntries.add(entry)
-        chosenShadowIds.add(entry.id)
-      }
-    }
-    for (entry in candidates) {
-      if (chosenShadowEntries.size >= MAX_FIXTURE_SHADOW_CASTERS) break
-      if (wantsSpotLight(entry) && entry.castShadows && entry.id !in chosenShadowIds) {
-        chosenShadowEntries.add(entry)
-        chosenShadowIds.add(entry.id)
-      }
-    }
+  private fun rebuildFilamentRigs(precomputedPlan: InteriorLightShadowPlanner.AllocationPlan? = null) {
+    val plan = precomputedPlan ?: computeAllocationPlan()
+    destroyLiveRigs()
+    val shadowSet = plan.shadowIds.toSet()
+    val heroSet = plan.heroShadowIds
+    activeShadowIds = shadowSet
+    activeHeroIds = heroSet
 
-    for (entry in candidates) {
+    for (id in plan.activeIds) {
+      val entry = findEntry(id) ?: continue
       val wantsSpot = wantsSpotLight(entry)
-      val shadowSlot = chosenShadowEntries.indexOf(entry)
-      val canShadow = wantsSpot && entry.castShadows && shadowSlot >= 0
-      val isHeroCaster = shadowSlot in 0..1
+      val canShadow = wantsSpot && entry.castShadows && id in shadowSet
+      val isHeroCaster = canShadow && id in heroSet
 
       val keyType = if (wantsSpot) LightManager.Type.FOCUSED_SPOT else LightManager.Type.POINT
       val keyEntity = EntityManager.get().create()
@@ -666,7 +810,13 @@ internal class InteriorArtificialLightSystem(
           .spotLightCone(inner, outer)
           .castShadows(canShadow)
         if (canShadow) {
-          keyBuilder.shadowOptions(ShadowSystemModule.buildInteriorFixtureShadowOptions(entry.range, isHero = isHeroCaster))
+          keyBuilder.shadowOptions(
+            ShadowSystemModule.buildInteriorFixtureShadowOptions(
+              range = entry.range,
+              isHero = isHeroCaster,
+              category = entry.category,
+            ),
+          )
         }
       } else {
         keyBuilder.castShadows(false)
@@ -689,7 +839,7 @@ internal class InteriorArtificialLightSystem(
         scene.addEntity(fillEntity)
       }
 
-      liveRigs[entry.id] = LiveRigItem(keyEntity, fillEntity, canShadow)
+      liveRigs[entry.id] = LiveRigItem(keyEntity, fillEntity, canShadow, isHeroCaster, entry.category)
     }
 
     applyLiveIntensitiesAndColors()
@@ -960,6 +1110,8 @@ internal class InteriorArtificialLightSystem(
 
   fun destroy() {
     destroyLiveRigs()
+    activeShadowIds = emptySet()
+    activeHeroIds = emptySet()
     for (v in userVisuals.values) {
       renderableToLightId.remove(v.entity)
       meshFactory.destroyVisual(v)

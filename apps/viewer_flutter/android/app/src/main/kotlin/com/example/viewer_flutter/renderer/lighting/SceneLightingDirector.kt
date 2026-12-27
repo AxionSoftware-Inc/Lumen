@@ -4,6 +4,7 @@ import android.content.Context
 import android.util.Log
 import com.example.viewer_flutter.renderer.city.VisualizationBackgroundCity
 import com.example.viewer_flutter.renderer.contracts.InteriorLightSpec
+import com.example.viewer_flutter.renderer.contracts.VisualizationCameraPose
 import com.example.viewer_flutter.renderer.environment.VisualizationEnvironment
 import com.example.viewer_flutter.renderer.environment.VisualizationWaterReflection
 import com.example.viewer_flutter.renderer.geometry.InteriorRoomBoundsAnalyzer
@@ -656,6 +657,32 @@ internal class SceneLightingDirector(
     interiorGi.backdrop = mode
     exteriorEnvironmentProvider()?.setInteriorBackdrop(mode)
     rebuildInteriorIbl()
+  }
+
+  fun updateCamera(pose: VisualizationCameraPose, moving: Boolean) {
+    if (isExterior) return
+    val slotsChanged = artificialLights.updateCamera(pose, moving)
+    if (!slotsChanged) return
+    if ((lastLightingPreset == "night" || lastLightingPreset == "evening") && artificialLights.hasActiveFixtures) {
+      globalIllumination.applyGtao(
+        view = view,
+        enabled = !lightingPreview,
+        radius = aoRadius,
+        intensity = aoIntensity,
+        sunDirection = effectiveSsctDirection(),
+        sceneDistance = baseSceneDistanceProvider(),
+        isExterior = false,
+        motionTier = moving && studioExportQuality == 0,
+        studioQuality = studioExportQuality,
+      )
+    }
+    val nextSig =
+      artificialLights.activeFixturePositions.size * 31 + artificialLights.activeShadowCasterCount
+    if (!moving && nextSig != lastPublishedLightSignature) {
+      publishInteriorLightsSnapshot()
+    }
+    setSettleFrames(if (moving) 0 else 3)
+    requestRender()
   }
 
   fun updateExteriorRoomEnclosure(enclosure: Float) {

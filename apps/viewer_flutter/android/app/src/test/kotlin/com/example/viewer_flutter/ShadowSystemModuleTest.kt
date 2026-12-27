@@ -72,6 +72,40 @@ class ShadowSystemModuleTest {
   }
 
   @Test
+  fun interiorFixtureShadowSpecDifferentiatesSoftnessAndResolutionByCategory() {
+    val spot = ShadowSystemModule.resolveInteriorFixtureShadowSpec("spotlight", 6.5f, isHero = false)
+    val downlight = ShadowSystemModule.resolveInteriorFixtureShadowSpec("downlight", 6.5f, isHero = false)
+    val sconce = ShadowSystemModule.resolveInteriorFixtureShadowSpec("sconce", 6.5f, isHero = false)
+    val tableLamp = ShadowSystemModule.resolveInteriorFixtureShadowSpec("table_lamp", 6.5f, isHero = false)
+    val floorLamp = ShadowSystemModule.resolveInteriorFixtureShadowSpec("floor_lamp", 6.5f, isHero = false)
+    val pendant = ShadowSystemModule.resolveInteriorFixtureShadowSpec("pendant", 6.5f, isHero = false)
+    val chandelier = ShadowSystemModule.resolveInteriorFixtureShadowSpec("chandelier", 6.5f, isHero = false)
+    val linear = ShadowSystemModule.resolveInteriorFixtureShadowSpec("linear", 6.5f, isHero = false)
+
+    assertTrue(spot.shadowBulbRadius < downlight.shadowBulbRadius)
+    assertTrue(downlight.shadowBulbRadius < sconce.shadowBulbRadius)
+    assertTrue(sconce.shadowBulbRadius < tableLamp.shadowBulbRadius)
+    assertTrue(tableLamp.shadowBulbRadius < floorLamp.shadowBulbRadius)
+    assertTrue(floorLamp.shadowBulbRadius < pendant.shadowBulbRadius)
+    assertTrue(pendant.shadowBulbRadius < chandelier.shadowBulbRadius)
+    assertTrue(chandelier.shadowBulbRadius < linear.shadowBulbRadius)
+
+    assertTrue(tableLamp.shadowNearHint < pendant.shadowNearHint)
+    assertEquals(512, pendant.mapSize)
+    assertEquals(512, linear.mapSize)
+
+    val heroSpot = ShadowSystemModule.resolveInteriorFixtureShadowSpec("spotlight", 6.5f, isHero = true)
+    val heroChandelier = ShadowSystemModule.resolveInteriorFixtureShadowSpec("chandelier", 6.5f, isHero = true)
+    val heroLinear = ShadowSystemModule.resolveInteriorFixtureShadowSpec("linear", 6.5f, isHero = true)
+    assertEquals(1024, heroSpot.mapSize)
+    assertEquals(1024, heroChandelier.mapSize)
+    assertEquals(512, heroLinear.mapSize)
+    assertTrue(heroSpot.shadowBulbRadius < spot.shadowBulbRadius)
+    assertTrue(heroChandelier.shadowBulbRadius < chandelier.shadowBulbRadius)
+    assertTrue(heroSpot.shadowBulbRadius < heroChandelier.shadowBulbRadius)
+  }
+
+  @Test
   fun ssctSpecIsInteriorOnlyAndHaltsDuringMotion() {
     val exterior = ShadowSystemModule.resolveSsctSpec(
       aoEnabled = true,

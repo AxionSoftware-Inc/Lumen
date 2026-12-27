@@ -2,12 +2,14 @@ package com.example.viewer_flutter
 
 import com.example.viewer_flutter.renderer.binary.GlbBinaryPacker
 import com.example.viewer_flutter.renderer.contracts.InteriorLightSpec
+import com.example.viewer_flutter.renderer.lighting.InteriorLightShadowPlanner
 import com.example.viewer_flutter.renderer.optimizer.GlbDrawCallConsolidator
 import com.example.viewer_flutter.renderer.optimizer.InteriorLightExtractor
 import com.example.viewer_flutter.renderer.shadows.ShadowSystemModule
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -148,5 +150,155 @@ class InteriorLightSystemTest {
     val heroOpts = ShadowSystemModule.buildInteriorFixtureShadowOptions(6.5f, isHero = true)
     assertEquals(1024, heroOpts.mapSize)
     assertTrue(heroOpts.shadowBulbRadius < opts.shadowBulbRadius)
+
+    val spotOpts = ShadowSystemModule.buildInteriorFixtureShadowOptions(6.5f, isHero = true, category = "spotlight")
+    val chandOpts = ShadowSystemModule.buildInteriorFixtureShadowOptions(6.5f, isHero = true, category = "chandelier")
+    assertTrue(spotOpts.shadowBulbRadius < heroOpts.shadowBulbRadius)
+    assertTrue(heroOpts.shadowBulbRadius < chandOpts.shadowBulbRadius)
+  }
+
+  @Test
+  fun dynamicCameraShadowPlannerFollowsViewerAcrossLargeMultiRoomScene() {
+    val lights = mutableListOf<InteriorLightShadowPlanner.LightCandidate>()
+    // Room A (west, x = -14..-10): 6 ceiling pendants
+    for (i in 0 until 6) {
+      lights += InteriorLightShadowPlanner.LightCandidate(
+        id = "roomA_$i",
+        source = "detected",
+        category = "pendant",
+        x = -14f + (i % 3) * 2.0f,
+        y = 3.0f,
+        z = -2.0f + (i / 3) * 3.5f,
+        dx = 0f, dy = -1f, dz = 0f,
+        range = 6.5f, lumens = 1500f, intensityScale = 1.0f,
+        wantsSpot = true, castShadows = true,
+      )
+    }
+    // Room B (east, x = +10..+14): 6 recessed downlights
+    for (i in 0 until 6) {
+      lights += InteriorLightShadowPlanner.LightCandidate(
+        id = "roomB_$i",
+        source = "detected",
+        category = "downlight",
+        x = 10f + (i % 3) * 2.0f,
+        y = 3.0f,
+        z = -2.0f + (i / 3) * 3.5f,
+        dx = 0f, dy = -1f, dz = 0f,
+        range = 6.5f, lumens = 1500f, intensityScale = 1.0f,
+        wantsSpot = true, castShadows = true,
+      )
+    }
+    // Room C (north, z = +18): 4 chandeliers
+    for (i in 0 until 4) {
+      lights += InteriorLightShadowPlanner.LightCandidate(
+        id = "roomC_$i",
+        source = "imported",
+        category = "chandelier",
+        x = -3f + i * 2.0f,
+        y = 3.2f,
+        z = 18.0f,
+        dx = 0f, dy = -1f, dz = 0f,
+        range = 7.5f, lumens = 1800f, intensityScale = 1.0f,
+        wantsSpot = true, castShadows = true,
+      )
+    }
+
+    val roomCenter = floatArrayOf(0f, 1.5f, 0f)
+
+    // Viewer standing in Room A looking west (-X, yaw = 0 -> fwd = [-1, 0, 0])
+    val planA = InteriorLightShadowPlanner.plan(
+      candidates = lights,
+      roomCenter = roomCenter,
+      roomFloorY = 0f,
+      camera = InteriorLightShadowPlanner.CameraView(-11.0f, 1.65f, 0f, yawRad = 0.0, pitchRad = 0.0),
+      selectedLightId = null,
+      previousShadowIds = emptySet(),
+      previousHeroIds = emptySet(),
+      maxActiveLights = 12,
+      maxShadowCasters = 6,
+      heroShadowCount = 2,
+    )
+    assertEquals(12, planA.activeIds.size)
+    assertEquals(6, planA.shadowIds.size)
+    assertEquals(2, planA.heroShadowIds.size)
+    assertTrue("Room A camera should assign all shadow slots to Room A", planA.shadowIds.all { it.startsWith("roomA_") })
+    assertTrue("Hero casters should sit in Room A", planA.heroShadowIds.all { it.startsWith("roomA_") })
+
+    // Viewer walks into Room B looking east (+X, yaw = PI -> fwd = [+1, 0, 0])
+    val planB = InteriorLightShadowPlanner.plan(
+      candidates = lights,
+      roomCenter = roomCenter,
+      roomFloorY = 0f,
+      camera = InteriorLightShadowPlanner.CameraView(11.0f, 1.65f, 0f, yawRad = Math.PI, pitchRad = 0.0),
+      selectedLightId = null,
+      previousShadowIds = planA.shadowIds.toSet(),
+      previousHeroIds = planA.heroShadowIds,
+      maxActiveLights = 12,
+      maxShadowCasters = 6,
+      heroShadowCount = 2,
+    )
+    assertTrue("Room B camera should dynamically shift shadow slots to Room B", planB.shadowIds.all { it.startsWith("roomB_") })
+    assertTrue("Hero casters should shift to Room B", planB.heroShadowIds.all { it.startsWith("roomB_") })
+    assertFalse(planB.heroShadowIds.any { it.startsWith("roomA_") })
+
+    // Selected light stays guaranteed hero caster even while viewing another room
+    val planSelected = InteriorLightShadowPlanner.plan(
+      candidates = lights,
+      roomCenter = roomCenter,
+      roomFloorY = 0f,
+      camera = InteriorLightShadowPlanner.CameraView(11.0f, 1.65f, 0f, yawRad = Math.PI, pitchRad = 0.0),
+      selectedLightId = "roomC_2",
+      previousShadowIds = planB.shadowIds.toSet(),
+      previousHeroIds = planB.heroShadowIds,
+      maxActiveLights = 12,
+      maxShadowCasters = 6,
+      heroShadowCount = 2,
+    )
+    assertTrue("Selected light must keep hero shadow quality", "roomC_2" in planSelected.heroShadowIds)
+  }
+
+  @Test
+  fun dynamicCameraShadowPlannerUsesFrustumAlignmentAndHysteresis() {
+    val westLight = InteriorLightShadowPlanner.LightCandidate(
+      id = "west",
+      source = "detected",
+      category = "pendant",
+      x = -4.0f, y = 3.0f, z = 0f,
+      dx = 0f, dy = -1f, dz = 0f,
+      range = 6.5f, lumens = 1500f, intensityScale = 1.0f,
+      wantsSpot = true, castShadows = true,
+    )
+    val eastLight = westLight.copy(id = "east", x = 4.0f)
+    val center = floatArrayOf(0f, 1.5f, 0f)
+
+    // Standing at origin facing east (yaw = PI -> fwd = [+1, 0, 0]): east wins single shadow slot.
+    val lookingEast = InteriorLightShadowPlanner.plan(
+      candidates = listOf(westLight, eastLight),
+      roomCenter = center,
+      roomFloorY = 0f,
+      camera = InteriorLightShadowPlanner.CameraView(0f, 1.65f, 0f, yawRad = Math.PI, pitchRad = 0.0),
+      selectedLightId = null,
+      previousShadowIds = emptySet(),
+      previousHeroIds = emptySet(),
+      maxActiveLights = 12,
+      maxShadowCasters = 1,
+      heroShadowCount = 1,
+    )
+    assertEquals(listOf("east"), lookingEast.shadowIds)
+
+    // Small wobble slightly toward west while looking sideways (yaw = PI/2 -> equidistant dot) preserves "east" via hysteresis.
+    val slightWobble = InteriorLightShadowPlanner.plan(
+      candidates = listOf(westLight, eastLight),
+      roomCenter = center,
+      roomFloorY = 0f,
+      camera = InteriorLightShadowPlanner.CameraView(-0.15f, 1.65f, 0f, yawRad = Math.PI / 2.0, pitchRad = 0.0),
+      selectedLightId = null,
+      previousShadowIds = setOf("east"),
+      previousHeroIds = setOf("east"),
+      maxActiveLights = 12,
+      maxShadowCasters = 1,
+      heroShadowCount = 1,
+    )
+    assertEquals(listOf("east"), slightWobble.shadowIds)
   }
 }

@@ -458,6 +458,7 @@ internal class VisualizationSampleView(
     val pose = cameraRig.currentPose()
     val activeMotion = frameScheduler.interactionResolution || cameraRig.isAnimating
     assetLibrary.updateCamera(pose, moving = activeMotion)
+    lightingDirector.updateCamera(pose, moving = activeMotion)
     val walkActive = cameraRig.walking != null
     val interiorBusy = asset?.streamingController?.update(
       pose = pose, walkMode = walkActive,
