@@ -314,8 +314,8 @@ internal class ShadowSystemModule(
       }
       return SoftShadowSpec(
         useDpcf = true,
-        penumbraScale = if (isExterior) 1.05f else 1.15f,
-        penumbraRatioScale = if (isExterior) 1.85f else 2.15f,
+        penumbraScale = if (isExterior) 1.05f else 0.92f,
+        penumbraRatioScale = if (isExterior) 1.85f else 3.25f,
       )
     }
 
@@ -419,8 +419,23 @@ internal class ShadowSystemModule(
       shadowFarHint = max(clampedHoriz * 2.0f, 13.5f),
       normalBias = 0.015f,
       constantBias = 0.00004f,
-      shadowBulbRadius = 0.11f,
+      shadowBulbRadius = 0.14f,
     )
+
+    fun buildWindowSecondaryShadowOptions(clampedHoriz: Float): LightManager.ShadowOptions =
+      LightManager.ShadowOptions().apply {
+        mapSize = 512
+        shadowCascades = 1
+        stable = true
+        shadowNearHint = 0.28f
+        shadowFarHint = max(clampedHoriz * 2.0f, 13.5f)
+        normalBias = 0.016f
+        constantBias = 0.00005f
+        shadowBulbRadius = 0.18f
+        screenSpaceContactShadows = false
+        elvsm = false
+        blurWidth = 0f
+      }
 
     fun buildWindowPortalShadowOptions(clampedHoriz: Float): LightManager.ShadowOptions {
       val spec = resolveWindowPortalShadowSpec(clampedHoriz)

@@ -33,6 +33,13 @@ internal class InteriorLightRig(
   private var installedPortals: List<WindowPortal> = emptyList()
   private var standoffDist: Float = 2.8f
   private var portalOrigin: FloatArray = floatArrayOf(0f, 1.8f, 0f)
+  private var portalHalfSpan: Float = 1.6f
+  private var portalMinY: Float = 1.6f
+  private var portalMaxY: Float = 3.6f
+  private var baseSpotPos: FloatArray = floatArrayOf(0f, 2.5f, 0f)
+  private var roomCenterPos: FloatArray = floatArrayOf(0f, 2.0f, 0f)
+  private var roomFloorPosY: Float = 0f
+  private var fixedSecondPortal: Boolean = false
   private var roomMaxHoriz: Float = 4.0f
   private var primaryIsSkylight: Boolean = false
 
@@ -70,6 +77,8 @@ internal class InteriorLightRig(
     val refDist = kotlin.math.min(roomHeight * 0.5f, 1.85f).coerceAtLeast(1.0f)
     val maxHoriz = max(half[0], half[2]).coerceAtLeast(1.0f)
     roomMaxHoriz = maxHoriz
+    roomCenterPos = center.clone()
+    roomFloorPosY = floorY
     val ceilingY = floorY + kotlin.math.min(roomHeight * 0.66f, 3.05f)
 
     // Prefer the primary wall opening; fall back to a skylight if the room only has a ceiling opening.
@@ -101,19 +110,21 @@ internal class InteriorLightRig(
     val winAim: FloatArray
     if (primaryPortal != null && primaryPortal.isSkylight) {
       portalOrigin = primaryPortal.center.clone()
+      portalHalfSpan = (primaryPortal.width * 0.42f).coerceIn(0.4f, 2.2f)
       spotX = primaryPortal.center[0]
       spotZ = primaryPortal.center[2]
       spotY = (ceilingYBound - 0.25f).coerceAtLeast(floorY + 1.8f)
+      portalMinY = spotY - 0.10f
+      portalMaxY = spotY
       winAim = normalize3(-winDirX * 0.14f, -0.98f, -winDirZ * 0.14f)
     } else {
       val originX = primaryPortal?.center?.get(0) ?: (center[0] + winDirX * half[0] * 0.88f)
       val originZ = primaryPortal?.center?.get(2) ?: (center[2] + winDirZ * half[2] * 0.88f)
       val originY = primaryPortal?.center?.get(1) ?: (floorY + roomHeight * 0.56f)
       portalOrigin = floatArrayOf(originX, originY, originZ)
+      portalHalfSpan = ((primaryPortal?.width ?: (maxHoriz * 0.9f)) * 0.42f).coerceIn(0.6f, 2.6f)
       val inwardX = primaryPortal?.inwardNormal?.get(0) ?: -winDirX
       val inwardZ = primaryPortal?.inwardNormal?.get(2) ?: -winDirZ
-      // Place the portal key spot high inside the window aperture with minimal inward offset so
-      // a focused 64-degree cone sweeps cleanly down over furniture, tables, chairs, and floor.
       val rawSpotX = originX + inwardX * 0.28f
       val rawSpotZ = originZ + inwardZ * 0.28f
       val insetX = kotlin.math.min(half[0] * 0.10f, 0.22f)
@@ -121,7 +132,8 @@ internal class InteriorLightRig(
       spotX = rawSpotX.coerceIn(center[0] - (half[0] - insetX).coerceAtLeast(0.4f), center[0] + (half[0] - insetX).coerceAtLeast(0.4f))
       spotZ = rawSpotZ.coerceIn(center[2] - (half[2] - insetZ).coerceAtLeast(0.4f), center[2] + (half[2] - insetZ).coerceAtLeast(0.4f))
       spotY = (floorY + kotlin.math.min(roomHeight * 0.84f, 3.15f)).coerceAtMost(ceilingYBound - 0.22f)
-      // Aim diagonally downward toward room center so furniture casts well-proportioned shadows.
+      portalMinY = (floorY + kotlin.math.min(roomHeight * 0.62f, 2.15f)).coerceAtMost(spotY)
+      portalMaxY = (ceilingYBound - 0.18f).coerceAtLeast(spotY)
       val toFloor = normalize3(
         center[0] - spotX,
         (floorY + 0.12f) - spotY,
@@ -134,17 +146,19 @@ internal class InteriorLightRig(
         toFloor[2] * 0.65f + inwardZ * 0.35f,
       )
     }
+    baseSpotPos = floatArrayOf(spotX, spotY, spotZ)
     dominantLightDir = winAim
     primaryShadowDir = winAim
 
     val clampedHoriz = maxHoriz.coerceAtMost(9.0f)
     val falloffDist = max(clampedHoriz * 3.2f, 24.0f)
     val windowShadow = ShadowSystemModule.buildWindowPortalShadowOptions(clampedHoriz)
+    val penumbraWingShadow = ShadowSystemModule.buildWindowSecondaryShadowOptions(clampedHoriz)
     val spotEntity = EntityManager.get().create()
     LightManager.Builder(LightManager.Type.FOCUSED_SPOT)
       .color(0.97f, 0.99f, 1.0f)
-      .intensity(340000f * d2)
-      .position(spotX, spotY, spotZ)
+      .intensity(245000f * d2)
+      .position(spotX - sideX * 0.18f, spotY, spotZ - sideZ * 0.18f)
       .direction(winAim[0], winAim[1], winAim[2])
       .spotLightCone(0.88f, 1.24f)
       .falloff(falloffDist)
@@ -156,52 +170,22 @@ internal class InteriorLightRig(
     windowSpot = spotEntity
     windowShadowEnabled = true
 
-    // Secondary spread window-portal emitter (for 2nd opening or wide curtain wall span)
-    // so non-sunlit rooms receive true dual-area-light soft penumbras across columns and furniture.
-    val secondPortal = portals.drop(1).firstOrNull { p ->
-      primaryPortal == null ||
-        (p.inwardNormal[0] * primaryPortal.inwardNormal[0] + p.inwardNormal[2] * primaryPortal.inwardNormal[2]) < 0.85f ||
-        kotlin.math.hypot((p.center[0] - primaryPortal.center[0]).toDouble(), (p.center[2] - primaryPortal.center[2]).toDouble()) > 2.2
-    }
-    val (spot2X, spot2Y, spot2Z, aim2) = if (secondPortal != null) {
-      val s2x = (secondPortal.center[0] + secondPortal.inwardNormal[0] * 0.55f)
-        .coerceIn(center[0] - (half[0] - 0.5f).coerceAtLeast(0.4f), center[0] + (half[0] - 0.5f).coerceAtLeast(0.4f))
-      val s2z = (secondPortal.center[2] + secondPortal.inwardNormal[2] * 0.55f)
-        .coerceIn(center[2] - (half[2] - 0.5f).coerceAtLeast(0.4f), center[2] + (half[2] - 0.5f).coerceAtLeast(0.4f))
-      val s2y = if (secondPortal.isSkylight) {
-        (ceilingYBound - 0.25f).coerceAtLeast(floorY + 1.8f)
-      } else {
-        (floorY + kotlin.math.min(roomHeight * 0.66f, 2.75f)).coerceAtMost(ceilingYBound - 0.45f)
-      }
-      val toRoom2 = normalize3(center[0] - s2x, floorY - s2y, center[2] - s2z)
-      val a2 = if (secondPortal.isSkylight) {
-        normalize3(toRoom2[0] * 0.25f, -0.96f, toRoom2[2] * 0.25f)
-      } else {
-        normalize3(
-          toRoom2[0] * 0.55f + secondPortal.inwardNormal[0] * 0.45f,
-          (toRoom2[1] * 0.62f - 0.42f * 0.38f).coerceIn(-0.56f, -0.36f),
-          toRoom2[2] * 0.55f + secondPortal.inwardNormal[2] * 0.45f,
-        )
-      }
-      arrayOf(s2x, s2y, s2z, a2)
-    } else {
-      val lateralShift = ((primaryPortal?.width ?: (maxHoriz * 0.9f)) * 0.30f).coerceIn(1.1f, 3.2f)
-      val s2x = (spotX + sideX * lateralShift)
-        .coerceIn(center[0] - (half[0] - 0.5f).coerceAtLeast(0.4f), center[0] + (half[0] - 0.5f).coerceAtLeast(0.4f))
-      val s2z = (spotZ + sideZ * lateralShift)
-        .coerceIn(center[2] - (half[2] - 0.5f).coerceAtLeast(0.4f), center[2] + (half[2] - 0.5f).coerceAtLeast(0.4f))
-      arrayOf(s2x, spotY, s2z, winAim)
-    }
+    // Twin lateral wing emitter along the window aperture casting a slightly offset secondary
+    // shadow so every object gets a natural dark umbra center with soft lighter penumbra wings.
+    val wingShift = (portalHalfSpan * 0.24f).coerceIn(0.28f, 0.46f)
+    fixedSecondPortal = false
+    val s2x = spotX + sideX * wingShift
+    val s2z = spotZ + sideZ * wingShift
     val spot2Entity = EntityManager.get().create()
-    val a2Arr = aim2 as FloatArray
     LightManager.Builder(LightManager.Type.FOCUSED_SPOT)
-      .color(0.95f, 0.98f, 1.0f)
-      .intensity(14000f * d2)
-      .position(spot2X as Float, spot2Y as Float, spot2Z as Float)
-      .direction(a2Arr[0], a2Arr[1], a2Arr[2])
-      .spotLightCone(1.10f, 1.54f)
+      .color(0.96f, 0.98f, 1.0f)
+      .intensity(115000f * d2)
+      .position(s2x, spotY, s2z)
+      .direction(winAim[0], winAim[1], winAim[2])
+      .spotLightCone(0.90f, 1.26f)
       .falloff(falloffDist)
-      .castShadows(false)
+      .castShadows(true)
+      .shadowOptions(penumbraWingShadow)
       .build(engine, spot2Entity)
     scene.addEntity(spot2Entity)
     lights.add(spot2Entity)
@@ -280,6 +264,10 @@ internal class InteriorLightRig(
       val inst = engine.lightManager.getInstance(windowSpot)
       if (inst != 0) engine.lightManager.setShadowCaster(inst, enabled)
     }
+    if (windowSpot2 != 0) {
+      val inst2 = engine.lightManager.getInstance(windowSpot2)
+      if (inst2 != 0) engine.lightManager.setShadowCaster(inst2, enabled)
+    }
   }
 
   fun updateMood(
@@ -301,46 +289,71 @@ internal class InteriorLightRig(
     val lampG = 0.94f - 0.22f * warmth
     val lampB = 1.00f - 0.58f * warmth
 
-    fun setWindow(r: Float, g: Float, b: Float, intensity: Float, aim: FloatArray, spreadScale: Float = 0.015f) {
-      if (windowSpot != 0) {
-        val instance = lm.getInstance(windowSpot)
-        lm.setDirection(instance, aim[0], aim[1], aim[2])
-        lm.setColor(instance, r, g, b)
-        lm.setIntensity(instance, intensity)
-      }
-      if (windowSpot2 != 0) {
-        val instance2 = lm.getInstance(windowSpot2)
-        lm.setColor(instance2, r * 0.98f, g * 0.99f, b)
-        lm.setIntensity(instance2, intensity * spreadScale)
-      }
-    }
-    val keyInst = if (keySpot != 0) lm.getInstance(keySpot) else 0
-    val ceilInst = if (ceilingLight != 0) lm.getInstance(ceilingLight) else 0
-
     val winDirX = windowDirX
     val winDirZ = windowDirZ
     val sideX = -winDirZ
     val sideZ = winDirX
 
-    evaluateSunCoupling(dx, dy, dz)
-    this.sunEntersPortal = sunEntersPortal
-    val hemiBoost = 0.78f + 0.42f * ((primaryPortalSunDot + 1f) * 0.5f)
+    val lateralNudge = (dx * sideX + dz * sideZ).coerceIn(-0.85f, 0.85f)
+    val lateralSlide = -lateralNudge * (portalHalfSpan * 0.45f)
+    val altNorm = ((-dy) - 0.18f).coerceIn(0f, 0.72f) / 0.72f
+    val dynY = if (primaryIsSkylight) {
+      baseSpotPos[1]
+    } else {
+      portalMinY + (portalMaxY - portalMinY) * (0.35f + 0.65f * altNorm)
+    }
+    val dynCenterX = baseSpotPos[0] + sideX * lateralSlide
+    val dynCenterZ = baseSpotPos[2] + sideZ * lateralSlide
 
-    // Responsive lateral sky tracking from the standoff portal point into the room floor.
-    val lateralNudge = (dx * sideX + dz * sideZ).coerceIn(-0.65f, 0.65f)
     val winAim = if (primaryIsSkylight) {
       normalize3(
-        -winDirX * 0.14f + sideX * (0.28f * lateralNudge),
-        dy.coerceIn(-0.98f, -0.78f),
-        -winDirZ * 0.14f + sideZ * (0.28f * lateralNudge),
+        -winDirX * 0.14f + sideX * (0.36f * lateralNudge),
+        dy.coerceIn(-0.98f, -0.76f),
+        -winDirZ * 0.14f + sideZ * (0.36f * lateralNudge),
       )
     } else {
       normalize3(
-        -winDirX * 0.80f + sideX * (0.26f * lateralNudge),
-        dy.coerceIn(-0.66f, -0.48f),
-        -winDirZ * 0.80f + sideZ * (0.26f * lateralNudge),
+        -winDirX * 0.76f + sideX * (0.52f * lateralNudge),
+        dy.coerceIn(-0.74f, -0.36f),
+        -winDirZ * 0.76f + sideZ * (0.52f * lateralNudge),
       )
     }
+
+    val halfWing = (portalHalfSpan * 0.24f).coerceIn(0.28f, 0.46f)
+    fun setWindow(r: Float, g: Float, b: Float, intensity: Float, aim: FloatArray, spreadScale: Float = 0.46f) {
+      // Split primary window flux 68/32 across twin offset emitters so the central umbra core stays
+      // dark while both outer left/right wings fade smoothly into bright light (natural area penumbra).
+      val mainShare = if (spreadScale > 0.2f) 0.68f else 0.96f
+      val wingShare = if (spreadScale > 0.2f) 0.34f else spreadScale
+      if (windowSpot != 0) {
+        val instance = lm.getInstance(windowSpot)
+        lm.setPosition(instance, dynCenterX - sideX * halfWing * 0.4f, dynY, dynCenterZ - sideZ * halfWing * 0.4f)
+        lm.setDirection(instance, aim[0], aim[1], aim[2])
+        lm.setColor(instance, r, g, b)
+        lm.setIntensity(instance, intensity * mainShare)
+      }
+      if (windowSpot2 != 0) {
+        val instance2 = lm.getInstance(windowSpot2)
+        val p2x = dynCenterX + sideX * halfWing * 0.6f
+        val p2z = dynCenterZ + sideZ * halfWing * 0.6f
+        lm.setPosition(instance2, p2x, dynY, p2z)
+        // Converge wing aim gently toward the room center so both shadows track together without splitting.
+        val aim2 = normalize3(
+          (roomCenterPos[0] - p2x) * 0.14f + aim[0] * 0.86f,
+          aim[1],
+          (roomCenterPos[2] - p2z) * 0.14f + aim[2] * 0.86f,
+        )
+        lm.setDirection(instance2, aim2[0], aim2[1], aim2[2])
+        lm.setColor(instance2, r * 0.98f, g * 0.99f, b)
+        lm.setIntensity(instance2, intensity * wingShare)
+      }
+    }
+    val keyInst = if (keySpot != 0) lm.getInstance(keySpot) else 0
+    val ceilInst = if (ceilingLight != 0) lm.getInstance(ceilingLight) else 0
+
+    evaluateSunCoupling(dx, dy, dz)
+    this.sunEntersPortal = sunEntersPortal
+    val hemiBoost = 0.78f + 0.42f * ((primaryPortalSunDot + 1f) * 0.5f)
     val keyAim = normalize3(
       -winDirX * 0.40f + sideX * (0.24f * lateralNudge - 0.18f),
       -0.87f,

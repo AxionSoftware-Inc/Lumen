@@ -26,7 +26,7 @@ class ShadowSystemModuleTest {
       motionTier = false,
     )
     assertTrue(settledInterior.useDpcf)
-    assertEquals(1.15f, settledInterior.penumbraScale, 1e-5f)
+    assertEquals(0.92f, settledInterior.penumbraScale, 1e-5f)
 
     val studioInterior = ShadowSystemModule.resolveSoftShadowSpec(
       contactHardening = true,
