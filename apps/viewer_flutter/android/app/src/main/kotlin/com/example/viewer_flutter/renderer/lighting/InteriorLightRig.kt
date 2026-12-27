@@ -279,6 +279,7 @@ internal class InteriorLightRig(
     lampScale: Float,
     lampWarmth: Float,
     sunEntersPortal: Boolean,
+    hasDedicatedFixtureRig: Boolean = false,
   ) {
     if (lights.isEmpty()) return
     val lm = engine.lightManager
@@ -383,27 +384,29 @@ internal class InteriorLightRig(
         if (ceilInst != 0) lm.setIntensity(ceilInst, 0f)
       }
       "evening" -> {
-        setWindow(0.52f, 0.66f, 1.0f, 42000f * d2, winAim, spreadScale = 0.55f)
+        setWindow(0.52f, 0.66f, 1.0f, 38000f * d2, winAim, spreadScale = 0.46f)
+        val fillScale = if (hasDedicatedFixtureRig) 0.025f else 1.0f
         if (keyInst != 0) {
           lm.setDirection(keyInst, keyAim[0], keyAim[1], keyAim[2])
           lm.setColor(keyInst, lampR, lampG, lampB)
-          lm.setIntensity(keyInst, 260000f * d2 * clampedScale)
+          lm.setIntensity(keyInst, 260000f * d2 * clampedScale * fillScale)
         }
         if (ceilInst != 0) {
           lm.setColor(ceilInst, lampR, lampG, lampB)
-          lm.setIntensity(ceilInst, 3200f * d2 * clampedScale)
+          lm.setIntensity(ceilInst, 3200f * d2 * clampedScale * if (hasDedicatedFixtureRig) 0.14f else 1.0f)
         }
       }
       "night" -> {
-        setWindow(0.34f, 0.48f, 0.92f, 18000f * d2, winAim, spreadScale = 0.50f)
+        setWindow(0.34f, 0.48f, 0.92f, 18000f * d2, winAim, spreadScale = 0.46f)
+        val fillScale = if (hasDedicatedFixtureRig) 0.015f else 1.0f
         if (keyInst != 0) {
           lm.setDirection(keyInst, keyAim[0], keyAim[1], keyAim[2])
           lm.setColor(keyInst, lampR, lampG, lampB)
-          lm.setIntensity(keyInst, 280000f * d2 * clampedScale)
+          lm.setIntensity(keyInst, 280000f * d2 * clampedScale * fillScale)
         }
         if (ceilInst != 0) {
           lm.setColor(ceilInst, lampR, lampG, lampB)
-          lm.setIntensity(ceilInst, 3500f * d2 * clampedScale)
+          lm.setIntensity(ceilInst, 3500f * d2 * clampedScale * if (hasDedicatedFixtureRig) 0.10f else 1.0f)
         }
       }
       "studio" -> {

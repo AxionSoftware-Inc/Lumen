@@ -385,6 +385,13 @@ internal class SceneLightingDirector(
       val direct = 1f - 0.94f * cloudCover * cloudCover
       val skyGain = (0.06f + 0.94f * outdoorLight) * (1f - 0.22f * cloudCover)
       interiorLightRig.setWindowShadowEnabled(shadowPlan.windowSpotCastShadows)
+      artificialLights.updateMood(
+        preset = preset,
+        fixtureGlow = fixtureGlow,
+        lampScale = buildingLighting.intensity,
+        lampWarmth = buildingLighting.warmth,
+        sunEntersPortal = shadowPlan.sunCastShadows,
+      )
       interiorLightRig.updateMood(
         preset = preset,
         dx = dx,
@@ -394,13 +401,7 @@ internal class SceneLightingDirector(
         lampScale = buildingLighting.intensity,
         lampWarmth = buildingLighting.warmth,
         sunEntersPortal = shadowPlan.sunCastShadows,
-      )
-      artificialLights.updateMood(
-        preset = preset,
-        fixtureGlow = fixtureGlow,
-        lampScale = buildingLighting.intensity,
-        lampWarmth = buildingLighting.warmth,
-        sunEntersPortal = shadowPlan.sunCastShadows,
+        hasDedicatedFixtureRig = artificialLights.hasActiveFixtures,
       )
       val nextSig =
         artificialLights.activeFixturePositions.size * 31 + artificialLights.activeShadowCasterCount

@@ -39,7 +39,7 @@ internal class InteriorArtificialLightSystem(
     private const val TAG = "LumenSample"
     private const val PREFS_NAME = "lumen_interior_lights"
     private const val MAX_ACTIVE_FILAMENT_LIGHTS = 10
-    private const val MAX_FIXTURE_SHADOW_CASTERS = 3
+    private const val MAX_FIXTURE_SHADOW_CASTERS = 4
   }
 
   data class LibraryLampLight(
@@ -564,12 +564,16 @@ internal class InteriorArtificialLightSystem(
     if (!entry.enabled) return 0f
     return when (mode) {
       "off" -> 0f
-      "on" -> entry.intensityScale
+      "on" -> {
+        val unshadowedDetectedDamp = if (entry.source == "detected" && !entry.castShadows) 0.22f else 1.0f
+        entry.intensityScale * unshadowedDetectedDamp
+      }
       else -> {
-        val allowShadowlessDaylight = entry.castShadows || currentPreset == "night" || currentPreset == "evening"
+        val isNightLike = currentPreset == "night" || currentPreset == "evening"
+        val allowShadowlessDaylight = entry.castShadows || isNightLike
         val autoGain = when (currentPreset) {
-          "night" -> 1.15f
-          "evening" -> 1.0f
+          "night" -> if (entry.source == "detected" && !entry.castShadows) 0.16f else 1.35f
+          "evening" -> if (entry.source == "detected" && !entry.castShadows) 0.18f else 1.10f
           "golden" -> if (allowShadowlessDaylight) 0.32f else 0.0f
           "studio" -> if (allowShadowlessDaylight) 0.18f else 0.0f
           else -> if (!currentSunEnters && allowShadowlessDaylight) 0.24f else 0.0f
@@ -684,7 +688,7 @@ internal class InteriorArtificialLightSystem(
       val effKelvin = (entry.kelvin - warmthShift.toInt()).coerceIn(1900, 8500)
       val rgb = InteriorLightExtractor.kelvinToLinearRgb(effKelvin)
       val baseLumens = (entry.lumens / 1000f) * 8200f * refD2
-      val keyIntensity = if (rig.fillLight != 0) baseLumens * 0.78f * power else baseLumens * power
+      val keyIntensity = if (rig.fillLight != 0) baseLumens * 1.15f * power else baseLumens * power
 
       lm.getInstance(rig.keyLight).takeIf { it != 0 }?.let { inst ->
         lm.setColor(inst, rgb[0], rgb[1], rgb[2])
@@ -695,7 +699,7 @@ internal class InteriorArtificialLightSystem(
       if (rig.fillLight != 0) {
         lm.getInstance(rig.fillLight).takeIf { it != 0 }?.let { fInst ->
           lm.setColor(fInst, rgb[0], rgb[1], rgb[2])
-          lm.setIntensity(fInst, (baseLumens * 0.34f * power).coerceAtLeast(0f))
+          lm.setIntensity(fInst, (baseLumens * 0.10f * power).coerceAtLeast(0f))
           lm.setPosition(fInst, entry.x, (entry.y + 0.08f).coerceAtMost(roomCeilingY - 0.06f), entry.z)
         }
       }

@@ -461,9 +461,9 @@ internal class ShadowSystemModule(
         stable = true
         shadowNearHint = 0.28f
         shadowFarHint = max(range * 1.35f, 8.0f)
-        normalBias = 0.018f
-        constantBias = 0.00005f
-        shadowBulbRadius = 0.075f
+        normalBias = 0.016f
+        constantBias = 0.00004f
+        shadowBulbRadius = 0.14f
         screenSpaceContactShadows = false
         elvsm = false
         blurWidth = 0f

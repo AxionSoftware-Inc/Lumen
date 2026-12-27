@@ -229,15 +229,17 @@ internal class VisualizationBounceRig(
         for (f in fixturePools) setLight(lm, f, warmR, warmG, warmB, (80f * d2 * scale * poolScale) / fixDiv)
       }
       "evening" -> {
-        setLight(lm, centerBounce, warmR, warmG * 0.98f, warmB, 3800f * d2 * scale)
-        setLight(lm, floorBounce, fRgb[0], fRgb[1] * 0.90f, fRgb[2] * 0.82f, 1800f * d2 * scale)
-        setPortals(lm, 0.54f, 0.68f, 1.0f, 18000f * d2 * areaGain)
+        val rigFillScale = if (hasDedicatedFixtureRig) 0.08f else 1.0f
+        setLight(lm, centerBounce, warmR, warmG * 0.98f, warmB, 3800f * d2 * scale * rigFillScale)
+        setLight(lm, floorBounce, fRgb[0], fRgb[1] * 0.90f, fRgb[2] * 0.82f, 1800f * d2 * scale * rigFillScale)
+        setPortals(lm, 0.54f, 0.68f, 1.0f, 0f)
         for (f in fixturePools) setLight(lm, f, warmR, warmG * 0.95f, warmB * 0.88f, (19000f * d2 * scale * poolScale) / fixDiv)
       }
       "night" -> {
-        setLight(lm, centerBounce, warmR, warmG * 0.94f, warmB * 0.84f, 3400f * d2 * scale)
-        setLight(lm, floorBounce, fRgb[0], fRgb[1] * 0.86f, fRgb[2] * 0.78f, 1400f * d2 * scale)
-        setPortals(lm, 0.42f, 0.56f, 0.95f, 10000f * d2 * areaGain)
+        val rigFillScale = if (hasDedicatedFixtureRig) 0.06f else 1.0f
+        setLight(lm, centerBounce, warmR, warmG * 0.94f, warmB * 0.84f, 3400f * d2 * scale * rigFillScale)
+        setLight(lm, floorBounce, fRgb[0], fRgb[1] * 0.86f, fRgb[2] * 0.78f, 1400f * d2 * scale * rigFillScale)
+        setPortals(lm, 0.42f, 0.56f, 0.95f, 0f)
         for (f in fixturePools) setLight(lm, f, warmR, warmG * 0.92f, warmB * 0.80f, (23000f * d2 * scale * poolScale) / fixDiv)
       }
       else -> {
