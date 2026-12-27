@@ -52,6 +52,7 @@ abstract interface class ViewportChannelGateway {
     int viewId, {
     required void Function(Map<Object?, Object?>? payload) onMaterialSelection,
     required void Function(Map<Object?, Object?> payload) onLibraryState,
+    void Function(Map<Object?, Object?> payload)? onInteriorLightsState,
   });
 
   void detachView();
@@ -70,6 +71,23 @@ abstract interface class ViewportChannelGateway {
   Future<void> setTreeDensity(double density);
   Future<void> setTreeHeight(double height);
   Future<void> setTreeFamily(String family);
+  Future<Map<Object?, Object?>?> getInteriorLights();
+  Future<Map<Object?, Object?>?> setInteriorLightsMode(String mode);
+  Future<Map<Object?, Object?>?> setInteriorLightPlaceMode(
+    String? category, {
+    bool browseMode = false,
+  });
+  Future<Map<Object?, Object?>?> addInteriorLightAtCamera(String category);
+  Future<Map<Object?, Object?>?> selectInteriorLight(String? id);
+  Future<Map<Object?, Object?>?> updateInteriorLight(
+    Map<String, Object?> payload,
+  );
+  Future<Map<Object?, Object?>?> updateInteriorLightCategory(
+    Map<String, Object?> payload,
+  );
+  Future<Map<Object?, Object?>?> duplicateInteriorLight(String id);
+  Future<Map<Object?, Object?>?> deleteInteriorLight(String id);
+  Future<Map<Object?, Object?>?> clearUserInteriorLights();
 
   // Material channel
   Future<List<Map<Object?, Object?>>?> getMaterialCatalog();

@@ -40,6 +40,8 @@ class ViewportSessionController extends ViewerChangeNotifier {
 
   // Lighting state
   ViewportLighting _lighting = ViewportLighting();
+  InteriorLightsSnapshot _interiorLights = const InteriorLightsSnapshot();
+  bool _lightBrowseMode = false;
   Timer? _lightingPreviewTimer;
   bool _lightingPreviewActive = false;
   bool _lightingInFlight = false;
@@ -83,6 +85,8 @@ class ViewportSessionController extends ViewerChangeNotifier {
   ViewportMaterialSelection? get materialSelection => _materialSelection;
 
   ViewportLighting get lighting => _lighting;
+  InteriorLightsSnapshot get interiorLights => _interiorLights;
+  bool get lightBrowseMode => _lightBrowseMode;
   FloorExplorerState get floors => _floors;
   bool get moveDragMode => _moveDragMode;
   ModelTransformState get modelTransform => _modelTransform;
@@ -108,6 +112,8 @@ class ViewportSessionController extends ViewerChangeNotifier {
     _applyingMaterial = false;
     _draggingMaterial = false;
     _lighting = ViewportLighting();
+    _interiorLights = const InteriorLightsSnapshot();
+    _lightBrowseMode = false;
     _floors = const FloorExplorerState();
     _moveDragMode = false;
     _modelTransform = const ModelTransformState();
@@ -141,11 +147,118 @@ class ViewportSessionController extends ViewerChangeNotifier {
         notifyListeners();
       },
       onLibraryState: _applyLibraryStateMap,
+      onInteriorLightsState: _applyInteriorLightsMap,
     );
     notifyListeners();
     if (!project.isExterior) {
       unawaited(_syncInteriorSun(viewId));
+      unawaited(_syncInteriorLights(viewId));
     }
+  }
+
+  void _applyInteriorLightsMap(Map<Object?, Object?> payload) {
+    if (isDisposed) return;
+    _interiorLights = InteriorLightsSnapshot.fromMap(payload);
+    notifyListeners();
+  }
+
+  Future<void> _syncInteriorLights(int viewId) async {
+    final snap = await _gateway.getInteriorLights();
+    if (isDisposed || viewId != _viewId || snap == null) return;
+    _interiorLights = InteriorLightsSnapshot.fromMap(snap);
+    notifyListeners();
+  }
+
+  Future<void> setInteriorLightsMode(String mode) async {
+    final snap = await _gateway.setInteriorLightsMode(mode);
+    if (!isDisposed && snap != null) _applyInteriorLightsMap(snap);
+  }
+
+  Future<void> toggleInteriorLightPlaceCategory(String category) async {
+    final next =
+        _interiorLights.placingCategory == category ? null : category;
+    await setInteriorLightPlaceCategory(next);
+  }
+
+  Future<void> setInteriorLightPlaceCategory(String? category) async {
+    final snap = await _gateway.setInteriorLightPlaceMode(
+      category,
+      browseMode: category == null && _lightBrowseMode,
+    );
+    if (!isDisposed && snap != null) _applyInteriorLightsMap(snap);
+  }
+
+  Future<void> setLightBrowseMode(bool enabled) async {
+    _lightBrowseMode = enabled;
+    notifyListeners();
+    final snap = await _gateway.setInteriorLightPlaceMode(
+      enabled ? null : _interiorLights.placingCategory,
+      browseMode: enabled,
+    );
+    if (!isDisposed && snap != null) _applyInteriorLightsMap(snap);
+  }
+
+  Future<void> addInteriorLightAtCamera(String category) async {
+    final snap = await _gateway.addInteriorLightAtCamera(category);
+    if (!isDisposed && snap != null) _applyInteriorLightsMap(snap);
+  }
+
+  Future<void> selectInteriorLight(String? id) async {
+    final snap = await _gateway.selectInteriorLight(id);
+    if (!isDisposed && snap != null) _applyInteriorLightsMap(snap);
+  }
+
+  Future<void> updateInteriorLight({
+    required String id,
+    bool? enabled,
+    bool? castShadows,
+    double? intensity,
+    int? kelvin,
+    double? outerConeDeg,
+    double? py,
+    String? category,
+  }) async {
+    final snap = await _gateway.updateInteriorLight(<String, Object?>{
+      'id': id,
+      if (enabled != null) 'enabled': enabled,
+      if (castShadows != null) 'castShadows': castShadows,
+      if (intensity != null) 'intensity': intensity,
+      if (kelvin != null) 'kelvin': kelvin,
+      if (outerConeDeg != null) 'outerConeDeg': outerConeDeg,
+      if (py != null) 'py': py,
+      if (category != null) 'category': category,
+    });
+    if (!isDisposed && snap != null) _applyInteriorLightsMap(snap);
+  }
+
+  Future<void> updateInteriorLightCategory({
+    required String category,
+    bool? enabled,
+    double? intensity,
+    int? kelvin,
+  }) async {
+    final snap = await _gateway.updateInteriorLightCategory(<String, Object?>{
+      'category': category,
+      if (enabled != null) 'enabled': enabled,
+      if (intensity != null) 'intensity': intensity,
+      if (kelvin != null) 'kelvin': kelvin,
+    });
+    if (!isDisposed && snap != null) _applyInteriorLightsMap(snap);
+  }
+
+  Future<void> duplicateInteriorLight(String id) async {
+    final snap = await _gateway.duplicateInteriorLight(id);
+    if (!isDisposed && snap != null) _applyInteriorLightsMap(snap);
+  }
+
+  Future<void> deleteInteriorLight(String id) async {
+    final snap = await _gateway.deleteInteriorLight(id);
+    if (!isDisposed && snap != null) _applyInteriorLightsMap(snap);
+  }
+
+  Future<void> clearUserInteriorLights() async {
+    final snap = await _gateway.clearUserInteriorLights();
+    if (!isDisposed && snap != null) _applyInteriorLightsMap(snap);
   }
 
   Future<void> syncOrbitPreferences(ViewerAppSettings settings) async {
@@ -262,6 +375,11 @@ class ViewportSessionController extends ViewerChangeNotifier {
         browseMode: false,
         moveSelected: false,
       ));
+    }
+    if ((!opening || inspector != ViewportInspector.lighting) &&
+        (_interiorLights.placingCategory != null || _lightBrowseMode)) {
+      _lightBrowseMode = false;
+      unawaited(_gateway.setInteriorLightPlaceMode(null, browseMode: false));
     }
     _inspector = opening ? inspector : null;
     _draggingMaterial = false;

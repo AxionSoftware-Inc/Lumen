@@ -17,8 +17,11 @@ viewer without external texture files.
 Use **Lumen Package** for the tablet. It creates one `.lumenpkg` file with:
 
 - `manifest.json` containing source units, meter scale, scene dimensions,
-  object/material counts, and material warnings;
-- `shell.opt.glb`, a self-contained glTF 2.0 binary with embedded textures.
+  object/material/light counts, exported lights (`lights`), and material warnings;
+- `shell.opt.glb`, a self-contained glTF 2.0 binary with embedded textures and
+  `KHR_lights_punctual` + `extras.lumenLights` (including `AREA` lights and
+  categories such as `chandelier`, `pendant`, `downlight`, `sconce`,
+  `floor_lamp`, `table_lamp`, `linear`, `spotlight`).
 
 In Lumen, choose **Loyihani ochish** and select the `.lumenpkg`. The existing
 Lumen package loader recognizes the package directly. **GLB** is also available

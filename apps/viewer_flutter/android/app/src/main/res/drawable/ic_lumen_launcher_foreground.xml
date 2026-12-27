@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Minimal L monogram: architectural vertical, warm horizontal plane. -->
+    <path
+        android:fillColor="@color/lumen_icon_gold"
+        android:pathData="M30,22 L44,22 L44,70 C44,77 48,81 55,81 L79,81 L79,95 L53,95 C38,95 30,87 30,72 Z" />
+    <!-- A small horizon arc gives the mark its Lumen/light identity. -->
+    <path
+        android:fillColor="@color/lumen_icon_cyan"
+        android:pathData="M58,66 C66,57 77,52 89,52 C91,52 93,52 95,52 L95,57 C93,57 91,57 89,57 C79,57 70,61 64,68 Z" />
+    <path
+        android:fillColor="@color/lumen_icon_gold"
+        android:pathData="M78,22 A7,7 0,1 1,78,36 A7,7 0,1 1,78,22" />
+</vector>

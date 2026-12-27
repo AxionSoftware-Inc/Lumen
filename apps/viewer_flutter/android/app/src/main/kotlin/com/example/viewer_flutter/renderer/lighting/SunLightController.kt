@@ -21,6 +21,13 @@ internal class SunLightController(
   private var installed = false
   private var studioExportActive = false
   private var shadowsActive = true
+  private var enclosedRoomActive = false
+  private var installedSceneDistance = 10.0
+  private var lastSunR = 1.0f
+  private var lastSunG = 0.95f
+  private var lastSunB = 0.86f
+  private var lastIntensity = 110000f
+  private var lastAngularRadius = 3.2f
 
   private val activeLiveEntity: Int
     get() = if (studioExportActive) sunStudio else sun
@@ -31,6 +38,13 @@ internal class SunLightController(
   fun install(baseSceneDistance: Double) {
     studioExportActive = false
     shadowsActive = true
+    enclosedRoomActive = false
+    installedSceneDistance = baseSceneDistance
+    lastSunR = 1.0f
+    lastSunG = 0.95f
+    lastSunB = 0.86f
+    lastIntensity = 110000f
+    lastAngularRadius = 3.2f
     direction = floatArrayOf(-0.42f, -0.78f, -0.46f)
 
     val settledRes = 1024
@@ -55,14 +69,18 @@ internal class SunLightController(
   }
 
   private fun buildSunEntity(entity: Int, shadowOptions: LightManager.ShadowOptions) {
+    val lm = engine.lightManager
+    if (lm.hasComponent(entity)) {
+      lm.destroy(entity)
+    }
     LightManager.Builder(LightManager.Type.SUN)
-      .color(1.0f, 0.95f, 0.86f)
-      .intensity(110000f)
+      .color(lastSunR, lastSunG, lastSunB)
+      .intensity(lastIntensity)
       .direction(direction[0], direction[1], direction[2])
-      .sunAngularRadius(3.2f)
+      .sunAngularRadius(lastAngularRadius)
       .sunHaloSize(10.0f)
       .sunHaloFalloff(80.0f)
-      .castShadows(true)
+      .castShadows(shadowsActive)
       .shadowOptions(shadowOptions)
       .build(engine, entity)
   }
@@ -88,6 +106,11 @@ internal class SunLightController(
     } else {
       (baseAngularRadius + 3.4f + cloudCover * 3.5f).coerceIn(6.5f, 11.5f)
     }
+    lastSunR = sunR
+    lastSunG = sunG
+    lastSunB = sunB
+    lastIntensity = finalIntensity
+    lastAngularRadius = dynamicAngularRadius
 
     fun syncEntity(entity: Int) {
       val inst = lm.getInstance(entity)
@@ -108,6 +131,14 @@ internal class SunLightController(
     val lm = engine.lightManager
     lm.getInstance(sun).takeIf { it != 0 }?.let { lm.setShadowCaster(it, enabled) }
     lm.getInstance(sunStudio).takeIf { it != 0 }?.let { lm.setShadowCaster(it, enabled) }
+  }
+
+  fun setEnclosedRoom(enclosed: Boolean, baseSceneDistance: Double = installedSceneDistance) {
+    if (!installed || !isExterior || enclosedRoomActive == enclosed) return
+    enclosedRoomActive = enclosed
+    installedSceneDistance = baseSceneDistance
+    buildSunEntity(sun, buildShadowOptions(baseSceneDistance, motion = false, resolution = 1024, cascades = 2))
+    buildSunEntity(sunStudio, buildShadowOptions(baseSceneDistance, motion = false, resolution = 2048, cascades = 3, studioExport = true))
   }
 
   fun setStudioExport(enabled: Boolean) {
@@ -132,6 +163,7 @@ internal class SunLightController(
     resolution = resolution,
     cascades = cascades,
     studioExport = studioExport,
+    enclosedRoom = enclosedRoomActive,
   )
 
   fun destroy() {

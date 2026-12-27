@@ -200,30 +200,17 @@ internal class ShadowSystemModule(
     )
 
     private fun defaultInteriorCachePolicy(sunEnters: Boolean, lowLight: Boolean): ShadowCachePolicy =
-      if (sunEnters) {
-        // Real-time 1024px SUN already draws crisp 3D shadows -> keep cache focused on
-        // contact grounding, ambient occlusion, and soft wide penumbra without triple-darkening.
-        ShadowCachePolicy(
-          enabled = true,
-          contactWeight = 0.88f,
-          ambientWeight = 0.64f,
-          directionalMidWeight = 0.24f,
-          directionalFarWeight = 0.36f,
-          portalWeight = 0.42f,
-          portalSecondaryBlend = 0.22f,
-        )
-      } else {
-        // No direct sunlight inside room -> full multi-source portal/fixture soft shadow cache.
-        ShadowCachePolicy(
-          enabled = true,
-          contactWeight = 0.92f,
-          ambientWeight = if (lowLight) 0.74f else 0.68f,
-          directionalMidWeight = 0.68f,
-          directionalFarWeight = 0.56f,
-          portalWeight = 0.74f,
-          portalSecondaryBlend = 0.38f,
-        )
-      }
+      // Real-time 1024px window-portal / sun / fixture FOCUSED_SPOT shadow maps + full-res GTAO/SSCT
+      // handle all interior shadows geometrically without painting 2D black textures onto floors.
+      ShadowCachePolicy(
+        enabled = false,
+        contactWeight = 0f,
+        ambientWeight = 0f,
+        directionalMidWeight = 0f,
+        directionalFarWeight = 0f,
+        portalWeight = 0f,
+        portalSecondaryBlend = 0f,
+      )
 
     /**
      * Single source of truth for real-time and cached shadows across exterior,
@@ -327,8 +314,8 @@ internal class ShadowSystemModule(
       }
       return SoftShadowSpec(
         useDpcf = true,
-        penumbraScale = if (isExterior) 1.05f else 0.92f,
-        penumbraRatioScale = if (isExterior) 1.85f else 1.75f,
+        penumbraScale = if (isExterior) 1.05f else 1.15f,
+        penumbraRatioScale = if (isExterior) 1.85f else 2.15f,
       )
     }
 
@@ -339,17 +326,22 @@ internal class ShadowSystemModule(
       resolution: Int,
       cascades: Int,
       studioExport: Boolean = false,
+      enclosedRoom: Boolean = false,
     ): SunShadowSpec {
       val shadowFar = if (isExterior) {
-        val maxDist = when {
-          studioExport -> if (baseSceneDistance > 140.0) 1800.0 else 160.0
-          motion -> 95.0
-          baseSceneDistance > 140.0 -> 1400.0
-          else -> 95.0
+        if (enclosedRoom && !studioExport) {
+          26.0f
+        } else {
+          val maxDist = when {
+            studioExport -> if (baseSceneDistance > 140.0) 1800.0 else 160.0
+            motion -> 95.0
+            baseSceneDistance > 140.0 -> 1400.0
+            else -> 95.0
+          }
+          val factor = if (studioExport) 2.5 else if (motion) 1.4 else 2.0
+          val minDist = if (studioExport) 55.0 else if (motion) 30.0 else 38.0
+          (baseSceneDistance * factor).coerceIn(minDist, maxDist).toFloat()
         }
-        val factor = if (studioExport) 2.5 else if (motion) 1.4 else 2.0
-        val minDist = if (studioExport) 55.0 else if (motion) 30.0 else 38.0
-        (baseSceneDistance * factor).coerceIn(minDist, maxDist).toFloat()
       } else {
         (baseSceneDistance * 3.2).coerceIn(14.0, 22.0).toFloat()
       }
@@ -359,14 +351,14 @@ internal class ShadowSystemModule(
         else -> floatArrayOf(0.5f)
       }
       val normalBias = if (isExterior) {
-        (0.95 + baseSceneDistance * 0.003).coerceIn(0.95, 1.85).toFloat()
+        if (enclosedRoom) 0.18f else (0.95 + baseSceneDistance * 0.003).coerceIn(0.95, 1.85).toFloat()
       } else if (studioExport) {
         0.22f
       } else {
         0.16f
       }
       val constantBias = if (isExterior) {
-        (baseSceneDistance * 0.000018).coerceIn(0.00065, 0.0036).toFloat()
+        if (enclosedRoom) 0.00022f else (baseSceneDistance * 0.000018).coerceIn(0.00065, 0.0036).toFloat()
       } else {
         0.00018f
       }
@@ -400,8 +392,9 @@ internal class ShadowSystemModule(
       resolution: Int,
       cascades: Int,
       studioExport: Boolean = false,
+      enclosedRoom: Boolean = false,
     ): LightManager.ShadowOptions {
-      val spec = resolveSunShadowSpec(isExterior, baseSceneDistance, motion, resolution, cascades, studioExport)
+      val spec = resolveSunShadowSpec(isExterior, baseSceneDistance, motion, resolution, cascades, studioExport, enclosedRoom)
       return LightManager.ShadowOptions().apply {
         mapSize = spec.mapSize
         shadowCascades = spec.cascades
@@ -419,14 +412,14 @@ internal class ShadowSystemModule(
     }
 
     fun resolveWindowPortalShadowSpec(clampedHoriz: Float): WindowShadowSpec = WindowShadowSpec(
-      mapSize = 512,
+      mapSize = 1024,
       cascades = 1,
       stable = true,
-      shadowNearHint = 0.22f,
-      shadowFarHint = max(clampedHoriz * 2.0f, 16.0f),
-      normalBias = 0.16f,
-      constantBias = 0.00022f,
-      shadowBulbRadius = 0.24f,
+      shadowNearHint = 0.28f,
+      shadowFarHint = max(clampedHoriz * 2.0f, 13.5f),
+      normalBias = 0.015f,
+      constantBias = 0.00004f,
+      shadowBulbRadius = 0.11f,
     )
 
     fun buildWindowPortalShadowOptions(clampedHoriz: Float): LightManager.ShadowOptions {
@@ -446,6 +439,21 @@ internal class ShadowSystemModule(
       }
     }
 
+    fun buildInteriorFixtureShadowOptions(range: Float): LightManager.ShadowOptions =
+      LightManager.ShadowOptions().apply {
+        mapSize = 512
+        shadowCascades = 1
+        stable = true
+        shadowNearHint = 0.28f
+        shadowFarHint = max(range * 1.35f, 8.0f)
+        normalBias = 0.018f
+        constantBias = 0.00005f
+        shadowBulbRadius = 0.075f
+        screenSpaceContactShadows = false
+        elvsm = false
+        blurWidth = 0f
+      }
+
     fun resolveSsctSpec(
       aoEnabled: Boolean,
       sceneDistance: Double,
@@ -454,30 +462,30 @@ internal class ShadowSystemModule(
       studioQuality: Int,
     ): SsctSpec = SsctSpec(
       enabled = aoEnabled && !isExterior && (!motionTier || studioQuality > 0),
-      lightConeRad = if (isExterior) 0.42f else 0.68f,
+      lightConeRad = if (isExterior) 0.42f else 0.72f,
       intensity = when {
         isExterior -> 0.28f
-        studioQuality >= 2 -> 0.46f
-        else -> 0.38f
+        studioQuality >= 2 -> 0.25f
+        else -> 0.20f
       },
       shadowDistance = when {
         isExterior -> (sceneDistance * 0.05).coerceIn(0.25, 4.0).toFloat()
-        studioQuality >= 2 -> 0.62f
-        else -> 0.48f
+        studioQuality >= 2 -> 0.36f
+        else -> 0.30f
       },
       contactDistanceMax = when {
         isExterior -> (sceneDistance * 0.015).coerceIn(0.08, 1.5).toFloat()
-        studioQuality >= 2 -> 0.22f
-        else -> 0.18f
+        studioQuality >= 2 -> 0.11f
+        else -> 0.08f
       },
-      depthBias = if (isExterior) (sceneDistance * 0.00028).coerceIn(0.01, 0.055).toFloat() else 0.012f,
-      depthSlopeBias = if (isExterior) 0.02f else 0.022f,
+      depthBias = if (isExterior) (sceneDistance * 0.00028).coerceIn(0.01, 0.055).toFloat() else 0.010f,
+      depthSlopeBias = if (isExterior) 0.02f else 0.018f,
       sampleCount = when {
         isExterior -> 4
         studioQuality >= 2 -> 8
-        studioQuality == 1 -> 5
+        studioQuality == 1 -> 6
         motionTier -> 2
-        else -> 3
+        else -> 5
       },
       rayCount = if (!isExterior && studioQuality >= 2) 2 else 1,
       minUpComponent = if (isExterior) 0.05f else 0.40f,

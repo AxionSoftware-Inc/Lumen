@@ -109,11 +109,14 @@ internal class VisualizationGlobalIllumination(
       this.enabled = enabled
       aoType = View.AmbientOcclusionOptions.AmbientOcclusionType.GTAO
       this.radius = radius
-      this.intensity = if (!isExterior && motionTier && studioQuality == 0) intensity * 0.92f else intensity
-      power = if (isExterior) 0.96f else 1.00f
-      bias = 0.0022f
-      minHorizonAngleRad = if (isExterior) 0.04f else 0.14f
-      resolution = if (studioQuality >= 1) 1.0f else 0.5f
+      this.intensity = when {
+        !isExterior && motionTier && studioQuality == 0 -> intensity * 0.85f
+        else -> intensity
+      }
+      power = if (isExterior) 0.96f else 0.65f
+      bias = 0.0028f
+      minHorizonAngleRad = if (isExterior) 0.04f else 0.22f
+      resolution = if (studioQuality >= 1 || (!isExterior && !motionTier)) 1.0f else 0.5f
       quality = when {
         studioQuality >= 2 -> View.QualityLevel.HIGH
         studioQuality == 1 -> View.QualityLevel.MEDIUM
@@ -135,20 +138,18 @@ internal class VisualizationGlobalIllumination(
       bentNormals = false
       gtaoSampleSliceCount = when {
         studioQuality >= 2 -> 4
-        studioQuality == 1 -> 3
-        !isExterior && !motionTier -> 2
+        studioQuality == 1 || (!isExterior && !motionTier) -> 3
         else -> 2
       }
       gtaoSampleStepsPerSlice = when {
         studioQuality >= 2 -> 4
-        studioQuality == 1 -> 3
-        !isExterior && !motionTier -> 3
+        studioQuality == 1 || (!isExterior && !motionTier) -> 3
         else -> 2
       }
       gtaoUseVisibilityBitmasks = false
-      gtaoConstThickness = if (isExterior) 0.40f else 0.22f
+      gtaoConstThickness = if (isExterior) 0.40f else 0.12f
       gtaoLinearThickness = false
-      gtaoThicknessHeuristic = if (isExterior) 0.012f else 0.006f
+      gtaoThicknessHeuristic = if (isExterior) 0.012f else 0.004f
       ShadowSystemModule.applySsctOptions(
         options = this,
         aoEnabled = enabled,
@@ -236,9 +237,9 @@ internal class VisualizationGlobalIllumination(
       // In architectural interiors, light bounces off floors and walls back up onto ceilings so
       // white ceilings stay luminous off-white (~70-85% of wall radiance) instead of dark muddy grey.
       if (!isExterior) {
-        groundR = max(groundR, skyR * 0.64f)
-        groundG = max(groundG, skyG * 0.64f)
-        groundB = max(groundB, skyB * 0.62f)
+        groundR = max(groundR, skyR * 0.74f)
+        groundG = max(groundG, skyG * 0.74f)
+        groundB = max(groundB, skyB * 0.72f)
       } else {
         groundR = max(groundR, 0.24f)
         groundG = max(groundG, 0.22f)

@@ -3,6 +3,7 @@ import com.example.viewer_flutter.renderer.binary.GlbBinaryPacker
 import com.example.viewer_flutter.renderer.contracts.BoundSlot
 import com.example.viewer_flutter.renderer.contracts.FloorChunkMetadata
 import com.example.viewer_flutter.renderer.contracts.HlodSectorMetadata
+import com.example.viewer_flutter.renderer.contracts.InteriorLightSpec
 import com.example.viewer_flutter.renderer.environment.GroundLevelDetector
 import android.content.Context
 import android.util.Log
@@ -37,11 +38,12 @@ internal object VisualizationAutoOptimizer {
     val streamingChunks: List<FloorChunkMetadata> = emptyList(),
     val hlodSectors: List<HlodSectorMetadata> = emptyList(),
     val levels: List<GroundLevelDetector.LevelDatum> = emptyList(),
+    val lights: List<InteriorLightSpec> = emptyList(),
     val fromCache: Boolean,
     val preOptimized: Boolean,
   )
 
-  private const val CACHE_VERSION = "opt_v32_pkg_etc2_aniso"
+  private const val CACHE_VERSION = "opt_v33_lights"
   private const val MAX_CACHE_BYTES = 320L * 1024L * 1024L
 
   fun optimizeFromFile(
@@ -61,10 +63,11 @@ internal object VisualizationAutoOptimizer {
     val cachedStreamMeta = File(cacheDir, "$key.stream.json")
     val cachedHlodMeta = File(cacheDir, "$key.hlod.json")
     val cachedLevelsMeta = File(cacheDir, "$key.levels.json")
+    val cachedLightsMeta = File(cacheDir, "$key.lights.json")
     val streamDir = File(cacheDir, "stream_$key")
 
     // Fast path 1: Already cached in `lumen_opt_cache` (<10ms mmap)
-    readFromCache(cachedGlb, cachedAnchors, cachedTexMap, cachedStreamMeta, cachedHlodMeta, cachedLevelsMeta, streamDir, key, onProgress)
+    readFromCache(cachedGlb, cachedAnchors, cachedTexMap, cachedStreamMeta, cachedHlodMeta, cachedLevelsMeta, cachedLightsMeta, streamDir, key, onProgress)
       ?.let { return it }
 
     // Fast path 2: Pre-baked `.lumenpkg` PC package (no optimization, ~1-2s extract & mmap)
@@ -80,6 +83,7 @@ internal object VisualizationAutoOptimizer {
         cachedStreamMeta = cachedStreamMeta,
         cachedHlodMeta = cachedHlodMeta,
         cachedLevelsMeta = cachedLevelsMeta,
+        cachedLightsMeta = cachedLightsMeta,
         streamDir = streamDir,
         onProgress = onProgress,
       )?.let { loaded ->
@@ -92,6 +96,7 @@ internal object VisualizationAutoOptimizer {
     if (sourceFile != null && sourceFile.isFile &&
       sourceFile.length() >= LumenOocChunker.DEFAULT_OOC_THRESHOLD_BYTES
     ) {
+      val oocLights = InteriorLightExtractor.extractFromGlbFile(sourceFile)
       LumenOocChunker.runOutOfCoreIfEligible(
         context = context,
         sourceFile = sourceFile,
@@ -110,6 +115,8 @@ internal object VisualizationAutoOptimizer {
           bindings = ooc.shellTexBindings,
           chunks = ooc.streamingChunks,
           hlodSectors = ooc.hlodSectors,
+          lightsTarget = cachedLightsMeta,
+          lights = oocLights,
         )
         pruneCacheIfNeeded(cacheDir, keepFile = cachedGlb)
         val mappedShell = RandomAccessFile(cachedGlb, "r").use { raf ->
@@ -121,6 +128,7 @@ internal object VisualizationAutoOptimizer {
           shellTexBindings = ooc.shellTexBindings,
           streamingChunks = ooc.streamingChunks,
           hlodSectors = ooc.hlodSectors,
+          lights = oocLights,
           fromCache = false,
           preOptimized = true,
         )
@@ -144,6 +152,7 @@ internal object VisualizationAutoOptimizer {
     cachedStreamMeta: File,
     cachedHlodMeta: File,
     cachedLevelsMeta: File,
+    cachedLightsMeta: File,
     streamDir: File,
     key: String,
     onProgress: (stage: String, fraction: Float) -> Unit,
@@ -162,6 +171,7 @@ internal object VisualizationAutoOptimizer {
     val streamChunks = readStreamChunks(cachedStreamMeta, streamDir)
     val hlodSectors = readHlodSectors(cachedHlodMeta, streamDir)
     val levels = readLevels(cachedLevelsMeta)
+    val lights = readLights(cachedLightsMeta)
     val texCacheDir = File(cachedGlb.parentFile, "tex")
     val atlasPagesAvailable = (texBindings + streamChunks.flatMap { it.texBindings } + hlodSectors.flatMap { it.texBindings })
       .filter { it.maxMipLevels != Int.MAX_VALUE }
@@ -170,7 +180,7 @@ internal object VisualizationAutoOptimizer {
     onProgress("Sahna tayyorlanmoqda…", 0.90f)
     Log.i(
       "LumenSample",
-      "AutoOptimizer cache hit ($key): ${cachedGlb.length() / 1024}KB (streamChunks=${streamChunks.size}, hlodSectors=${hlodSectors.size}, compressedTex=${texBindings.size}, levels=${levels.size})",
+      "AutoOptimizer cache hit ($key): ${cachedGlb.length() / 1024}KB (streamChunks=${streamChunks.size}, hlodSectors=${hlodSectors.size}, compressedTex=${texBindings.size}, levels=${levels.size}, lights=${lights.size})",
     )
     return OptimizedModel(
       buffer = mapped,
@@ -179,6 +189,7 @@ internal object VisualizationAutoOptimizer {
       streamingChunks = streamChunks,
       hlodSectors = hlodSectors,
       levels = levels,
+      lights = lights,
       fromCache = true,
       preOptimized = true,
     )
@@ -201,12 +212,14 @@ internal object VisualizationAutoOptimizer {
     val cachedStreamMeta = File(cacheDir, "$key.stream.json")
     val cachedHlodMeta = File(cacheDir, "$key.hlod.json")
     val cachedLevelsMeta = File(cacheDir, "$key.levels.json")
+    val cachedLightsMeta = File(cacheDir, "$key.lights.json")
     val streamDir = File(cacheDir, "stream_$key")
 
-    readFromCache(cachedGlb, cachedAnchors, cachedTexMap, cachedStreamMeta, cachedHlodMeta, cachedLevelsMeta, streamDir, key, onProgress)
+    readFromCache(cachedGlb, cachedAnchors, cachedTexMap, cachedStreamMeta, cachedHlodMeta, cachedLevelsMeta, cachedLightsMeta, streamDir, key, onProgress)
       ?.let { return it }
 
     val sourceLevels = runCatching { GroundLevelDetector.readGlbLevels(sourceBytes) }.getOrDefault(emptyList())
+    val sourceLights = runCatching { InteriorLightExtractor.extractFromGlb(sourceBytes) }.getOrDefault(emptyList())
 
     onProgress("Model tahlil qilinmoqda…", 0.12f)
     // Stage 1: Extract interior furnishings into per-floor streaming chunks BEFORE floor slicing
@@ -393,6 +406,8 @@ internal object VisualizationAutoOptimizer {
           hlodSectors = finalHlodSectors,
           levels = sourceLevels,
           levelsTarget = cachedLevelsMeta,
+          lights = sourceLights,
+          lightsTarget = cachedLightsMeta,
         )
         pruneCacheIfNeeded(cacheDir, keepFile = cachedGlb)
       }.onFailure { error ->
@@ -403,7 +418,7 @@ internal object VisualizationAutoOptimizer {
     val ms = (System.nanoTime() - startNs) / 1_000_000L
     Log.i(
       "LumenSample",
-      "AutoOptimizer finished in ${ms}ms (src=${sourceBytes.remaining() / 1024}KB -> shell=${current.remaining() / 1024}KB, streamChunks=${finalChunks.size}, hlodSectors=${finalHlodSectors.size}, compressedSlots=${shellBindings.size})",
+      "AutoOptimizer finished in ${ms}ms (src=${sourceBytes.remaining() / 1024}KB -> shell=${current.remaining() / 1024}KB, streamChunks=${finalChunks.size}, hlodSectors=${finalHlodSectors.size}, compressedSlots=${shellBindings.size}, lights=${sourceLights.size})",
     )
     return OptimizedModel(
       buffer = ensureDirect(current),
@@ -412,6 +427,7 @@ internal object VisualizationAutoOptimizer {
       streamingChunks = finalChunks,
       hlodSectors = finalHlodSectors,
       levels = sourceLevels,
+      lights = sourceLights,
       fromCache = false,
       preOptimized = true,
     )
@@ -472,9 +488,11 @@ internal object VisualizationAutoOptimizer {
     hlodSectors: List<HlodSectorMetadata>,
     levels: List<GroundLevelDetector.LevelDatum> = emptyList(),
     levelsTarget: File? = null,
+    lights: List<InteriorLightSpec> = emptyList(),
+    lightsTarget: File? = null,
   ) {
     writeBufferAtomically(glbTarget, data)
-    writeMetadataOnlyAtomically(anchorsTarget, texMapTarget, streamTarget, hlodTarget, anchors, bindings, chunks, hlodSectors, levelsTarget, levels)
+    writeMetadataOnlyAtomically(anchorsTarget, texMapTarget, streamTarget, hlodTarget, anchors, bindings, chunks, hlodSectors, levelsTarget, levels, lightsTarget, lights)
   }
 
   internal fun writeMetadataOnlyAtomically(
@@ -488,7 +506,15 @@ internal object VisualizationAutoOptimizer {
     hlodSectors: List<HlodSectorMetadata>,
     levelsTarget: File? = null,
     levels: List<GroundLevelDetector.LevelDatum> = emptyList(),
+    lightsTarget: File? = null,
+    lights: List<InteriorLightSpec> = emptyList(),
   ) {
+    if (lightsTarget != null && lights.isNotEmpty()) {
+      val tmp = File(lightsTarget.parentFile, "${lightsTarget.name}.tmp")
+      tmp.writeText(InteriorLightExtractor.serialize(lights).toString())
+      if (lightsTarget.exists()) lightsTarget.delete()
+      tmp.renameTo(lightsTarget)
+    }
     if (levelsTarget != null && levels.isNotEmpty()) {
       val tmp = File(levelsTarget.parentFile, "${levelsTarget.name}.tmp")
       tmp.writeText(GroundLevelDetector.serializeLevels(levels).toString())
@@ -566,6 +592,13 @@ internal object VisualizationAutoOptimizer {
     if (!file.isFile) return emptyList()
     return runCatching {
       GroundLevelDetector.parseLevelJsonArray(JSONArray(file.readText()))
+    }.getOrDefault(emptyList())
+  }
+
+  private fun readLights(file: File): List<InteriorLightSpec> {
+    if (!file.isFile) return emptyList()
+    return runCatching {
+      InteriorLightExtractor.parseLumenLightsJson(JSONArray(file.readText()))
     }.getOrDefault(emptyList())
   }
 

@@ -3,10 +3,13 @@ package com.example.viewer_flutter.renderer.library
 import android.content.Context
 import android.util.Log
 import com.example.viewer_flutter.renderer.contracts.VisualizationCameraPose
+import com.example.viewer_flutter.renderer.lighting.InteriorArtificialLightSystem
 import com.google.android.filament.Engine
 import com.google.android.filament.Scene
 import java.util.UUID
+import kotlin.math.cos
 import kotlin.math.max
+import kotlin.math.sin
 
 /**
  * Spatial Asset Library (`Kutubxona`) coordinator delegating catalog management,
@@ -33,6 +36,7 @@ internal class VisualizationAssetLibrary(
   private var selectedInstanceId: String? = null
   private var sceneStandardScale = 1.0f
   private var disposed = false
+  var onLightingPlacementsChanged: ((List<InteriorArtificialLightSystem.LibraryLampLight>) -> Unit)? = null
 
   init {
     engine.setAutomaticInstancingEnabled(true)
@@ -78,6 +82,7 @@ internal class VisualizationAssetLibrary(
       recomputeBudgets(moving = false)
       Log.i(TAG, "Restored $restored placed library asset(s) for $sceneKey")
     }
+    notifyLightingPlacementsChanged()
   }
 
   fun importUserAsset(sourcePath: String, titleOverride: String?, categoryOverride: String?): Map<String, Any>? =
@@ -97,6 +102,7 @@ internal class VisualizationAssetLibrary(
     prototypeLoader.removePrototype(assetId)
     if (!catalogRepo.deleteUserAsset(assetId)) return false
     recomputeBudgets(moving = false)
+    notifyLightingPlacementsChanged()
     return true
   }
 
@@ -127,6 +133,7 @@ internal class VisualizationAssetLibrary(
     selectedInstanceId = inst.instanceId
     recomputeBudgets(moving = false)
     syncSelectionRing()
+    notifyLightingPlacementsChanged()
     return getStateSnapshot()
   }
 
@@ -141,6 +148,7 @@ internal class VisualizationAssetLibrary(
     renderSystem.markBudgetDirty()
     recomputeBudgets(moving = false)
     syncSelectionRing()
+    notifyLightingPlacementsChanged()
     return getStateSnapshot()
   }
 
@@ -162,6 +170,7 @@ internal class VisualizationAssetLibrary(
     AssetShowcasePlanner.placeUniqueStressGrid(count, centerX, y, centerZ, sceneStandardScale, prototypeLoader, renderSystem, placed)
     recomputeBudgets(moving = false)
     syncSelectionRing()
+    notifyLightingPlacementsChanged()
     return getStateSnapshot()
   }
 
@@ -197,6 +206,7 @@ internal class VisualizationAssetLibrary(
     renderSystem.applyTransform(item)
     syncSelectionRing()
     if (persist) placementStore.save(placed.values)
+    if (catalogRepo.get(item.assetId)?.category == "lighting") notifyLightingPlacementsChanged()
     return getStateSnapshot()
   }
 
@@ -206,6 +216,7 @@ internal class VisualizationAssetLibrary(
     item.z += dz
     renderSystem.applyTransform(item)
     syncSelectionRing()
+    if (catalogRepo.get(item.assetId)?.category == "lighting") notifyLightingPlacementsChanged()
   }
 
   fun rotateSelectedDelta(degrees: Float) {
@@ -214,6 +225,7 @@ internal class VisualizationAssetLibrary(
     item.rotYDeg = normalizeDeg(item.rotYDeg + degrees)
     renderSystem.applyTransform(item)
     syncSelectionRing()
+    if (catalogRepo.get(item.assetId)?.category == "lighting") notifyLightingPlacementsChanged()
   }
 
   fun commitDragTransform() {
@@ -235,6 +247,7 @@ internal class VisualizationAssetLibrary(
     recomputeBudgets(moving = false)
     syncSelectionRing()
     placementStore.save(placed.values)
+    notifyLightingPlacementsChanged()
     return getStateSnapshot()
   }
 
@@ -245,7 +258,36 @@ internal class VisualizationAssetLibrary(
     recomputeBudgets(moving = false)
     syncSelectionRing()
     placementStore.save(placed.values)
+    notifyLightingPlacementsChanged()
     return getStateSnapshot()
+  }
+
+  private fun notifyLightingPlacementsChanged() {
+    val cb = onLightingPlacementsChanged ?: return
+    val lamps = ArrayList<InteriorArtificialLightSystem.LibraryLampLight>()
+    for (item in placed.values) {
+      val entry = catalogRepo.get(item.assetId) ?: continue
+      if (!entry.category.equals("lighting", ignoreCase = true)) continue
+      val proto = prototypeLoader.getLoaded(item.assetId)
+      val minY = proto?.let { it.bounds.center[1] - it.bounds.halfExtent[1] } ?: 0f
+      val maxY = proto?.let { it.bounds.center[1] + it.bounds.halfExtent[1] } ?: entry.dimH
+      val lx = (proto?.bounds?.center?.get(0) ?: 0f) * item.scale
+      val lz = ((proto?.bounds?.center?.get(2) ?: 0f) + (proto?.bounds?.halfExtent?.get(2) ?: 0f) * 0.28f) * item.scale
+      val rad = Math.toRadians(item.rotYDeg.toDouble())
+      val sinR = sin(rad).toFloat()
+      val cosR = cos(rad).toFloat()
+      lamps += InteriorArtificialLightSystem.LibraryLampLight(
+        instanceId = item.instanceId,
+        title = entry.title,
+        x = item.x + lx * cosR + lz * sinR,
+        y = item.y + (minY + (maxY - minY) * 0.78f) * item.scale,
+        z = item.z - lx * sinR + lz * cosR,
+        dx = 0.25f * sinR,
+        dy = -0.96f,
+        dz = 0.25f * cosR,
+      )
+    }
+    cb(lamps)
   }
 
   fun updateCamera(pose: VisualizationCameraPose, moving: Boolean) {

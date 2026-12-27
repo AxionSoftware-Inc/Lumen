@@ -139,6 +139,75 @@ void main() {
 
       controller.dispose();
     });
+
+    test('manages interior lights mode, placement, update, and events', () async {
+      final gateway = _FakeViewportGateway();
+      final controller = ViewportSessionController(
+        gateway: gateway,
+        libraryAssetPicker: _FakeLibraryPicker(),
+      );
+      const project = ViewerProjectItem(
+        id: 'interyer1',
+        title: 'Interyer',
+        subtitle: 'Test',
+        category: 'Interyer',
+        sizeLabel: '10 MB',
+        isExterior: false,
+      );
+
+      controller.resetForProject(project);
+      controller.attachPlatformView(project, 9);
+      await Future<void>.delayed(Duration.zero);
+      expect(controller.interiorLights.lights.length, 1);
+      expect(controller.interiorLights.lights.first.category, 'chandelier');
+
+      await controller.setInteriorLightsMode('on');
+      expect(controller.interiorLights.mode, 'on');
+
+      await controller.toggleInteriorLightPlaceCategory('downlight');
+      expect(controller.interiorLights.placingCategory, 'downlight');
+
+      await controller.addInteriorLightAtCamera('downlight');
+      expect(controller.interiorLights.lights.length, 2);
+
+      gateway.emitInteriorLightsState(<Object?, Object?>{
+        'mode': 'on',
+        'placingCategory': null,
+        'selectedId': 'u_1',
+        'activeCount': 2,
+        'shadowCasters': 2,
+        'userCount': 1,
+        'lights': <Object?>[
+          <Object?, Object?>{
+            'id': 'imp_1',
+            'name': 'Chandelier',
+            'source': 'imported',
+            'type': 'point',
+            'category': 'chandelier',
+            'kelvin': 2850,
+            'intensity': 1.0,
+            'enabled': true,
+            'castShadows': true,
+          },
+          <Object?, Object?>{
+            'id': 'u_1',
+            'name': 'Spot',
+            'source': 'user',
+            'type': 'spot',
+            'category': 'downlight',
+            'kelvin': 3200,
+            'intensity': 1.6,
+            'outerConeDeg': 38.0,
+            'enabled': true,
+            'castShadows': true,
+          },
+        ],
+      });
+      expect(controller.interiorLights.selectedId, 'u_1');
+      expect(controller.interiorLights.selectedLight?.intensity, 1.6);
+
+      controller.dispose();
+    });
   });
 }
 
@@ -205,9 +274,35 @@ final class _FakeLibraryPicker implements LibraryAssetFilePicker {
 final class _FakeViewportGateway implements ViewportChannelGateway {
   void Function(Map<Object?, Object?>? payload)? _onMaterialSelection;
   void Function(Map<Object?, Object?> payload)? _onLibraryState;
+  void Function(Map<Object?, Object?> payload)? _onInteriorLightsState;
   bool materialMode = false;
   bool clayEnabled = false;
   bool disposed = false;
+  String _lightsMode = 'auto';
+  String? _placingCategory;
+  final List<Map<Object?, Object?>> _lights = <Map<Object?, Object?>>[
+    <Object?, Object?>{
+      'id': 'imp_1',
+      'name': 'Chandelier',
+      'source': 'imported',
+      'type': 'point',
+      'category': 'chandelier',
+      'kelvin': 2850,
+      'intensity': 1.0,
+      'enabled': true,
+      'castShadows': true,
+    },
+  ];
+
+  Map<Object?, Object?> _lightsSnap() => <Object?, Object?>{
+        'mode': _lightsMode,
+        'placingCategory': _placingCategory,
+        'activeCount': _lights.length,
+        'shadowCasters': 1,
+        'importedCount': 1,
+        'userCount': _lights.length - 1,
+        'lights': List<Map<Object?, Object?>>.from(_lights),
+      };
 
   void emitMaterialSelection(Map<Object?, Object?>? payload) =>
       _onMaterialSelection?.call(payload);
@@ -215,20 +310,26 @@ final class _FakeViewportGateway implements ViewportChannelGateway {
   void emitLibraryState(Map<Object?, Object?> payload) =>
       _onLibraryState?.call(payload);
 
+  void emitInteriorLightsState(Map<Object?, Object?> payload) =>
+      _onInteriorLightsState?.call(payload);
+
   @override
   void attachView(
     int viewId, {
     required void Function(Map<Object?, Object?>? payload) onMaterialSelection,
     required void Function(Map<Object?, Object?> payload) onLibraryState,
+    void Function(Map<Object?, Object?> payload)? onInteriorLightsState,
   }) {
     _onMaterialSelection = onMaterialSelection;
     _onLibraryState = onLibraryState;
+    _onInteriorLightsState = onInteriorLightsState;
   }
 
   @override
   void detachView() {
     _onMaterialSelection = null;
     _onLibraryState = null;
+    _onInteriorLightsState = null;
   }
 
   @override
@@ -287,6 +388,56 @@ final class _FakeViewportGateway implements ViewportChannelGateway {
   Future<void> setTreeHeight(double height) async {}
   @override
   Future<void> setTreeFamily(String family) async {}
+  @override
+  Future<Map<Object?, Object?>?> getInteriorLights() async => _lightsSnap();
+  @override
+  Future<Map<Object?, Object?>?> setInteriorLightsMode(String mode) async {
+    _lightsMode = mode;
+    return _lightsSnap();
+  }
+
+  @override
+  Future<Map<Object?, Object?>?> setInteriorLightPlaceMode(
+    String? category, {
+    bool browseMode = false,
+  }) async {
+    _placingCategory = category;
+    return _lightsSnap();
+  }
+
+  @override
+  Future<Map<Object?, Object?>?> addInteriorLightAtCamera(
+      String category) async {
+    _lights.add(<Object?, Object?>{
+      'id': 'u_${_lights.length}',
+      'name': 'User Light',
+      'source': 'user',
+      'type': 'spot',
+      'category': category,
+      'kelvin': 3200,
+      'intensity': 1.0,
+      'enabled': true,
+      'castShadows': true,
+    });
+    return _lightsSnap();
+  }
+  @override
+  Future<Map<Object?, Object?>?> selectInteriorLight(String? id) async => null;
+  @override
+  Future<Map<Object?, Object?>?> updateInteriorLight(
+          Map<String, Object?> payload) async =>
+      null;
+  @override
+  Future<Map<Object?, Object?>?> updateInteriorLightCategory(
+          Map<String, Object?> payload) async =>
+      null;
+  @override
+  Future<Map<Object?, Object?>?> duplicateInteriorLight(String id) async =>
+      null;
+  @override
+  Future<Map<Object?, Object?>?> deleteInteriorLight(String id) async => null;
+  @override
+  Future<Map<Object?, Object?>?> clearUserInteriorLights() async => null;
   @override
   Future<Map<Object?, Object?>?> invokeMaterial(
           String method, Map<String, Object?> arguments) async =>

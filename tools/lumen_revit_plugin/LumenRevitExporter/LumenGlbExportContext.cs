@@ -15,6 +15,7 @@ namespace LumenRevitExporter
         public bool IncludeSiteTopography { get; set; } = true;
         public bool ExportLumenPackage { get; set; } = true;
         public bool SliceFloorsByLevel { get; set; } = true;
+        public bool IsInteriorScene { get; set; } = false;
     }
 
     internal sealed class LumenLevelInfo
@@ -40,6 +41,7 @@ namespace LumenRevitExporter
         public int FilteredOutLevels { get; set; }
         public int CrossLevelInstancesSliced { get; set; }
         public int SlabCutsDetected { get; set; }
+        public int LightsExported { get; set; }
     }
 
     /// <summary>
@@ -73,6 +75,8 @@ namespace LumenRevitExporter
         // Inside InstanceNode: accumulate local symbol primitives to enable true glTF mesh instancing.
         private readonly Stack<InstanceCapture> _instanceStack = new();
         private readonly Dictionary<string, int> _instancedSymbolMeshCache = new(StringComparer.Ordinal);
+        private readonly List<GlbWriter.LightSpec> _exportedLights = new();
+        private readonly HashSet<long> _elementsWithOnLight = new();
 
         private int _currentMaterialIndex = -1;
         private int _defaultMaterialIndex = -1;
@@ -86,6 +90,8 @@ namespace LumenRevitExporter
             public long ElementId;
             public string FloorTag = "Floor_00";
             public bool IsInterior;
+            public bool IsLightingFixture;
+            public string FixtureDisplayName = string.Empty;
             public bool IsFloorSlab;
             public bool ProtectFromSlicing;
             public string CategoryTag = "Model";
@@ -127,6 +133,8 @@ namespace LumenRevitExporter
             _transformStack.Clear();
             _elementStack.Clear();
             _instanceStack.Clear();
+            _exportedLights.Clear();
+            _elementsWithOnLight.Clear();
 
             _docStack.Push(_rootDoc);
             _transformStack.Push(Transform.Identity);
@@ -197,18 +205,30 @@ namespace LumenRevitExporter
                 }
             }
 
-            if (_exportedLevels.Count > 0)
+            if (_exportedLevels.Count > 0 || _exportedLights.Count > 0)
             {
-                _glb.RootExtras = new Dictionary<string, object>
+                var extras = new Dictionary<string, object>();
+                if (_exportedLevels.Count > 0)
                 {
-                    ["lumenLevels"] = _exportedLevels.Select(lv => new Dictionary<string, object>
+                    extras["lumenLevels"] = _exportedLevels.Select(lv => new Dictionary<string, object>
                     {
                         ["index"] = lv.FloorNumber,
                         ["tag"] = lv.Tag,
                         ["name"] = lv.Name,
                         ["elevation"] = lv.ElevationMeters,
-                    }).ToList(),
-                };
+                    }).ToList();
+                }
+                if (_exportedLights.Count > 0)
+                {
+                    foreach (var light in _exportedLights)
+                    {
+                        int lightIdx = _glb.AddPunctualLight(light);
+                        _glb.AddLightNode(light.Name, lightIdx, light.Position, light.Direction);
+                    }
+                    extras["lumenLights"] = _exportedLights.Select(l => l.ToLumenJson()).ToList();
+                    Stats.LightsExported = _exportedLights.Count;
+                }
+                _glb.RootExtras = extras;
             }
 
             Stats.UniqueSymbolsInstanced = _instancedSymbolMeshCache.Count;
@@ -360,9 +380,11 @@ namespace LumenRevitExporter
             }
 
             bool isInterior = IsInteriorCategory(bic);
+            bool isLightingFixture = bic is BuiltInCategory.OST_LightingFixtures or BuiltInCategory.OST_LightingDevices;
             bool isFloorSlab = bic == BuiltInCategory.OST_Floors;
             bool parentProtected = _elementStack.Count > 0 && _elementStack.Peek().ProtectFromSlicing;
             string catTag = FormatCategoryTag(bic, elem.Category?.Name);
+            string fixtureName = BuildFixtureDisplayName(doc, elem, catTag);
             string catLower = catTag.ToLowerInvariant();
             bool isOpeningOrDetail = bic is BuiltInCategory.OST_Doors
                 or BuiltInCategory.OST_Windows
@@ -378,6 +400,16 @@ namespace LumenRevitExporter
             if (isOpeningOrDetail) isInterior = false;
             bool protectFromSlicing = parentProtected || isInterior || isOpeningOrDetail;
             string floorTag = ResolveFloorTag(doc, elem);
+            if (!isOpeningOrDetail && parentProtected && _elementStack.Count > 0)
+            {
+                string parentCat = _elementStack.Peek().CategoryTag;
+                if (parentCat is "Doors" or "Windows" or "CurtainGlass" or "CurtainMullions")
+                {
+                    catTag = parentCat;
+                    isOpeningOrDetail = true;
+                    isInterior = false;
+                }
+            }
 
             if (bic is BuiltInCategory.OST_Doors or BuiltInCategory.OST_Windows or BuiltInCategory.OST_CurtainWallPanels or BuiltInCategory.OST_CurtainWallMullions)
             {
@@ -388,6 +420,8 @@ namespace LumenRevitExporter
                 ElementId = elementId.GetId(),
                 FloorTag = floorTag,
                 IsInterior = isInterior,
+                IsLightingFixture = isLightingFixture,
+                FixtureDisplayName = fixtureName,
                 IsFloorSlab = isFloorSlab,
                 ProtectFromSlicing = protectFromSlicing,
                 CategoryTag = catTag,
@@ -401,8 +435,41 @@ namespace LumenRevitExporter
         {
             if (_elementStack.Count > 0)
             {
-                _elementStack.Pop();
+                var ctx = _elementStack.Pop();
+                if (ctx.IsLightingFixture && !ctx.ShouldSkip && ctx.ElementId > 0 && !_elementsWithOnLight.Contains(ctx.ElementId))
+                {
+                    Document doc = _docStack.Peek();
+                    Element? elem = doc.GetElement(elementId);
+                    if (elem != null)
+                    {
+                        BoundingBoxXYZ? bb = elem.get_BoundingBox(null);
+                        if (bb != null)
+                        {
+                            Transform tr = _transformStack.Peek();
+                            XYZ minW = tr.OfPoint(bb.Min);
+                            XYZ maxW = tr.OfPoint(bb.Max);
+                            float cx = (float)((minW.X + maxW.X) * 0.5) * FeetToMeters;
+                            float cz = (float)(-((minW.Y + maxW.Y) * 0.5)) * FeetToMeters;
+                            // Emit from lower-center of fixture mesh so ceiling/pendant bulbs clear ceiling plane.
+                            float cy = (float)(minW.Z * 0.72 + maxW.Z * 0.28) * FeetToMeters;
+                            _exportedLights.Add(LumenLightHelper.BuildFallbackFromFixtureElement(
+                                doc, elem, ctx.FixtureDisplayName, ctx.FloorTag, cx, cy, cz));
+                        }
+                    }
+                }
             }
+        }
+
+        private static string BuildFixtureDisplayName(Document doc, Element elem, string catTag)
+        {
+            if (elem is FamilyInstance fi)
+            {
+                string fam = fi.Symbol?.FamilyName ?? string.Empty;
+                string typ = fi.Symbol?.Name ?? string.Empty;
+                string joined = $"{fam} {typ}".Trim();
+                if (!string.IsNullOrWhiteSpace(joined)) return joined;
+            }
+            return string.IsNullOrWhiteSpace(elem.Name) ? catTag : elem.Name;
         }
 
         public RenderNodeAction OnInstanceBegin(InstanceNode node)
@@ -643,7 +710,23 @@ namespace LumenRevitExporter
             _currentMaterialIndex = _materials.GetOrCreateMaterial(doc, node);
         }
 
-        public void OnLight(LightNode node) { }
+        public void OnLight(LightNode node)
+        {
+            Document doc = _docStack.Peek();
+            ElementContext? ctx = _elementStack.Count > 0 ? _elementStack.Peek() : null;
+            if (ctx != null && ctx.ShouldSkip) return;
+
+            Transform world = _transformStack.Peek().Multiply(node.GetTransform());
+            long elemId = ctx?.ElementId ?? -1L;
+            if (elemId > 0) _elementsWithOnLight.Add(elemId);
+            string displayName = !string.IsNullOrWhiteSpace(ctx?.FixtureDisplayName)
+                ? ctx!.FixtureDisplayName
+                : (node.NodeName ?? "RevitLight");
+            string floorTag = ctx?.FloorTag ?? "Floor_01";
+            int idxInElem = _exportedLights.Count(l => l.Id.StartsWith($"revit_{elemId}_", StringComparison.Ordinal));
+            var spec = LumenLightHelper.BuildFromRevitLightNode(doc, elemId, displayName, floorTag, world, node, idxInElem);
+            _exportedLights.Add(spec);
+        }
 
         public void OnRPC(RPCNode node) { }
 
@@ -708,23 +791,38 @@ namespace LumenRevitExporter
                     }
                 }
 
-                foreach (PolymeshFacet f in facets)
+                for (int fi = 0; fi < facets.Count; fi++)
                 {
+                    PolymeshFacet f = facets[fi];
                     int i0 = baseVertex + f.V1;
                     int i1 = baseVertex + f.V2;
                     int i2 = baseVertex + f.V3;
                     if (reverseWinding)
                     {
-                        acc.Indices.Add(i0);
-                        acc.Indices.Add(i2);
-                        acc.Indices.Add(i1);
+                        (i1, i2) = (i2, i1);
                     }
-                    else
+                    // Ensure triangle winding never opposes Revit's surface normal (prevents
+                    // inside-out walls and shadow leaks when solids/families are flipped).
+                    int p0Idx = i0 * 3, p1Idx = i1 * 3, p2Idx = i2 * 3;
+                    double ux = acc.Positions[p1Idx] - acc.Positions[p0Idx];
+                    double uy = acc.Positions[p1Idx + 1] - acc.Positions[p0Idx + 1];
+                    double uz = acc.Positions[p1Idx + 2] - acc.Positions[p0Idx + 2];
+                    double vx = acc.Positions[p2Idx] - acc.Positions[p0Idx];
+                    double vy = acc.Positions[p2Idx + 1] - acc.Positions[p0Idx + 1];
+                    double vz = acc.Positions[p2Idx + 2] - acc.Positions[p0Idx + 2];
+                    double gx = uy * vz - uz * vy;
+                    double gy = uz * vx - ux * vz;
+                    double gz = ux * vy - uy * vx;
+                    double enx = (acc.Normals[p0Idx] + acc.Normals[p1Idx] + acc.Normals[p2Idx]);
+                    double eny = (acc.Normals[p0Idx + 1] + acc.Normals[p1Idx + 1] + acc.Normals[p2Idx + 1]);
+                    double enz = (acc.Normals[p0Idx + 2] + acc.Normals[p1Idx + 2] + acc.Normals[p2Idx + 2]);
+                    if ((gx * enx + gy * eny + gz * enz) < -1e-10)
                     {
-                        acc.Indices.Add(i0);
-                        acc.Indices.Add(i1);
-                        acc.Indices.Add(i2);
+                        (i1, i2) = (i2, i1);
                     }
+                    acc.Indices.Add(i0);
+                    acc.Indices.Add(i1);
+                    acc.Indices.Add(i2);
                     Stats.TrianglesExported++;
                 }
             }
@@ -746,6 +844,12 @@ namespace LumenRevitExporter
                     if (dist == DistributionOfNormals.OnEachFacet && fi < normals.Count)
                     {
                         fn = TransformVectorToGltf(activeTransform, normals[fi]);
+                        XYZ geoN = (p1 - p0).CrossProduct(p2 - p0);
+                        if (!geoN.IsZeroLength() && geoN.DotProduct(fn) < -1e-10)
+                        {
+                            (p1, p2) = (p2, p1);
+                            (vIdx[1], vIdx[2]) = (vIdx[2], vIdx[1]);
+                        }
                     }
                     else
                     {

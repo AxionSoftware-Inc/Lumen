@@ -5,6 +5,7 @@ import android.util.Log
 import com.example.viewer_flutter.renderer.contracts.BoundSlot
 import com.example.viewer_flutter.renderer.contracts.FloorChunkMetadata
 import com.example.viewer_flutter.renderer.contracts.HlodSectorMetadata
+import com.example.viewer_flutter.renderer.contracts.InteriorLightSpec
 import com.example.viewer_flutter.renderer.environment.GroundLevelDetector
 import org.json.JSONObject
 import java.io.File
@@ -33,6 +34,7 @@ internal object LumenPackageLoader {
     cachedStreamMeta: File,
     cachedHlodMeta: File,
     cachedLevelsMeta: File,
+    cachedLightsMeta: File,
     streamDir: File,
     onProgress: (stage: String, fraction: Float) -> Unit,
   ): VisualizationAutoOptimizer.OptimizedModel? {
@@ -148,6 +150,7 @@ internal object LumenPackageLoader {
         }
 
         val levels = GroundLevelDetector.parseLevelJsonArray(manifest.optJSONArray("levels"))
+        var lights = InteriorLightExtractor.parseLumenLightsJson(manifest.optJSONArray("lights"))
 
         if (finalShellBindings.isEmpty()) {
           onProgress("GPU ETC2 va Anisotropy tayyorlanmoqda…", 0.78f)
@@ -189,12 +192,21 @@ internal object LumenPackageLoader {
         val mappedShell = RandomAccessFile(cachedGlb, "r").use { raf ->
           raf.channel.map(FileChannel.MapMode.READ_ONLY, 0, raf.length())
         }
+        if (lights.isEmpty()) {
+          lights = runCatching { InteriorLightExtractor.extractFromGlb(mappedShell) }.getOrDefault(emptyList())
+        }
+        if (lights.isNotEmpty()) {
+          val tmpLights = File(cachedLightsMeta.parentFile, "${cachedLightsMeta.name}.tmp")
+          tmpLights.writeText(InteriorLightExtractor.serialize(lights).toString())
+          if (cachedLightsMeta.exists()) cachedLightsMeta.delete()
+          tmpLights.renameTo(cachedLightsMeta)
+        }
         val ms = (System.nanoTime() - startNs) / 1_000_000L
         onProgress("Sahna tayyor!", 0.96f)
         Log.i(
           TAG,
           "LumenPackageLoader instant-opened ${pkgFile.name} in ${ms}ms " +
-            "(shell=${cachedGlb.length() / 1024}KB, hlod=${hlodSectors.size}, floors=${floorChunks.size}, tex=${finalShellBindings.size}, levels=${levels.size})",
+            "(shell=${cachedGlb.length() / 1024}KB, hlod=${hlodSectors.size}, floors=${floorChunks.size}, tex=${finalShellBindings.size}, levels=${levels.size}, lights=${lights.size})",
         )
 
         VisualizationAutoOptimizer.OptimizedModel(
@@ -204,6 +216,7 @@ internal object LumenPackageLoader {
           streamingChunks = floorChunks,
           hlodSectors = hlodSectors,
           levels = levels,
+          lights = lights,
           fromCache = false,
           preOptimized = true,
         )

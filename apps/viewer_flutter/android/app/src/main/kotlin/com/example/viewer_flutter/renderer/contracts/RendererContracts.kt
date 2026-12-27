@@ -75,6 +75,43 @@ internal data class HlodSectorMetadata(
   val texBindings: List<BoundSlot>,
 )
 
+internal data class InteriorLightSpec(
+  val id: String,
+  val name: String,
+  val source: String, // "revit" | "blender" | "gltf" | "user" | "library"
+  val type: String, // "spot" | "point" | "area"
+  val category: String, // chandelier | pendant | downlight | sconce | floor_lamp | table_lamp | linear | spotlight
+  val x: Float,
+  val y: Float,
+  val z: Float,
+  val dx: Float,
+  val dy: Float,
+  val dz: Float,
+  val r: Float,
+  val g: Float,
+  val b: Float,
+  val kelvin: Int,
+  val lumens: Float,
+  val range: Float,
+  val innerConeRad: Float,
+  val outerConeRad: Float,
+  val castShadows: Boolean,
+  val floorTag: String = "Floor_01",
+) {
+  companion object {
+    val VALID_CATEGORIES = setOf(
+      "chandelier",
+      "pendant",
+      "downlight",
+      "sconce",
+      "floor_lamp",
+      "table_lamp",
+      "linear",
+      "spotlight",
+    )
+  }
+}
+
 internal interface ShadowCacheAssetSource {
   val filamentAsset: FilamentAsset
   val renderableEntities: IntArray

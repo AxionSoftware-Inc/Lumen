@@ -28,6 +28,8 @@ internal class ViewportControlModule(
     MATERIAL_PICK,
     LIBRARY_PLACE,
     LIBRARY_BROWSE,
+    LIGHT_PLACE,
+    LIGHT_BROWSE,
     WALK_TELEPORT,
     DOUBLE_TAP_FOCUS,
   }
@@ -62,6 +64,8 @@ internal class ViewportControlModule(
   /** True only while the pointer is manipulating the selected asset's ring handle. */
   var libraryRingRotateMode = false
   var libraryBrowseMode = false
+  var lightPlaceMode = false
+  var lightBrowseMode = false
   var materialMode = false
 
   private var draggingModel = false
@@ -221,6 +225,8 @@ internal class ViewportControlModule(
       materialMode -> cb.onTapAction(TapAction.MATERIAL_PICK, ix, iy)
       libraryPlaceMode -> cb.onTapAction(TapAction.LIBRARY_PLACE, ix, iy)
       libraryBrowseMode -> cb.onTapAction(TapAction.LIBRARY_BROWSE, ix, iy)
+      lightPlaceMode -> cb.onTapAction(TapAction.LIGHT_PLACE, ix, iy)
+      lightBrowseMode -> cb.onTapAction(TapAction.LIGHT_BROWSE, ix, iy)
       cb.walkingPose != null -> cb.onTapAction(TapAction.WALK_TELEPORT, ix, iy)
       !moveMode -> {
         val nowMs = android.os.SystemClock.uptimeMillis()

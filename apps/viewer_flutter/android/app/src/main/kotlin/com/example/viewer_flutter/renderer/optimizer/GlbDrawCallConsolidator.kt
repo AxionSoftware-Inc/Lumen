@@ -76,6 +76,7 @@ internal object GlbDrawCallConsolidator {
     val rootNodes = scenes?.optJSONObject(sceneIdx)?.optJSONArray("nodes") ?: return source
 
     val rawNodeRefs = mutableListOf<GlbHybridInstancingOptimizer.NodeRef>()
+    val lightNodesToKeep = mutableListOf<Pair<FloatArray, JSONObject>>()
     fun traverse(nodeIdx: Int, parent: FloatArray) {
       val node = nodes.optJSONObject(nodeIdx) ?: return
       val local = GlbMatrixMath.nodeMatrix(node)
@@ -84,6 +85,10 @@ internal object GlbDrawCallConsolidator {
       if (mIdx >= 0 && mIdx < meshes.length()) {
         val nodeName = node.optString("name").ifEmpty { meshes.optJSONObject(mIdx)?.optString("name").orEmpty() }
         rawNodeRefs.add(GlbHybridInstancingOptimizer.NodeRef(mIdx, nodeName, world))
+      }
+      val lightExt = node.optJSONObject("extensions")?.optJSONObject("KHR_lights_punctual")
+      if (lightExt != null && lightExt.optInt("light", -1) >= 0) {
+        lightNodesToKeep.add(world to node)
       }
       val children = node.optJSONArray("children") ?: return
       for (i in 0 until children.length()) {
@@ -443,6 +448,22 @@ internal object GlbDrawCallConsolidator {
     val convertedTrans = VisualizationTransmissionSanitizer.sanitizeJson(root)
     if (convertedTrans > 0) {
       Log.i("LumenSample", "Converted $convertedTrans transmissive materials for fast mobile PBR")
+    }
+
+    for ((world, origLightNode) in lightNodesToKeep) {
+      val lightNodeJson = JSONObject()
+        .put("name", origLightNode.optString("name").ifBlank { "Light_${newNodes.length()}" })
+        .put("matrix", JSONArray().apply { for (v in world) put(v.toDouble()) })
+        .put(
+          "extensions",
+          JSONObject().put(
+            "KHR_lights_punctual",
+            JSONObject(origLightNode.getJSONObject("extensions").getJSONObject("KHR_lights_punctual").toString()),
+          ),
+        )
+      val lNodeIdx = newNodes.length()
+      newNodes.put(lightNodeJson)
+      newSceneNodes.put(lNodeIdx)
     }
 
     val out = packer.finalizeGlb(root, newMeshes, newNodes, newSceneNodes)

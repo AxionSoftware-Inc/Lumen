@@ -40,6 +40,44 @@ namespace LumenRevitExporter
             public int[] Indices { get; set; } = Array.Empty<int>();
         }
 
+        public sealed class LightSpec
+        {
+            public string Id { get; set; } = string.Empty;
+            public string Name { get; set; } = "Light";
+            public string Source { get; set; } = "revit";
+            public string Type { get; set; } = "point"; // "point" | "spot" | "area"
+            public string Category { get; set; } = "pendant";
+            public float[] Position { get; set; } = { 0f, 0f, 0f };
+            public float[] Direction { get; set; } = { 0f, -1f, 0f };
+            public float[] Color { get; set; } = { 1f, 0.92f, 0.80f };
+            public int Kelvin { get; set; } = 3000;
+            public float Lumens { get; set; } = 1100f;
+            public float Range { get; set; } = 6.5f;
+            public float InnerConeRad { get; set; } = 0.35f;
+            public float OuterConeRad { get; set; } = 0.85f;
+            public bool CastShadows { get; set; } = true;
+            public string FloorTag { get; set; } = "Floor_01";
+
+            public Dictionary<string, object> ToLumenJson() => new()
+            {
+                ["id"] = Id,
+                ["name"] = Name,
+                ["source"] = Source,
+                ["type"] = Type,
+                ["category"] = Category,
+                ["position"] = Position,
+                ["direction"] = Direction,
+                ["color"] = Color,
+                ["kelvin"] = Kelvin,
+                ["lumens"] = Lumens,
+                ["range"] = Range,
+                ["innerConeRad"] = InnerConeRad,
+                ["outerConeRad"] = OuterConeRad,
+                ["castShadows"] = CastShadows,
+                ["floorTag"] = FloorTag,
+            };
+        }
+
         private sealed class GlbBufferView
         {
             [JsonPropertyName("buffer")] public int Buffer { get; set; }
@@ -76,6 +114,7 @@ namespace LumenRevitExporter
             [JsonPropertyName("name")] public string Name { get; set; } = string.Empty;
             [JsonPropertyName("mesh")] public int? Mesh { get; set; }
             [JsonPropertyName("matrix")] public double[]? Matrix { get; set; }
+            [JsonPropertyName("extensions")] public Dictionary<string, object>? Extensions { get; set; }
         }
 
         private readonly MemoryStream _bin = new MemoryStream(4 * 1024 * 1024);
@@ -86,6 +125,7 @@ namespace LumenRevitExporter
         private readonly List<Dictionary<string, object>> _materials = new();
         private readonly List<Dictionary<string, object>> _meshes = new();
         private readonly List<GlbNode> _nodes = new();
+        private readonly List<Dictionary<string, object>> _punctualLights = new();
         private readonly Dictionary<string, int> _imageByHash = new();
 
         public Dictionary<string, object>? RootExtras { get; set; }
@@ -94,6 +134,7 @@ namespace LumenRevitExporter
         public int MeshCount => _meshes.Count;
         public int NodeCount => _nodes.Count;
         public int MaterialCount => _materials.Count;
+        public int LightCount => _punctualLights.Count;
 
         private int AppendAlignedBin(byte[] data, int? target = null)
         {
@@ -301,6 +342,77 @@ namespace LumenRevitExporter
             });
         }
 
+        public int AddPunctualLight(LightSpec spec)
+        {
+            string gltfType = spec.Type == "spot" ? "spot" : "point";
+            var entry = new Dictionary<string, object>
+            {
+                ["name"] = spec.Name,
+                ["type"] = gltfType,
+                ["color"] = spec.Color,
+                ["intensity"] = Math.Max(50f, spec.Lumens),
+                ["range"] = Math.Max(1.5f, spec.Range),
+            };
+            if (gltfType == "spot")
+            {
+                float outer = Math.Clamp(spec.OuterConeRad, 0.15f, 1.50f);
+                float inner = Math.Clamp(spec.InnerConeRad, 0.02f, outer * 0.92f);
+                entry["spot"] = new Dictionary<string, object>
+                {
+                    ["innerConeAngle"] = inner,
+                    ["outerConeAngle"] = outer,
+                };
+            }
+            int idx = _punctualLights.Count;
+            _punctualLights.Add(entry);
+            return idx;
+        }
+
+        public void AddLightNode(string name, int lightIndex, float[] position, float[] direction)
+        {
+            double[] mat = BuildLookDownMatrix(position, direction);
+            _nodes.Add(new GlbNode
+            {
+                Name = name,
+                Matrix = mat,
+                Extensions = new Dictionary<string, object>
+                {
+                    ["KHR_lights_punctual"] = new Dictionary<string, object>
+                    {
+                        ["light"] = lightIndex,
+                    },
+                },
+            });
+        }
+
+        private static double[] BuildLookDownMatrix(float[] pos, float[] dir)
+        {
+            double fx = -dir[0], fy = -dir[1], fz = -dir[2]; // glTF light local +Z is opposite emit dir (-Z)
+            double flen = Math.Sqrt(fx * fx + fy * fy + fz * fz);
+            if (flen < 1e-5) { fx = 0; fy = 1; fz = 0; flen = 1; }
+            fx /= flen; fy /= flen; fz /= flen;
+            double upX = Math.Abs(fy) > 0.95 ? 0.0 : 0.0;
+            double upY = Math.Abs(fy) > 0.95 ? 0.0 : 1.0;
+            double upZ = Math.Abs(fy) > 0.95 ? 1.0 : 0.0;
+            // rx = up x forward
+            double rx = upY * fz - upZ * fy;
+            double ry = upZ * fx - upX * fz;
+            double rz = upX * fy - upY * fx;
+            double rlen = Math.Sqrt(rx * rx + ry * ry + rz * rz);
+            if (rlen < 1e-5) { rx = 1; ry = 0; rz = 0; rlen = 1; }
+            rx /= rlen; ry /= rlen; rz /= rlen;
+            double ux = fy * rz - fz * ry;
+            double uy = fz * rx - fx * rz;
+            double uz = fx * ry - fy * rx;
+            return new[]
+            {
+                rx, ry, rz, 0.0,
+                ux, uy, uz, 0.0,
+                fx, fy, fz, 0.0,
+                (double)pos[0], (double)pos[1], (double)pos[2], 1.0,
+            };
+        }
+
         public void WriteToStream(Stream output)
         {
             int binPad = (4 - ((int)_bin.Length & 3)) & 3;
@@ -327,6 +439,17 @@ namespace LumenRevitExporter
             if (RootExtras != null && RootExtras.Count > 0)
             {
                 root["extras"] = RootExtras;
+            }
+            if (_punctualLights.Count > 0)
+            {
+                root["extensionsUsed"] = new[] { "KHR_lights_punctual" };
+                root["extensions"] = new Dictionary<string, object>
+                {
+                    ["KHR_lights_punctual"] = new Dictionary<string, object>
+                    {
+                        ["lights"] = _punctualLights,
+                    },
+                };
             }
             if (_textures.Count > 0)
             {

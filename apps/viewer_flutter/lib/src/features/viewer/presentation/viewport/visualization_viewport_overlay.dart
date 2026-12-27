@@ -6,6 +6,7 @@ import '../../application/viewport_session_controller.dart';
 import '../../domain/viewer_project_item.dart';
 import '../../domain/viewport_models.dart';
 import 'visualization_floors_panel.dart';
+import 'visualization_interior_lights_section.dart';
 import 'visualization_library_panel.dart';
 import 'visualization_lighting_panel.dart';
 import 'visualization_material_panel.dart';
@@ -92,6 +93,54 @@ class VisualizationViewportOverlay extends StatelessWidget {
           onTreeDensity: session.applyTreeDensity,
           onTreeHeight: session.applyTreeHeight,
           onTreeFamily: session.applyTreeFamily,
+          interiorLights: session.interiorLights,
+          lightBrowseMode: session.lightBrowseMode,
+          onSetInteriorLightsMode: (m) =>
+              unawaited(session.setInteriorLightsMode(m)),
+          onToggleLightPlaceCategory: (c) =>
+              unawaited(session.toggleInteriorLightPlaceCategory(c)),
+          onSetLightBrowseMode: (v) =>
+              unawaited(session.setLightBrowseMode(v)),
+          onAddLightAtCamera: (c) =>
+              unawaited(session.addInteriorLightAtCamera(c)),
+          onSelectInteriorLight: (id) =>
+              unawaited(session.selectInteriorLight(id)),
+          onUpdateInteriorLight: ({
+            required String id,
+            bool? enabled,
+            bool? castShadows,
+            double? intensity,
+            int? kelvin,
+            double? outerConeDeg,
+            double? py,
+          }) =>
+              unawaited(session.updateInteriorLight(
+            id: id,
+            enabled: enabled,
+            castShadows: castShadows,
+            intensity: intensity,
+            kelvin: kelvin,
+            outerConeDeg: outerConeDeg,
+            py: py,
+          )),
+          onUpdateInteriorLightCategory: ({
+            required String category,
+            bool? enabled,
+            double? intensity,
+            int? kelvin,
+          }) =>
+              unawaited(session.updateInteriorLightCategory(
+            category: category,
+            enabled: enabled,
+            intensity: intensity,
+            kelvin: kelvin,
+          )),
+          onDuplicateInteriorLight: (id) =>
+              unawaited(session.duplicateInteriorLight(id)),
+          onDeleteInteriorLight: (id) =>
+              unawaited(session.deleteInteriorLight(id)),
+          onClearUserLights: () =>
+              unawaited(session.clearUserInteriorLights()),
         ),
       ViewportInspector.materials => VisualizationMaterialPanel(
           key: materialShelfKey,
@@ -196,6 +245,7 @@ class VisualizationViewportOverlay extends StatelessWidget {
           ),
         if (!session.presentationMode && inspector != null)
           Positioned(
+            key: const ValueKey('inspector_slot'),
             top: 52,
             bottom: 64,
             right: 0,
@@ -261,6 +311,51 @@ class VisualizationViewportOverlay extends StatelessWidget {
                 onPressed: () => unawaited(session.togglePresentation()),
               ),
             ]),
+          ),
+        if (!session.presentationMode &&
+            !active.isExterior &&
+            session.interiorLights.placingCategory != null)
+          Positioned(
+            key: const ValueKey('light_place_banner'),
+            bottom: 66,
+            left: 0,
+            right: 0,
+            child: Center(
+              child: Container(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+                decoration: BoxDecoration(
+                  color: ViewportStyle.panel,
+                  borderRadius: BorderRadius.circular(14),
+                  border: Border.all(color: ViewportStyle.accentGlow),
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    const Icon(
+                      Icons.lightbulb_outline,
+                      size: 16,
+                      color: ViewportStyle.sun,
+                    ),
+                    const SizedBox(width: 6),
+                    Text(
+                      'Joylash: ${interiorLightCategoryLabel(session.interiorLights.placingCategory!)} · Sirtga bosing',
+                      style: ViewportStyle.label,
+                    ),
+                    const SizedBox(width: 10),
+                    GestureDetector(
+                      onTap: () => unawaited(
+                          session.setInteriorLightPlaceCategory(null)),
+                      child: const Icon(
+                        Icons.close_rounded,
+                        size: 16,
+                        color: ViewportStyle.muted,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
           ),
       ],
     );

@@ -163,6 +163,7 @@ internal class SceneLifecycle(
           "GroundLevelDetector: groundY=${groundPlacement.groundY} hasBasement=${groundPlacement.hasBasement} src=${groundPlacement.source} cutout=${groundPlacement.cutoutRect}",
         )
         environmentCoordinator.initUnifiedEnvironment(rawBounds, groundPlacement)
+        director.setImportedInteriorLights(opt.lights)
         val windowAngle = if (!isExterior) {
           director.setupInteriorLighting(loadedAsset, bounds.center, bounds.halfExtent, initialIblIntensity)
         } else {

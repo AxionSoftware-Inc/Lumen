@@ -349,6 +349,7 @@ internal object BuildingStreamingSplitter {
           if (nIdx in interiorSet) return false
           val node = nodes.optJSONObject(nIdx) ?: return false
           if (nIdx in keepNodeIndices) return true
+          if (node.optJSONObject("extensions")?.optJSONObject("KHR_lights_punctual") != null) return true
           val ch = node.optJSONArray("children") ?: return false
           for (i in 0 until ch.length()) {
             if (shouldKeepSubtree(ch.optInt(i, -1))) return true

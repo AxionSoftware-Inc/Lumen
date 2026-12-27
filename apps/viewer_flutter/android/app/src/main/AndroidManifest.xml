@@ -3,7 +3,8 @@
     <application
         android:label="Lumen"
         android:name="${applicationName}"
-        android:icon="@mipmap/ic_launcher"
+        android:icon="@drawable/ic_lumen_launcher_icon"
+        android:roundIcon="@drawable/ic_lumen_launcher_icon"
         android:allowBackup="false"
         android:largeHeap="true">
         <meta-data

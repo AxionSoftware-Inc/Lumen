@@ -112,26 +112,26 @@ internal class InteriorLightRig(
       portalOrigin = floatArrayOf(originX, originY, originZ)
       val inwardX = primaryPortal?.inwardNormal?.get(0) ?: -winDirX
       val inwardZ = primaryPortal?.inwardNormal?.get(2) ?: -winDirZ
-      // Place portal spot inset well away from adjacent perpendicular walls so it provides soft
-      // diffused portal fill without burning a bright round flashlight hotspot onto side walls.
-      val rawSpotX = originX + inwardX * 0.65f
-      val rawSpotZ = originZ + inwardZ * 0.65f
-      val insetX = kotlin.math.min(half[0] * 0.42f, 2.6f)
-      val insetZ = kotlin.math.min(half[2] * 0.42f, 2.6f)
-      spotX = rawSpotX.coerceIn(center[0] - (half[0] - insetX).coerceAtLeast(0.5f), center[0] + (half[0] - insetX).coerceAtLeast(0.5f))
-      spotZ = rawSpotZ.coerceIn(center[2] - (half[2] - insetZ).coerceAtLeast(0.5f), center[2] + (half[2] - insetZ).coerceAtLeast(0.5f))
-      spotY = (floorY + kotlin.math.min(roomHeight * 0.68f, 2.75f)).coerceAtMost(ceilingYBound - 0.45f)
-      // Aim diagonally toward the room floor center blended with the portal inward normal.
+      // Place the portal key spot high inside the window aperture with minimal inward offset so
+      // a focused 64-degree cone sweeps cleanly down over furniture, tables, chairs, and floor.
+      val rawSpotX = originX + inwardX * 0.28f
+      val rawSpotZ = originZ + inwardZ * 0.28f
+      val insetX = kotlin.math.min(half[0] * 0.10f, 0.22f)
+      val insetZ = kotlin.math.min(half[2] * 0.10f, 0.22f)
+      spotX = rawSpotX.coerceIn(center[0] - (half[0] - insetX).coerceAtLeast(0.4f), center[0] + (half[0] - insetX).coerceAtLeast(0.4f))
+      spotZ = rawSpotZ.coerceIn(center[2] - (half[2] - insetZ).coerceAtLeast(0.4f), center[2] + (half[2] - insetZ).coerceAtLeast(0.4f))
+      spotY = (floorY + kotlin.math.min(roomHeight * 0.84f, 3.15f)).coerceAtMost(ceilingYBound - 0.22f)
+      // Aim diagonally downward toward room center so furniture casts well-proportioned shadows.
       val toFloor = normalize3(
         center[0] - spotX,
-        floorY - spotY,
+        (floorY + 0.12f) - spotY,
         center[2] - spotZ,
       )
-      val blendedY = (toFloor[1] * 0.65f - 0.46f * 0.35f).coerceIn(-0.56f, -0.38f)
+      val blendedY = (toFloor[1] * 0.76f - 0.56f * 0.24f).coerceIn(-0.66f, -0.48f)
       winAim = normalize3(
-        toFloor[0] * 0.60f + inwardX * 0.40f,
+        toFloor[0] * 0.65f + inwardX * 0.35f,
         blendedY,
-        toFloor[2] * 0.60f + inwardZ * 0.40f,
+        toFloor[2] * 0.65f + inwardZ * 0.35f,
       )
     }
     dominantLightDir = winAim
@@ -143,10 +143,10 @@ internal class InteriorLightRig(
     val spotEntity = EntityManager.get().create()
     LightManager.Builder(LightManager.Type.FOCUSED_SPOT)
       .color(0.97f, 0.99f, 1.0f)
-      .intensity(38000f * d2)
+      .intensity(340000f * d2)
       .position(spotX, spotY, spotZ)
       .direction(winAim[0], winAim[1], winAim[2])
-      .spotLightCone(1.05f, 1.52f)
+      .spotLightCone(0.88f, 1.24f)
       .falloff(falloffDist)
       .castShadows(true)
       .shadowOptions(windowShadow)
@@ -301,7 +301,7 @@ internal class InteriorLightRig(
     val lampG = 0.94f - 0.22f * warmth
     val lampB = 1.00f - 0.58f * warmth
 
-    fun setWindow(r: Float, g: Float, b: Float, intensity: Float, aim: FloatArray, spreadScale: Float = 0.22f) {
+    fun setWindow(r: Float, g: Float, b: Float, intensity: Float, aim: FloatArray, spreadScale: Float = 0.015f) {
       if (windowSpot != 0) {
         val instance = lm.getInstance(windowSpot)
         lm.setDirection(instance, aim[0], aim[1], aim[2])
@@ -336,9 +336,9 @@ internal class InteriorLightRig(
       )
     } else {
       normalize3(
-        -winDirX * 0.86f + sideX * (0.28f * lateralNudge),
-        dy.coerceIn(-0.56f, -0.38f),
-        -winDirZ * 0.86f + sideZ * (0.28f * lateralNudge),
+        -winDirX * 0.80f + sideX * (0.26f * lateralNudge),
+        dy.coerceIn(-0.66f, -0.48f),
+        -winDirZ * 0.80f + sideZ * (0.26f * lateralNudge),
       )
     }
     val keyAim = normalize3(
@@ -361,11 +361,11 @@ internal class InteriorLightRig(
 
     when (preset) {
       "golden" -> {
-        val winIntensity = (if (sunEntersPortal) 18000f else 28000f) * d2 * skyGain * hemiBoost
+        val winIntensity = (if (sunEntersPortal) 72000f else 310000f) * d2 * skyGain * hemiBoost
         setWindow(1.0f, 0.84f, 0.62f, winIntensity, winAim)
         if (keyInst != 0) {
           lm.setColor(keyInst, 1.0f, 0.88f, 0.72f)
-          lm.setIntensity(keyInst, 5500f * d2 * skyGain)
+          lm.setIntensity(keyInst, 220f * d2 * skyGain)
         }
         if (ceilInst != 0) lm.setIntensity(ceilInst, 0f)
       }
@@ -394,20 +394,20 @@ internal class InteriorLightRig(
         }
       }
       "studio" -> {
-        val winIntensity = (if (sunEntersPortal) 24000f else 36000f) * d2
+        val winIntensity = (if (sunEntersPortal) 82000f else 350000f) * d2
         setWindow(0.97f, 0.99f, 1.0f, winIntensity, winAim)
         if (keyInst != 0) {
           lm.setColor(keyInst, 0.98f, 0.99f, 1.0f)
-          lm.setIntensity(keyInst, 5200f * d2)
+          lm.setIntensity(keyInst, 220f * d2)
         }
         if (ceilInst != 0) lm.setIntensity(ceilInst, 0f)
       }
       else -> {
-        val winIntensity = (if (sunEntersPortal) 18000f else 28000f) * d2 * skyGain * hemiBoost
+        val winIntensity = (if (sunEntersPortal) 72000f else 340000f) * d2 * skyGain * hemiBoost
         setWindow(0.97f, 0.99f, 1.0f, winIntensity, winAim)
         if (keyInst != 0) {
           lm.setColor(keyInst, 0.98f, 0.99f, 1.0f)
-          lm.setIntensity(keyInst, 4500f * d2 * skyGain)
+          lm.setIntensity(keyInst, 180f * d2 * skyGain)
         }
         if (ceilInst != 0) lm.setIntensity(ceilInst, 0f)
       }

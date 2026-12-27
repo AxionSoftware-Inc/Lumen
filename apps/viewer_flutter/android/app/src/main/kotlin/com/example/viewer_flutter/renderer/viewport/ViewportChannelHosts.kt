@@ -47,6 +47,7 @@ internal fun buildViewportChannelBridge(
   onCaptureStudioPhoto: ((Result<Map<String, Any>>) -> Unit) -> Unit,
   onSetLibraryPlaceMode: (String?, Boolean, Boolean, Boolean) -> Unit,
   onPublishLibraryState: (Map<String, Any?>) -> Unit,
+  onSetLightPlaceMode: (String?, Boolean) -> Unit,
 ): VisualizationChannelBridge {
   val lightingHost = object : LightingChannelBridge.Host {
     override val isDisposed: Boolean get() = isDisposed()
@@ -70,6 +71,22 @@ internal fun buildViewportChannelBridge(
     }
     override fun configureBackgroundCity(heightScale: Float, roadsEnabled: Boolean, streetLightIntensity: Float) {
       environmentCoordinator.configureBackgroundCity(heightScale, roadsEnabled, streetLightIntensity)
+    }
+    override fun setLightPlaceMode(category: String?, browseMode: Boolean) = onSetLightPlaceMode(category, browseMode)
+    override fun addInteriorLightAtCamera(category: String): Map<String, Any?> {
+      val pose = cameraRig().currentPose()
+      val ceilingY = lightingDirector().resolvedInteriorCeilingY
+      val floorY = lightingDirector().resolvedInteriorFloorY
+      val fx = pose.x.toFloat() - cos(pose.yaw).toFloat() * 1.4f
+      val fz = pose.z.toFloat() - sin(pose.yaw).toFloat() * 1.4f
+      val (py, ny) = when (category) {
+        "floor_lamp", "table_lamp" -> floorY to 1f
+        "sconce" -> (floorY + (ceilingY - floorY) * 0.62f) to 0f
+        else -> (ceilingY - 0.04f) to -1f
+      }
+      val nx = if (category == "sconce") cos(pose.yaw).toFloat() else 0f
+      val nz = if (category == "sconce") sin(pose.yaw).toFloat() else 0f
+      return lightingDirector().artificialLights.placeAtSurface(category, fx, py, fz, nx, ny, nz)
     }
   }
 

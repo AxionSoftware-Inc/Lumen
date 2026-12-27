@@ -372,6 +372,10 @@ namespace LumenRevitExporter
             {
                 manifest["levels"] = JsonSerializer.Deserialize<object>(levelsNode.ToJsonString())!;
             }
+            if (parsed.Root["extras"]?["lumenLights"] is JsonNode lightsNode)
+            {
+                manifest["lights"] = JsonSerializer.Deserialize<object>(lightsNode.ToJsonString())!;
+            }
 
             string? dir = Path.GetDirectoryName(outputLumenPkgPath);
             if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);

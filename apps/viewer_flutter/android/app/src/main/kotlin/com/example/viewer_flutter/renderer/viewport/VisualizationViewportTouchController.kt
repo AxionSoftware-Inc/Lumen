@@ -47,6 +47,8 @@ internal class VisualizationViewportTouchController(
   private val onLibraryDragDelta: (dx: Float, dz: Float) -> Unit = { _, _ -> },
   private val onLibraryRotateDelta: (degrees: Float) -> Unit = {},
   private val onLibraryDragFinished: () -> Unit = {},
+  private val onLightPlacePick: (hx: Double, hy: Double, hz: Double, nx: Float, ny: Float, nz: Float) -> Unit = { _, _, _, _, _, _ -> },
+  private val onLightSelectRenderable: (renderable: Int) -> Boolean = { false },
 ) {
   var panMode: Boolean
     get() = cameraRig.control.panMode
@@ -63,6 +65,12 @@ internal class VisualizationViewportTouchController(
   var libraryBrowseMode: Boolean
     get() = cameraRig.control.libraryBrowseMode
     set(value) { cameraRig.control.libraryBrowseMode = value }
+  var lightPlaceMode: Boolean
+    get() = cameraRig.control.lightPlaceMode
+    set(value) { cameraRig.control.lightPlaceMode = value }
+  var lightBrowseMode: Boolean
+    get() = cameraRig.control.lightBrowseMode
+    set(value) { cameraRig.control.lightBrowseMode = value }
   private var hapticView: android.view.View? = null
   private val pickHandler = Handler(Looper.getMainLooper())
   private var pickGeneration = 0L
@@ -141,6 +149,8 @@ internal class VisualizationViewportTouchController(
         }
         ViewportControlModule.TapAction.LIBRARY_PLACE -> pickLibrarySurface(x, y)
         ViewportControlModule.TapAction.LIBRARY_BROWSE -> pickPlacedLibraryItem(x, y)
+        ViewportControlModule.TapAction.LIGHT_PLACE -> pickLightSurface(x, y)
+        ViewportControlModule.TapAction.LIGHT_BROWSE -> pickPlacedLightItem(x, y)
         ViewportControlModule.TapAction.WALK_TELEPORT -> teleportToTap(x, y)
         ViewportControlModule.TapAction.DOUBLE_TAP_FOCUS -> focusOrResetOnDoubleTap(x, y)
         ViewportControlModule.TapAction.NONE -> Unit
@@ -263,6 +273,109 @@ internal class VisualizationViewportTouchController(
     view.pick(x, viewportHeight - 1 - y, pickHandler) { hit ->
       if (isDisposed() || !libraryBrowseMode || generation != pickGeneration || sampleProvider() !== asset) return@pick
       if (hit.renderable != 0 && onLibrarySelectRenderable(hit.renderable)) {
+        hapticView?.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+      }
+    }
+    onRequestPickRender()
+  }
+
+  private fun pickLightSurface(x: Int, y: Int) {
+    val asset = sampleProvider()?.takeUnless { it.isLoading }
+    val (viewportWidth, viewportHeight) = viewportSizeProvider()
+    if (asset == null || !hasSwapChain() || x !in 0 until viewportWidth || y !in 0 until viewportHeight) return
+    onApplyCameraNow()
+    val model = camera.getModelMatrix(FloatArray(16))
+    val fov = tan(Math.toRadians(cameraRig.fovDegrees * 0.5)).toFloat()
+    fun rayFor(px: Int, py: Int): FloatArray {
+      val h = (2f * (px + 0.5f) - viewportWidth) / viewportHeight * fov
+      val v = (viewportHeight - 2f * (py + 0.5f)) / viewportHeight * fov
+      return floatArrayOf(
+        model[0] * h + model[4] * v - model[8],
+        model[1] * h + model[5] * v - model[9],
+        model[2] * h + model[6] * v - model[10],
+      )
+    }
+    val near = camera.near
+    val generation = ++pickGeneration
+    val floorY = cameraRig.sceneFloorY
+    val maxReach = max(45.0, cameraRig.baseSceneDistance * 2.5)
+    val dxPx = if (x + 4 < viewportWidth) 4 else -4
+    val dyPx = if (y + 4 < viewportHeight) 4 else -4
+    val pts = arrayOfNulls<DoubleArray>(3)
+    var doneCount = 0
+
+    fun pointFromHit(px: Int, py: Int, ray: FloatArray, renderable: Int, depthNorm: Float): DoubleArray? {
+      if (renderable == 0 || depthNorm <= 0f) return null
+      val depth = (near / depthNorm).toDouble()
+      if (!depth.isFinite() || depth !in 0.15..maxReach) return null
+      return doubleArrayOf(
+        model[12] + ray[0] * depth,
+        model[13] + ray[1] * depth,
+        model[14] + ray[2] * depth,
+      )
+    }
+
+    fun tryFinalize(centerRay: FloatArray) {
+      if (doneCount < 3) return
+      val c = pts[0] ?: run {
+        val gHit = groundRayHit(model, x.toFloat(), y.toFloat(), viewportWidth, viewportHeight, floorY, maxReach) ?: return
+        hapticView?.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+        onLightPlacePick(gHit.first, floorY, gHit.second, 0f, 1f, 0f)
+        return
+      }
+      var nx = 0f
+      var ny = if (centerRay[1] > 0.22f) -1f else 1f
+      var nz = 0f
+      val p1 = pts[1]
+      val p2 = pts[2]
+      if (p1 != null && p2 != null) {
+        val ux = (p1[0] - c[0]).toFloat(); val uy = (p1[1] - c[1]).toFloat(); val uz = (p1[2] - c[2]).toFloat()
+        val vx = (p2[0] - c[0]).toFloat(); val vy = (p2[1] - c[1]).toFloat(); val vz = (p2[2] - c[2]).toFloat()
+        val uLen2 = ux * ux + uy * uy + uz * uz
+        val vLen2 = vx * vx + vy * vy + vz * vz
+        if (uLen2 in 1e-6f..0.25f && vLen2 in 1e-6f..0.25f) {
+          var cx = uy * vz - uz * vy
+          var cy = uz * vx - ux * vz
+          var cz = ux * vy - uy * vx
+          if (dxPx < 0) { cx = -cx; cy = -cy; cz = -cz }
+          if (dyPx < 0) { cx = -cx; cy = -cy; cz = -cz }
+          val cLen = kotlin.math.sqrt(cx * cx + cy * cy + cz * cz)
+          if (cLen > 1e-5f) {
+            cx /= cLen; cy /= cLen; cz /= cLen
+            // Orient surface normal toward camera
+            val toCamDot = -(cx * centerRay[0] + cy * centerRay[1] + cz * centerRay[2])
+            if (toCamDot < 0f) { cx = -cx; cy = -cy; cz = -cz }
+            nx = cx; ny = cy; nz = cz
+          }
+        }
+      }
+      hapticView?.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+      onLightPlacePick(c[0], c[1], c[2], nx, ny, nz)
+    }
+
+    val rays = arrayOf(rayFor(x, y), rayFor(x + dxPx, y), rayFor(x, y + dyPx))
+    val coords = arrayOf(x to y, (x + dxPx) to y, x to (y + dyPx))
+    for (idx in 0..2) {
+      val (px, py) = coords[idx]
+      view.pick(px, viewportHeight - 1 - py, pickHandler) { hit ->
+        if (isDisposed() || !lightPlaceMode || generation != pickGeneration || sampleProvider() !== asset) return@pick
+        pts[idx] = pointFromHit(px, py, rays[idx], hit.renderable, hit.depth)
+        doneCount++
+        tryFinalize(rays[0])
+      }
+    }
+    onRequestPickRender()
+  }
+
+  private fun pickPlacedLightItem(x: Int, y: Int) {
+    val asset = sampleProvider()?.takeUnless { it.isLoading }
+    val (viewportWidth, viewportHeight) = viewportSizeProvider()
+    if (asset == null || !hasSwapChain() || x !in 0 until viewportWidth || y !in 0 until viewportHeight) return
+    onApplyCameraNow()
+    val generation = ++pickGeneration
+    view.pick(x, viewportHeight - 1 - y, pickHandler) { hit ->
+      if (isDisposed() || !lightBrowseMode || generation != pickGeneration || sampleProvider() !== asset) return@pick
+      if (hit.renderable != 0 && onLightSelectRenderable(hit.renderable)) {
         hapticView?.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
       }
     }

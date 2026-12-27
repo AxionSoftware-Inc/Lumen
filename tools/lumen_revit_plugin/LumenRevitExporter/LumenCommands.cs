@@ -46,47 +46,59 @@ namespace LumenRevitExporter
                 ShouldStopOnError = false,
             };
 
-            // Force Fine detail level during export (rolled back immediately so the .rvt stays untouched)
-            // because Revit hides door panels, window frames/sashes, handles, mullions, and railings in Coarse/Medium views.
-            // If a View Template locks DetailLevel, duplicate a temporary unlocked 3D view for export.
-            bool tempFineDetail = !doc.IsReadOnly && !doc.IsModifiable && view3d.DetailLevel != ViewDetailLevel.Fine;
-            if (tempFineDetail)
+            // Duplicate into a temporary unlocked Fine/Coordination 3D view during export (rolled back
+            // immediately so the .rvt stays untouched) so Revit never omits door panels, window frames/sashes,
+            // curtain panels, mullions, or fixtures due to Coarse/Medium detail, Structural discipline, or View Templates.
+            bool canTempConfigure = !doc.IsReadOnly && !doc.IsModifiable;
+            if (canTempConfigure)
             {
-                using var tx = new Transaction(doc, "Lumen Export Fine Detail");
+                using var tx = new Transaction(doc, "Lumen Export Clean View3D");
                 try
                 {
                     tx.Start();
                     View3D exportView = view3d;
                     try
                     {
-                        if (view3d.ViewTemplateId != ElementId.InvalidElementId)
+                        if (doc.GetElement(view3d.Duplicate(ViewDuplicateOption.Duplicate)) is View3D dup)
                         {
-                            if (doc.GetElement(view3d.Duplicate(ViewDuplicateOption.Duplicate)) is View3D dup)
-                            {
-                                dup.ViewTemplateId = ElementId.InvalidElementId;
-                                dup.DetailLevel = ViewDetailLevel.Fine;
-                                exportView = dup;
-                            }
-                            else
-                            {
-                                view3d.DetailLevel = ViewDetailLevel.Fine;
-                            }
-                        }
-                        else
-                        {
-                            view3d.DetailLevel = ViewDetailLevel.Fine;
+                            exportView = dup;
                         }
                     }
-                    catch
+                    catch { }
+
+                    try { exportView.ViewTemplateId = ElementId.InvalidElementId; } catch { }
+                    try { exportView.DisableTemporaryViewMode(TemporaryViewMode.TemporaryHideIsolate); } catch { }
+                    try { exportView.DetailLevel = ViewDetailLevel.Fine; } catch { }
+                    try { exportView.Discipline = ViewDiscipline.Coordination; } catch { }
+                    BuiltInCategory[] ensureVisibleCats =
                     {
-                        // If modifying template/view fails, still try exporting via a fresh duplicate or original view.
+                        BuiltInCategory.OST_Walls,
+                        BuiltInCategory.OST_Floors,
+                        BuiltInCategory.OST_Roofs,
+                        BuiltInCategory.OST_Ceilings,
+                        BuiltInCategory.OST_Doors,
+                        BuiltInCategory.OST_Windows,
+                        BuiltInCategory.OST_CurtainWallPanels,
+                        BuiltInCategory.OST_CurtainWallMullions,
+                        BuiltInCategory.OST_Stairs,
+                        BuiltInCategory.OST_StairsRailing,
+                        BuiltInCategory.OST_Columns,
+                        BuiltInCategory.OST_StructuralColumns,
+                        BuiltInCategory.OST_StructuralFraming,
+                        BuiltInCategory.OST_Furniture,
+                        BuiltInCategory.OST_FurnitureSystems,
+                        BuiltInCategory.OST_Casework,
+                        BuiltInCategory.OST_LightingFixtures,
+                        BuiltInCategory.OST_LightingDevices,
+                    };
+                    foreach (var bic in ensureVisibleCats)
+                    {
                         try
                         {
-                            if (doc.GetElement(view3d.Duplicate(ViewDuplicateOption.Duplicate)) is View3D dup2)
+                            var cat = Category.GetCategory(doc, bic);
+                            if (cat != null && exportView.CanCategoryBeHidden(cat.Id))
                             {
-                                dup2.ViewTemplateId = ElementId.InvalidElementId;
-                                dup2.DetailLevel = ViewDetailLevel.Fine;
-                                exportView = dup2;
+                                exportView.SetCategoryHidden(cat.Id, false);
                             }
                         }
                         catch { }
@@ -120,9 +132,9 @@ namespace LumenRevitExporter
                     pkgPath,
                     new LumenPreBakeOptions
                     {
-                        IsExterior = true,
+                        IsExterior = !options.IsInteriorScene,
                         MaxTextureDimension = options.MaxTextureSize,
-                        EnableStreamingSplit = options.BatchStaticGeometryByFloor,
+                        EnableStreamingSplit = options.BatchStaticGeometryByFloor && !options.IsInteriorScene,
                         CompressTexturesToEtc2 = true,
                     });
                 context.Stats.TrianglesExported = preBake.ShellTriangles;
@@ -146,6 +158,7 @@ namespace LumenRevitExporter
             sb.AppendLine($"Uchburchaklar (Tris): {stats.TrianglesExported:N0}");
             sb.AppendLine($"Mesh / GPU Instancing: {stats.MeshCount:N0} ta mesh ({stats.UniqueSymbolsInstanced:N0} unikal Family -> {stats.InstancedNodesCount:N0} ta instance node)");
             sb.AppendLine($"Interyer streaming nodelari: {stats.InteriorNodesCount:N0}");
+            sb.AppendLine($"Chiroqlar (Lights): {stats.LightsExported:N0}");
             sb.AppendLine($"Materiallar / Teksturalar: {stats.MaterialsCount} / {stats.TexturesCount}");
             if (!string.IsNullOrWhiteSpace(extraNote))
             {

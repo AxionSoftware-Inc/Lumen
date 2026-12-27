@@ -30,6 +30,8 @@ internal class LightingChannelBridge(
     fun onRequestRender()
     fun setBackgroundCityEnabled(enabled: Boolean)
     fun configureBackgroundCity(heightScale: Float, roadsEnabled: Boolean, streetLightIntensity: Float)
+    fun setLightPlaceMode(category: String?, browseMode: Boolean)
+    fun addInteriorLightAtCamera(category: String): Map<String, Any?>
   }
 
   private val channel: MethodChannel? = messenger?.let {
@@ -168,9 +170,102 @@ internal class LightingChannelBridge(
           host.onRequestRender()
           result.success(null)
         }
+        "getInteriorLights" -> {
+          result.success(host.lightingDirector.artificialLights.getSnapshot())
+        }
+        "setInteriorLightsMode" -> {
+          val mode = (call.arguments as? String) ?: "auto"
+          val snap = host.lightingDirector.artificialLights.setMode(mode)
+          host.onSettleAndRender(4)
+          result.success(snap)
+        }
+        "setInteriorLightPlaceMode" -> {
+          val args = call.arguments as? Map<*, *>
+          val category = args?.get("category") as? String
+          val browseMode = args?.get("browseMode") as? Boolean ?: false
+          host.setLightPlaceMode(category, browseMode)
+          result.success(host.lightingDirector.artificialLights.getSnapshot())
+        }
+        "addInteriorLightAtCamera" -> {
+          val args = call.arguments as? Map<*, *>
+          val category = (args?.get("category") as? String) ?: "downlight"
+          val snap = host.addInteriorLightAtCamera(category)
+          host.onSettleAndRender(4)
+          result.success(snap)
+        }
+        "selectInteriorLight" -> {
+          val id = call.arguments as? String
+          val snap = host.lightingDirector.artificialLights.selectLight(id)
+          host.onRequestRender()
+          result.success(snap)
+        }
+        "updateInteriorLight" -> {
+          val args = call.arguments as? Map<*, *>
+          val id = args?.get("id") as? String
+          if (id.isNullOrBlank()) {
+            result.success(host.lightingDirector.artificialLights.getSnapshot())
+          } else {
+            val snap = host.lightingDirector.artificialLights.updateLight(
+              id = id,
+              enabled = args["enabled"] as? Boolean,
+              castShadows = args["castShadows"] as? Boolean,
+              intensity = (args["intensity"] as? Number)?.toFloat(),
+              kelvin = (args["kelvin"] as? Number)?.toInt(),
+              outerConeDeg = (args["outerConeDeg"] as? Number)?.toFloat(),
+              dx = (args["dx"] as? Number)?.toFloat(),
+              dy = (args["dy"] as? Number)?.toFloat(),
+              dz = (args["dz"] as? Number)?.toFloat(),
+              px = (args["px"] as? Number)?.toFloat(),
+              py = (args["py"] as? Number)?.toFloat(),
+              pz = (args["pz"] as? Number)?.toFloat(),
+              category = args["category"] as? String,
+            )
+            host.onSettleAndRender(3)
+            result.success(snap)
+          }
+        }
+        "updateInteriorLightCategory" -> {
+          val args = call.arguments as? Map<*, *>
+          val category = args?.get("category") as? String
+          if (category.isNullOrBlank()) {
+            result.success(host.lightingDirector.artificialLights.getSnapshot())
+          } else {
+            val snap = host.lightingDirector.artificialLights.updateCategory(
+              category = category,
+              enabled = args["enabled"] as? Boolean,
+              intensity = (args["intensity"] as? Number)?.toFloat(),
+              kelvin = (args["kelvin"] as? Number)?.toInt(),
+            )
+            host.onSettleAndRender(3)
+            result.success(snap)
+          }
+        }
+        "duplicateInteriorLight" -> {
+          val id = call.arguments as? String
+          val snap = if (id.isNullOrBlank()) host.lightingDirector.artificialLights.getSnapshot()
+          else host.lightingDirector.artificialLights.duplicateLight(id)
+          host.onSettleAndRender(4)
+          result.success(snap)
+        }
+        "deleteInteriorLight" -> {
+          val id = call.arguments as? String
+          val snap = if (id.isNullOrBlank()) host.lightingDirector.artificialLights.getSnapshot()
+          else host.lightingDirector.artificialLights.deleteLight(id)
+          host.onSettleAndRender(4)
+          result.success(snap)
+        }
+        "clearUserInteriorLights" -> {
+          val snap = host.lightingDirector.artificialLights.clearUserLights()
+          host.onSettleAndRender(4)
+          result.success(snap)
+        }
         else -> result.notImplemented()
       }
     }
+  }
+
+  fun publishInteriorLightsState(state: Map<String, Any?>) {
+    channel?.invokeMethod("interiorLightsState", state)
   }
 
   fun dispose() {

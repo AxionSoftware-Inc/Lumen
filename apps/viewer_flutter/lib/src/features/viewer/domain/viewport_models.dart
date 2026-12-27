@@ -318,3 +318,138 @@ class FloorExplorerState {
 }
 
 const Object _unset = Object();
+
+class InteriorLightItem {
+  const InteriorLightItem({
+    required this.id,
+    required this.name,
+    required this.source,
+    required this.type,
+    required this.category,
+    required this.x,
+    required this.y,
+    required this.z,
+    required this.dx,
+    required this.dy,
+    required this.dz,
+    required this.kelvin,
+    required this.lumens,
+    required this.intensity,
+    required this.range,
+    required this.outerConeDeg,
+    required this.enabled,
+    required this.castShadows,
+  });
+
+  final String id;
+  final String name;
+  final String source;
+  final String type;
+  final String category;
+  final double x;
+  final double y;
+  final double z;
+  final double dx;
+  final double dy;
+  final double dz;
+  final int kelvin;
+  final double lumens;
+  final double intensity;
+  final double range;
+  final double outerConeDeg;
+  final bool enabled;
+  final bool castShadows;
+
+  bool get isDirectionalSpot =>
+      type == 'spot' ||
+      category == 'downlight' ||
+      category == 'spotlight' ||
+      category == 'pendant' ||
+      category == 'floor_lamp' ||
+      category == 'table_lamp';
+
+  factory InteriorLightItem.fromMap(Map<Object?, Object?> map) {
+    return InteriorLightItem(
+      id: map['id']?.toString() ?? '',
+      name: map['name']?.toString() ?? 'Chiroq',
+      source: map['source']?.toString() ?? 'user',
+      type: map['type']?.toString() ?? 'spot',
+      category: map['category']?.toString() ?? 'downlight',
+      x: (map['x'] as num?)?.toDouble() ?? 0.0,
+      y: (map['y'] as num?)?.toDouble() ?? 2.4,
+      z: (map['z'] as num?)?.toDouble() ?? 0.0,
+      dx: (map['dx'] as num?)?.toDouble() ?? 0.0,
+      dy: (map['dy'] as num?)?.toDouble() ?? -1.0,
+      dz: (map['dz'] as num?)?.toDouble() ?? 0.0,
+      kelvin: (map['kelvin'] as num?)?.toInt() ?? 3200,
+      lumens: (map['lumens'] as num?)?.toDouble() ?? 1000.0,
+      intensity: (map['intensity'] as num?)?.toDouble() ?? 1.0,
+      range: (map['range'] as num?)?.toDouble() ?? 7.0,
+      outerConeDeg: (map['outerConeDeg'] as num?)?.toDouble() ?? 42.0,
+      enabled: map['enabled'] != false,
+      castShadows: map['castShadows'] == true,
+    );
+  }
+}
+
+class InteriorLightsSnapshot {
+  const InteriorLightsSnapshot({
+    this.mode = 'auto',
+    this.placingCategory,
+    this.selectedId,
+    this.lights = const [],
+    this.activeCount = 0,
+    this.shadowCasters = 0,
+    this.importedCount = 0,
+    this.userCount = 0,
+    this.detectedCount = 0,
+    this.libraryCount = 0,
+  });
+
+  final String mode;
+  final String? placingCategory;
+  final String? selectedId;
+  final List<InteriorLightItem> lights;
+  final int activeCount;
+  final int shadowCasters;
+  final int importedCount;
+  final int userCount;
+  final int detectedCount;
+  final int libraryCount;
+
+  InteriorLightItem? get selectedLight {
+    if (selectedId == null) return null;
+    for (final item in lights) {
+      if (item.id == selectedId) return item;
+    }
+    return null;
+  }
+
+  List<String> get categoriesPresent {
+    final seen = <String>{};
+    final out = <String>[];
+    for (final item in lights) {
+      if (seen.add(item.category)) out.add(item.category);
+    }
+    return out;
+  }
+
+  factory InteriorLightsSnapshot.fromMap(Map<Object?, Object?> map) {
+    final rawLights = map['lights'] as List<Object?>? ?? const [];
+    return InteriorLightsSnapshot(
+      mode: map['mode']?.toString() ?? 'auto',
+      placingCategory: map['placingCategory']?.toString(),
+      selectedId: map['selectedId']?.toString(),
+      lights: rawLights
+          .whereType<Map<Object?, Object?>>()
+          .map(InteriorLightItem.fromMap)
+          .toList(growable: false),
+      activeCount: (map['activeCount'] as num?)?.toInt() ?? 0,
+      shadowCasters: (map['shadowCasters'] as num?)?.toInt() ?? 0,
+      importedCount: (map['importedCount'] as num?)?.toInt() ?? 0,
+      userCount: (map['userCount'] as num?)?.toInt() ?? 0,
+      detectedCount: (map['detectedCount'] as num?)?.toInt() ?? 0,
+      libraryCount: (map['libraryCount'] as num?)?.toInt() ?? 0,
+    );
+  }
+}

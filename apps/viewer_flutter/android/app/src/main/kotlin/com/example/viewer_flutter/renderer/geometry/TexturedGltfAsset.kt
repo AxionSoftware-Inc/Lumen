@@ -207,8 +207,8 @@ internal class TexturedGltfAsset private constructor(
             isExterior = isExterior,
             glazingOnly = glazingOnly,
             passWindowLight = passWindowLight,
-            minorCutoff = if (isExterior) 0.28f else 0.16f,
-            exteriorMinorCutoff = 0.65f,
+            minorCutoff = if (isExterior) 0.22f else 0.05f,
+            exteriorMinorCutoff = 0.22f,
             scratchBox = casterBox,
             scratchWorld = casterWorld,
           )
@@ -233,6 +233,14 @@ internal class TexturedGltfAsset private constructor(
       Log.i("LumenSample", "Mapped untextured architectural surfaces: $scannedPrimitives")
       Log.i("LumenSample", "Disabled opaque shadows for $transparentCasters transparent renderables; screen-space materials: $screenSpaceMaterials")
       scene.addEntities(asset.entities)
+      // Remove raw glTF KHR_lights_punctual entities from direct Filament scene control because
+      // InteriorArtificialLightSystem calibrates imported lights to Lumen's physical exposure,
+      // categories, time-of-day mood, and budgeted shadow casters.
+      val rawLightEntities = asset.lightEntities
+      if (rawLightEntities.isNotEmpty()) {
+        scene.removeEntities(rawLightEntities)
+        Log.i("LumenSample", "Delegated ${rawLightEntities.size} raw glTF light entity(ies) to Lumen light rig")
+      }
       val explorer = VisualizationBuildingExplorer(engine, asset, floorAnchors, streamingChunks, shadowProxy::setVisible)
       if (explorer.floorCount >= 2) {
         buildingExplorer = explorer

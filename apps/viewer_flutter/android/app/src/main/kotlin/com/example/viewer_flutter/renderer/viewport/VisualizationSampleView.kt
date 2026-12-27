@@ -13,6 +13,7 @@ import com.example.viewer_flutter.renderer.library.VisualizationAssetLibrary
 import com.example.viewer_flutter.renderer.lighting.SceneLightingDirector
 import com.example.viewer_flutter.renderer.materials.LumenMaterialCache
 import com.example.viewer_flutter.renderer.materials.MaterialFinish
+import com.example.viewer_flutter.renderer.shadows.InteriorEnclosureEstimator
 import com.google.android.filament.Camera
 import com.google.android.filament.Engine
 import com.google.android.filament.EntityManager
@@ -101,8 +102,14 @@ internal class VisualizationSampleView(
 
   private var pendingLibraryPlaceAssetId: String? = null
   private var pendingLibraryMultiStamp: Boolean = false
+  private var pendingLightPlaceCategory: String? = null
+  private val enclosureEstimator = InteriorEnclosureEstimator()
   private val assetLibrary by lazy {
-    VisualizationAssetLibrary(context, engine, scene, "lumen-lib:${projectKey ?: filePath ?: assetPath ?: sceneId}")
+    VisualizationAssetLibrary(context, engine, scene, "lumen-lib:${projectKey ?: filePath ?: assetPath ?: sceneId}").apply {
+      onLightingPlacementsChanged = { lamps ->
+        if (!isExterior) lightingDirector.artificialLights.syncLibraryLamps(lamps)
+      }
+    }
   }
 
   private val isCity = isExterior && filePath == null &&
@@ -120,10 +127,12 @@ internal class VisualizationSampleView(
 
   private val lightingDirector: SceneLightingDirector by lazy {
     SceneLightingDirector(
+      context = context,
       engine = engine,
       scene = scene,
       view = view,
       camera = camera,
+      sceneKey = projectKey ?: filePath ?: assetPath ?: sceneId,
       isExterior = isExterior,
       isCity = isCity,
       requestRender = { frameScheduler.requestRender() },
@@ -134,6 +143,7 @@ internal class VisualizationSampleView(
       waterReflectionProvider = { environmentCoordinator.waterReflection },
       baseSceneDistanceProvider = { cameraRig.baseSceneDistance },
       isInteractingOrPresenting = { frameScheduler.interactionResolution || cameraRig.isAnimating },
+      onInteriorLightsChanged = { state -> if (!isDisposed) channelBridge.publishInteriorLightsState(state) },
     )
   }
 
@@ -208,6 +218,19 @@ internal class VisualizationSampleView(
         channelBridge.publishLibraryState(assetLibrary.getStateSnapshot())
         frameScheduler.ensureMinSettleFrames(4)
         frameScheduler.requestRender()
+      },
+      onLightPlacePick = { hx, hy, hz, nx, ny, nz ->
+        val cat = pendingLightPlaceCategory ?: return@VisualizationViewportTouchController
+        val snap = lightingDirector.artificialLights.placeAtSurface(cat, hx.toFloat(), hy.toFloat(), hz.toFloat(), nx, ny, nz)
+        frameScheduler.ensureMinSettleFrames(4)
+        frameScheduler.requestRender()
+        channelBridge.publishInteriorLightsState(snap)
+      },
+      onLightSelectRenderable = { renderable ->
+        val picked = lightingDirector.artificialLights.selectByRenderable(renderable)
+        frameScheduler.requestRender()
+        if (picked) channelBridge.publishInteriorLightsState(lightingDirector.artificialLights.getSnapshot())
+        picked
       },
     )
   }
@@ -297,6 +320,13 @@ internal class VisualizationSampleView(
         touchController.resetPointers()
       },
       onPublishLibraryState = { channelBridge.publishLibraryState(it) },
+      onSetLightPlaceMode = { category, browseMode ->
+        pendingLightPlaceCategory = category
+        touchController.lightPlaceMode = category != null
+        touchController.lightBrowseMode = browseMode
+        touchController.resetPointers()
+        lightingDirector.artificialLights.setPlaceCategory(category)
+      },
     )
     sceneLifecycle.startInitialLoad()
     touchController.attachTo(surface)
@@ -414,6 +444,10 @@ internal class VisualizationSampleView(
     val insideInterior = asset?.streamingController?.isCameraInsideInterior == true ||
       (walkActive && asset?.buildingExplorer?.selectedFloorIndex != null)
     asset?.buildingExplorer?.setWalkIsolation(insideInterior && walkActive)
+    if (isExterior && asset != null && !asset.isLoading) {
+      val enc = if (insideInterior) 0.90f else enclosureEstimator.evaluate(engine, asset, pose.x.toFloat(), pose.y.toFloat(), pose.z.toFloat())
+      lightingDirector.updateExteriorRoomEnclosure(enc)
+    }
     val hlodBusy = asset?.hlodController?.update(pose, insideInterior, deferMutations = frameScheduler.interactionResolution) == true
     environmentCoordinator.setInteriorOccupancy(insideInterior)
     if (floorsAnimating) environmentCoordinator.invalidateWaterReflection()

@@ -16,14 +16,22 @@ final class MethodChannelViewportGateway implements ViewportChannelGateway {
   MethodChannel? _materialChannel;
   MethodChannel? _navChannel;
   MethodChannel? _libraryChannel;
+  void Function(Map<Object?, Object?> payload)? _onInteriorLightsState;
 
   @override
   void attachView(
     int viewId, {
     required void Function(Map<Object?, Object?>? payload) onMaterialSelection,
     required void Function(Map<Object?, Object?> payload) onLibraryState,
+    void Function(Map<Object?, Object?> payload)? onInteriorLightsState,
   }) {
     detachView();
+    _onInteriorLightsState = onInteriorLightsState;
+    _lightingChannel.setMethodCallHandler((call) async {
+      if (call.method != 'interiorLightsState') return;
+      final payload = call.arguments as Map<Object?, Object?>?;
+      if (payload != null) _onInteriorLightsState?.call(payload);
+    });
     final materialChannel =
         MethodChannel('lumen/visualization_materials/$viewId');
     final navChannel = MethodChannel('lumen/visualization_navigation/$viewId');
@@ -52,6 +60,8 @@ final class MethodChannelViewportGateway implements ViewportChannelGateway {
 
   @override
   void detachView() {
+    _lightingChannel.setMethodCallHandler(null);
+    _onInteriorLightsState = null;
     _materialChannel?.setMethodCallHandler(null);
     _libraryChannel?.setMethodCallHandler(null);
     _materialChannel = null;
@@ -119,6 +129,58 @@ final class MethodChannelViewportGateway implements ViewportChannelGateway {
   @override
   Future<void> setTreeFamily(String family) =>
       _safeVoid(_lightingChannel, 'setTreeFamily', family);
+
+  @override
+  Future<Map<Object?, Object?>?> getInteriorLights() =>
+      _safeMap(_lightingChannel, 'getInteriorLights');
+
+  @override
+  Future<Map<Object?, Object?>?> setInteriorLightsMode(String mode) =>
+      _safeMap(_lightingChannel, 'setInteriorLightsMode', mode);
+
+  @override
+  Future<Map<Object?, Object?>?> setInteriorLightPlaceMode(
+    String? category, {
+    bool browseMode = false,
+  }) =>
+      _safeMap(_lightingChannel, 'setInteriorLightPlaceMode', <String, Object?>{
+        'category': category,
+        'browseMode': browseMode,
+      });
+
+  @override
+  Future<Map<Object?, Object?>?> addInteriorLightAtCamera(String category) =>
+      _safeMap(_lightingChannel, 'addInteriorLightAtCamera', <String, Object?>{
+        'category': category,
+      });
+
+  @override
+  Future<Map<Object?, Object?>?> selectInteriorLight(String? id) =>
+      _safeMap(_lightingChannel, 'selectInteriorLight', id);
+
+  @override
+  Future<Map<Object?, Object?>?> updateInteriorLight(
+    Map<String, Object?> payload,
+  ) =>
+      _safeMap(_lightingChannel, 'updateInteriorLight', payload);
+
+  @override
+  Future<Map<Object?, Object?>?> updateInteriorLightCategory(
+    Map<String, Object?> payload,
+  ) =>
+      _safeMap(_lightingChannel, 'updateInteriorLightCategory', payload);
+
+  @override
+  Future<Map<Object?, Object?>?> duplicateInteriorLight(String id) =>
+      _safeMap(_lightingChannel, 'duplicateInteriorLight', id);
+
+  @override
+  Future<Map<Object?, Object?>?> deleteInteriorLight(String id) =>
+      _safeMap(_lightingChannel, 'deleteInteriorLight', id);
+
+  @override
+  Future<Map<Object?, Object?>?> clearUserInteriorLights() =>
+      _safeMap(_lightingChannel, 'clearUserInteriorLights');
 
   // Materials
   @override

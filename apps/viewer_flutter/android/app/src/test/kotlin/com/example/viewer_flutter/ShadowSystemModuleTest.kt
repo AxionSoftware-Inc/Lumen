@@ -26,7 +26,7 @@ class ShadowSystemModuleTest {
       motionTier = false,
     )
     assertTrue(settledInterior.useDpcf)
-    assertEquals(0.92f, settledInterior.penumbraScale, 1e-5f)
+    assertEquals(1.15f, settledInterior.penumbraScale, 1e-5f)
 
     val studioInterior = ShadowSystemModule.resolveSoftShadowSpec(
       contactHardening = true,
@@ -66,8 +66,9 @@ class ShadowSystemModuleTest {
 
     val windowSpec = ShadowSystemModule.resolveWindowPortalShadowSpec(clampedHoriz = 9.0f)
     assertTrue(windowSpec.stable)
-    assertEquals(512, windowSpec.mapSize)
+    assertEquals(1024, windowSpec.mapSize)
     assertEquals(18.0f, windowSpec.shadowFarHint, 1e-5f)
+    assertTrue(windowSpec.normalBias <= 0.05f)
   }
 
   @Test
@@ -98,7 +99,7 @@ class ShadowSystemModuleTest {
       studioQuality = 0,
     )
     assertTrue(interiorSettled.enabled)
-    assertEquals(3, interiorSettled.sampleCount)
+    assertEquals(5, interiorSettled.sampleCount)
   }
 
   @Test
@@ -126,7 +127,7 @@ class ShadowSystemModuleTest {
     assertFalse(extNight.sunCastShadows)
     assertFalse(extNight.windowSpotCastShadows)
 
-    // Sunlit interior: SUN casts shadows, windowSpot does NOT, cache directional weight is reduced.
+    // Sunlit interior: SUN casts shadows, windowSpot does NOT, 2D black floor decal cache stays disabled.
     val intSunlit = ShadowSystemModule.resolveShadowPlan(
       ShadowSceneContext(
         isExterior = false, preset = "daylight", altitudeDegrees = 28.0,
@@ -137,9 +138,10 @@ class ShadowSystemModuleTest {
     assertTrue(intSunlit.sunCastShadows)
     assertFalse(intSunlit.windowSpotCastShadows)
     assertEquals(1.0f, intSunlit.sunInteriorDirectScale, 1e-5f)
-    assertTrue(intSunlit.cachePolicy.directionalMidWeight < 0.35f)
+    assertFalse(intSunlit.cachePolicy.enabled)
 
-    // Shaded interior: WINDOW_PORTAL casts shadows, SUN shadow & direct intensity are 0 (zero light leak).
+    // Shaded interior: WINDOW_PORTAL casts shadows, SUN shadow & direct intensity are 0 (zero light leak),
+    // and 2D baked black floor decal cache stays disabled so all shadows are real 3D geometry shadows.
     val intShaded = ShadowSystemModule.resolveShadowPlan(
       ShadowSceneContext(
         isExterior = false, preset = "daylight", altitudeDegrees = 28.0,
@@ -150,7 +152,7 @@ class ShadowSystemModuleTest {
     assertFalse(intShaded.sunCastShadows)
     assertTrue(intShaded.windowSpotCastShadows)
     assertEquals(0.0f, intShaded.sunInteriorDirectScale, 1e-5f)
-    assertTrue(intShaded.cachePolicy.directionalMidWeight > 0.55f)
+    assertFalse(intShaded.cachePolicy.enabled)
 
     // Evening / Night interior always uses WINDOW_PORTAL with zero direct sun leak.
     for (preset in listOf("evening", "night")) {

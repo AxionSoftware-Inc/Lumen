@@ -39,6 +39,10 @@ internal class VisualizationChannelBridge(
     libraryBridge.publishLibraryState(state)
   }
 
+  fun publishInteriorLightsState(state: Map<String, Any?>) {
+    lightingBridge.publishInteriorLightsState(state)
+  }
+
   fun dispose() {
     lightingBridge.dispose()
     materialBridge.dispose()

@@ -4,6 +4,7 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 
 import '../../domain/viewport_models.dart';
+import 'visualization_interior_lights_section.dart';
 import 'visualization_style.dart';
 
 export '../../domain/viewport_models.dart' show ViewportLighting;
@@ -26,6 +27,18 @@ class VisualizationLightingPanel extends StatefulWidget {
     this.onTreeDensity,
     this.onTreeHeight,
     this.onTreeFamily,
+    this.interiorLights = const InteriorLightsSnapshot(),
+    this.lightBrowseMode = false,
+    this.onSetInteriorLightsMode,
+    this.onToggleLightPlaceCategory,
+    this.onSetLightBrowseMode,
+    this.onAddLightAtCamera,
+    this.onSelectInteriorLight,
+    this.onUpdateInteriorLight,
+    this.onUpdateInteriorLightCategory,
+    this.onDuplicateInteriorLight,
+    this.onDeleteInteriorLight,
+    this.onClearUserLights,
   });
 
   final ViewportLighting values;
@@ -43,6 +56,31 @@ class VisualizationLightingPanel extends StatefulWidget {
   final ValueChanged<double>? onTreeDensity;
   final ValueChanged<double>? onTreeHeight;
   final ValueChanged<String>? onTreeFamily;
+  final InteriorLightsSnapshot interiorLights;
+  final bool lightBrowseMode;
+  final ValueChanged<String>? onSetInteriorLightsMode;
+  final ValueChanged<String>? onToggleLightPlaceCategory;
+  final ValueChanged<bool>? onSetLightBrowseMode;
+  final ValueChanged<String>? onAddLightAtCamera;
+  final ValueChanged<String?>? onSelectInteriorLight;
+  final void Function({
+    required String id,
+    bool? enabled,
+    bool? castShadows,
+    double? intensity,
+    int? kelvin,
+    double? outerConeDeg,
+    double? py,
+  })? onUpdateInteriorLight;
+  final void Function({
+    required String category,
+    bool? enabled,
+    double? intensity,
+    int? kelvin,
+  })? onUpdateInteriorLightCategory;
+  final ValueChanged<String>? onDuplicateInteriorLight;
+  final ValueChanged<String>? onDeleteInteriorLight;
+  final VoidCallback? onClearUserLights;
 
   @override
   State<VisualizationLightingPanel> createState() => _LightingPanelState();
@@ -346,7 +384,35 @@ class _LightingPanelState extends State<VisualizationLightingPanel> {
             max: 2),
         _slider('Chiroqlar iliqligi', _value.lightWarmth,
             (v) => _value.lightWarmth = v),
+        if (!widget.exterior &&
+            onSetInteriorLightsModeNotNull)
+          VisualizationInteriorLightsSection(
+            snapshot: widget.interiorLights,
+            browseMode: widget.lightBrowseMode,
+            onModeChanged: widget.onSetInteriorLightsMode!,
+            onTogglePlaceCategory: widget.onToggleLightPlaceCategory!,
+            onBrowseModeChanged: widget.onSetLightBrowseMode!,
+            onAddAtCamera: widget.onAddLightAtCamera!,
+            onSelectLight: widget.onSelectInteriorLight!,
+            onUpdateLight: widget.onUpdateInteriorLight!,
+            onUpdateCategory: widget.onUpdateInteriorLightCategory!,
+            onDuplicateLight: widget.onDuplicateInteriorLight!,
+            onDeleteLight: widget.onDeleteInteriorLight!,
+            onClearUserLights: widget.onClearUserLights!,
+          ),
       ]);
+
+  bool get onSetInteriorLightsModeNotNull =>
+      widget.onSetInteriorLightsMode != null &&
+      widget.onToggleLightPlaceCategory != null &&
+      widget.onSetLightBrowseMode != null &&
+      widget.onAddLightAtCamera != null &&
+      widget.onSelectInteriorLight != null &&
+      widget.onUpdateInteriorLight != null &&
+      widget.onUpdateInteriorLightCategory != null &&
+      widget.onDuplicateInteriorLight != null &&
+      widget.onDeleteInteriorLight != null &&
+      widget.onClearUserLights != null;
 
   Widget _site() => Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,

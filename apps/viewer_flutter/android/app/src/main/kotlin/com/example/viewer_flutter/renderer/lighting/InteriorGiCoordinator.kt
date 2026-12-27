@@ -89,6 +89,7 @@ internal class InteriorGiCoordinator(
     currentIblIntensity: Float,
     forceRebake: Boolean,
     dominantLightDir: FloatArray = sunDirection,
+    fixturePositions: List<FloatArray> = asset.interiorFixturePositions,
     cachePolicy: ShadowSystemModule.ShadowCachePolicy,
     onCubemapBuilt: (Texture) -> Unit,
   ) {
@@ -147,7 +148,7 @@ internal class InteriorGiCoordinator(
       dominantLightDir = dominantLightDir,
       lightKey = lightKey,
       portals = portals,
-      fixturePositions = asset.interiorFixturePositions,
+      fixturePositions = fixturePositions,
       sunDirection = sunDirection,
       sunStrength = sunStrength,
       skyStrength = skyStrength,

@@ -227,13 +227,14 @@ namespace LumenRevitExporter
                 }
             }
 
-            var bucketsMap = new Dictionary<(string FloorTag, int MatKey), BucketAccum>();
+            var bucketsMap = new Dictionary<(string FloorTag, int MatKey, bool Protected), BucketAccum>();
             var matRepresentative = new Dictionary<int, int>();
             int totalInputTris = 0;
             foreach (var n in staticNodes)
             {
                 totalInputTris += n.TriCount;
                 string floorTag = preserveFloorGroups ? ExtractFloorTagOrDefault(n.Name) : string.Empty;
+                bool isProtectedNode = IsProtectedGeometryNode(n.Name);
                 var mesh = meshes[n.MeshIndex];
                 var prims = mesh?["primitives"]?.AsArray();
                 if (prims == null) continue;
@@ -247,7 +248,7 @@ namespace LumenRevitExporter
                     int bucketMatIdx = MapConsolidationMaterial(origMatIdx, materials, maxStaticBuckets, matRepresentative);
                     BucketAccum GetOrCreateBucket(string fTag)
                     {
-                        var bKey = (fTag, bucketMatIdx);
+                        var bKey = (fTag, bucketMatIdx, isProtectedNode);
                         if (!bucketsMap.TryGetValue(bKey, out var existingAcc))
                         {
                             int repMat = matRepresentative.TryGetValue(bucketMatIdx, out int rm) ? rm : origMatIdx;
@@ -259,7 +260,7 @@ namespace LumenRevitExporter
                                 : "OPAQUE";
                             bool ds = repMat >= 0 && materials != null && repMat < materials.Count
                                 && (materials[repMat]?["doubleSided"]?.GetValue<bool>() ?? false);
-                            bool protectFromQem = alphaMode != "OPAQUE" ||
+                            bool protectFromQem = isProtectedNode || alphaMode != "OPAQUE" ||
                                 IsProtectedArchitecturalMaterial(mName);
                             existingAcc = new BucketAccum
                             {
@@ -325,15 +326,19 @@ namespace LumenRevitExporter
 
             ResolveZFighting(finalizedBuckets, out int zDupes, out int zShifted);
 
-            // Pack resulting meshes + instanced meshes into a clean binary GLB
+            // Pack resulting meshes + instanced meshes into a clean binary GLB (preserving lights & levels!)
             var outGlb = new GlbWriter();
+            var outExtras = new Dictionary<string, object>();
             if (parsed.Root["extras"]?["lumenLevels"] is JsonNode levelsNode)
             {
-                outGlb.RootExtras = new Dictionary<string, object>
-                {
-                    ["lumenLevels"] = JsonSerializer.Deserialize<object>(levelsNode.ToJsonString())!,
-                };
+                outExtras["lumenLevels"] = JsonSerializer.Deserialize<object>(levelsNode.ToJsonString())!;
             }
+            if (parsed.Root["extras"]?["lumenLights"] is JsonNode lightsNode)
+            {
+                outExtras["lumenLights"] = JsonSerializer.Deserialize<object>(lightsNode.ToJsonString())!;
+            }
+            if (outExtras.Count > 0) outGlb.RootExtras = outExtras;
+            CopyPunctualLights(parsed, outGlb);
             var copiedMaterials = new Dictionary<int, int>();
             var copiedTextures = new Dictionary<int, int>();
 
@@ -520,6 +525,69 @@ namespace LumenRevitExporter
             using var outMs = new MemoryStream(1024 * 1024);
             outGlb.WriteToStream(outMs);
             return outMs.ToArray();
+        }
+
+        private static void CopyPunctualLights(ParsedGlb parsed, GlbWriter outGlb)
+        {
+            var srcLights = parsed.Root["extensions"]?["KHR_lights_punctual"]?["lights"]?.AsArray();
+            var srcNodes = parsed.Root["nodes"]?.AsArray();
+            var scenes = parsed.Root["scenes"]?.AsArray();
+            if (srcLights == null || srcNodes == null || scenes == null || srcLights.Count == 0) return;
+
+            var remap = new Dictionary<int, int>();
+            for (int i = 0; i < srcLights.Count; i++)
+            {
+                var l = srcLights[i];
+                if (l == null) continue;
+                string lt = l["type"]?.GetValue<string>() ?? "point";
+                if (lt == "directional") continue;
+                var cArr = l["color"]?.AsArray();
+                float[] col = cArr != null && cArr.Count >= 3
+                    ? new[] { cArr[0]?.GetValue<float>() ?? 1f, cArr[1]?.GetValue<float>() ?? 1f, cArr[2]?.GetValue<float>() ?? 1f }
+                    : new[] { 1f, 0.92f, 0.80f };
+                var spotObj = l["spot"];
+                var spec = new GlbWriter.LightSpec
+                {
+                    Name = l["name"]?.GetValue<string>() ?? $"Light_{i}",
+                    Type = lt,
+                    Color = col,
+                    Lumens = l["intensity"]?.GetValue<float>() ?? 1000f,
+                    Range = l["range"]?.GetValue<float>() ?? 6.5f,
+                    InnerConeRad = spotObj?["innerConeAngle"]?.GetValue<float>() ?? 0.35f,
+                    OuterConeRad = spotObj?["outerConeAngle"]?.GetValue<float>() ?? 0.85f,
+                };
+                remap[i] = outGlb.AddPunctualLight(spec);
+            }
+
+            int sceneIdx = parsed.Root["scene"]?.GetValue<int>() ?? 0;
+            var rootNodes = scenes[sceneIdx]?["nodes"]?.AsArray();
+            if (rootNodes == null) return;
+
+            void VisitLights(int nodeIdx, double[] parent, string inherited)
+            {
+                if (nodeIdx < 0 || nodeIdx >= srcNodes.Count) return;
+                var n = srcNodes[nodeIdx]!;
+                double[] world = MulMat4(parent, NodeLocalMatrix(n));
+                string name = n["name"]?.GetValue<string>() ?? inherited;
+                int srcLightIdx = n["extensions"]?["KHR_lights_punctual"]?["light"]?.GetValue<int>() ?? -1;
+                if (srcLightIdx >= 0 && remap.TryGetValue(srcLightIdx, out int outLightIdx))
+                {
+                    // glTF light forward axis is -Z (column 2 negated)
+                    float[] pos = { (float)world[12], (float)world[13], (float)world[14] };
+                    float dx = (float)(-world[8]), dy = (float)(-world[9]), dz = (float)(-world[10]);
+                    float dlen = MathF.Sqrt(dx * dx + dy * dy + dz * dz);
+                    if (dlen < 1e-4f) { dx = 0f; dy = -1f; dz = 0f; dlen = 1f; }
+                    outGlb.AddLightNode(string.IsNullOrWhiteSpace(name) ? $"Light_{outLightIdx}" : name, outLightIdx, pos, new[] { dx / dlen, dy / dlen, dz / dlen });
+                }
+                var ch = n["children"]?.AsArray();
+                if (ch != null)
+                {
+                    foreach (var c in ch) if (c != null) VisitLights(c.GetValue<int>(), world, name);
+                }
+            }
+
+            double[] ident = IdentityMatrix();
+            foreach (var rn in rootNodes) if (rn != null) VisitLights(rn.GetValue<int>(), ident, "");
         }
 
         // ------------------------ Z-Fighting Coplanar Solver ------------------------
@@ -1052,6 +1120,7 @@ namespace LumenRevitExporter
                 }
             }
 
+            bool hasNorm = normData.Length == vertCount * 3;
             bool flip = Matrix3Det(world) < 0.0;
             int idxAccIdx = primNode["indices"]?.GetValue<int>() ?? -1;
             int[] localIdx = idxAccIdx >= 0
@@ -1059,18 +1128,25 @@ namespace LumenRevitExporter
                 : Enumerable.Range(0, vertCount).ToArray();
             for (int i = 0; i + 2 < localIdx.Length; i += 3)
             {
-                if (flip)
+                int a = baseVert + localIdx[i];
+                int b = baseVert + (flip ? localIdx[i + 2] : localIdx[i + 1]);
+                int c = baseVert + (flip ? localIdx[i + 1] : localIdx[i + 2]);
+                if (hasNorm)
                 {
-                    acc.Indices.Add(baseVert + localIdx[i]);
-                    acc.Indices.Add(baseVert + localIdx[i + 2]);
-                    acc.Indices.Add(baseVert + localIdx[i + 1]);
+                    double ux = acc.Pos[b * 3] - acc.Pos[a * 3], uy = acc.Pos[b * 3 + 1] - acc.Pos[a * 3 + 1], uz = acc.Pos[b * 3 + 2] - acc.Pos[a * 3 + 2];
+                    double vx = acc.Pos[c * 3] - acc.Pos[a * 3], vy = acc.Pos[c * 3 + 1] - acc.Pos[a * 3 + 1], vz = acc.Pos[c * 3 + 2] - acc.Pos[a * 3 + 2];
+                    double gx = uy * vz - uz * vy, gy = uz * vx - ux * vz, gz = ux * vy - uy * vx;
+                    double enx = acc.Norm[a * 3] + acc.Norm[b * 3] + acc.Norm[c * 3];
+                    double eny = acc.Norm[a * 3 + 1] + acc.Norm[b * 3 + 1] + acc.Norm[c * 3 + 1];
+                    double enz = acc.Norm[a * 3 + 2] + acc.Norm[b * 3 + 2] + acc.Norm[c * 3 + 2];
+                    if ((gx * enx + gy * eny + gz * enz) < -1e-10)
+                    {
+                        (b, c) = (c, b);
+                    }
                 }
-                else
-                {
-                    acc.Indices.Add(baseVert + localIdx[i]);
-                    acc.Indices.Add(baseVert + localIdx[i + 1]);
-                    acc.Indices.Add(baseVert + localIdx[i + 2]);
-                }
+                acc.Indices.Add(a);
+                acc.Indices.Add(b);
+                acc.Indices.Add(c);
             }
         }
 
@@ -1182,6 +1258,17 @@ namespace LumenRevitExporter
                 l.Contains("frame") || l.Contains("sash") || l.Contains("mullion") || l.Contains("curtain") ||
                 l.Contains("handle") || l.Contains("hinge") || l.Contains("rail") || l.Contains("balust") ||
                 l.Contains("vitraj") || l.Contains("стекло") || l.Contains("окно") || l.Contains("дверь");
+        }
+
+        private static bool IsProtectedGeometryNode(string nodeName)
+        {
+            if (string.IsNullOrWhiteSpace(nodeName)) return false;
+            string l = nodeName.ToLowerInvariant();
+            return l.Contains("_doors_") || l.Contains("_windows_") ||
+                l.Contains("_curtainglass_") || l.Contains("_curtainmullions_") ||
+                l.Contains("_door_") || l.Contains("_window_") ||
+                l.Contains("_eshik_") || l.Contains("_deraza_") ||
+                l.Contains("_railings_") || l.Contains("_lighting_");
         }
 
         private static bool IsProtectedFromLevelSlicing(string nodeName)

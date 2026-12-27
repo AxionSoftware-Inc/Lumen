@@ -39,6 +39,7 @@ internal class VisualizationSky(
     val ozone: Float,
     val warmth: Float,
     val silverLining: Float,
+    val cirrus: Float,
   )
 
   var cloudCover: Float = 0.45f
@@ -69,6 +70,7 @@ internal class VisualizationSky(
     val inst = mat.createInstance().apply {
       setParameter("skyParams", 0f, cloudCover, haze, 0f)
       setParameter("atmosphereParams", 0.30f, 0.16f, 2.4f, 0.70f)
+      setParameter("atmosphereDetail", 0.90f, 0.55f, 0.28f, 0f)
       setParameter("solarParams", 0.75f, 0.82f, 0f, 0.50f)
       setParameter("skyTint", 1f, 1f, 1f, 0f)
       setParameter("backdropMode", backdropModeValue)
@@ -192,10 +194,10 @@ internal class VisualizationSky(
     val lowSun = 1f - smoothstep(0.0, 26.0, altitude)
     val warmShift = (this.skyWarmth - 0.5f) * 2f // -1 cool .. +1 warm
     val atmosphere = when (season) {
-      "spring" -> AtmosphereProfile(0.30f, 0.13f, 0.82f, -0.03f, 0.92f)
-      "autumn" -> AtmosphereProfile(0.24f, 0.24f, 0.70f, 0.16f, 1.12f)
-      "winter" -> AtmosphereProfile(0.36f, 0.17f, 1.04f, -0.13f, 0.78f)
-      else -> AtmosphereProfile(0.34f, 0.16f, 0.94f, 0.02f, 1.00f)
+      "spring" -> AtmosphereProfile(0.30f, 0.13f, 0.82f, -0.03f, 0.92f, 0.34f)
+      "autumn" -> AtmosphereProfile(0.24f, 0.24f, 0.70f, 0.16f, 1.12f, 0.48f)
+      "winter" -> AtmosphereProfile(0.36f, 0.17f, 1.04f, -0.13f, 0.78f, 0.20f)
+      else -> AtmosphereProfile(0.34f, 0.16f, 0.94f, 0.02f, 1.00f, 0.38f)
     }
     val timeWarm = when (preset) {
       "golden" -> 0.24f
@@ -256,6 +258,13 @@ internal class VisualizationSky(
         turbidity,
         atmosphere.silverLining,
       )
+      inst.setParameter(
+        "atmosphereDetail",
+        atmosphere.ozone,
+        (0.36f + 0.28f * this.haze + 0.10f * this.cloudCover).coerceIn(0.30f, 0.86f),
+        atmosphere.cirrus,
+        (1f - solarExtinction).coerceIn(0f, 1f),
+      )
       inst.setParameter("solarParams", sunElevation, solarExtinction, w, airMass / 9f)
       inst.setParameter("skyTint", tintVals[0], tintVals[1], tintVals[2], tintVals[3])
     }
@@ -299,6 +308,7 @@ internal class VisualizationSky(
         .uniformParameter(MaterialBuilder.UniformType.FLOAT3, "sunset")
         .uniformParameter(MaterialBuilder.UniformType.FLOAT4, "skyParams")
         .uniformParameter(MaterialBuilder.UniformType.FLOAT4, "atmosphereParams")
+        .uniformParameter(MaterialBuilder.UniformType.FLOAT4, "atmosphereDetail")
         .uniformParameter(MaterialBuilder.UniformType.FLOAT4, "solarParams")
         .uniformParameter(MaterialBuilder.UniformType.FLOAT4, "skyTint")
         .uniformParameter(MaterialBuilder.UniformType.FLOAT2, "lightPhase")
@@ -409,6 +419,10 @@ private const val PROCEDURAL_SKY_SHADER = """
     float sunElevation = materialParams.solarParams.x;
     float solarExtinction = materialParams.solarParams.y;
     float seasonalWarmth = materialParams.solarParams.z;
+    float ozoneStrength = materialParams.atmosphereDetail.x;
+    float multipleScatter = materialParams.atmosphereDetail.y;
+    float cirrusStrength = materialParams.atmosphereDetail.z;
+    float extinctionDepth = materialParams.atmosphereDetail.w;
     highp float sunGap = max(0.0, 1.0 - alignment);
     float skyGradient = 1.0 - exp2(-elevation * mix(7.5, 3.8, haze));
     float phase = 0.84 + 0.16 * alignment * alignment;
@@ -438,6 +452,18 @@ private const val PROCEDURAL_SKY_SHADER = """
     );
     sky += rayleighBlue * rayleighPhase * rayleighStrength * (0.045 + 0.050 * elevation) * extinction;
     sky += mieWarm * miePhase * mieStrength * (0.10 + 0.16 * horizonScatter) * extinction;
+
+    // A restrained ozone/twilight band adds the subtle color temperature shift
+    // visible above the horizon during sunrise and sunset.
+    float twilightOzone = smoothstep(-0.16, 0.05, sunElevation) *
+      (1.0 - smoothstep(0.05, 0.34, sunElevation));
+    float ozoneBand = smoothstep(0.02, 0.42, elevation) *
+      (1.0 - smoothstep(0.42, 0.95, elevation));
+    float ozoneAbsorption = exp(-ozoneStrength * extinctionDepth * 0.16);
+    float3 ozoneColor = mix(float3(1.0, 0.52, 0.30), float3(0.48, 0.60, 1.0),
+      smoothstep(0.0, 0.72, elevation));
+    sky += ozoneColor * twilightOzone * ozoneBand *
+      (0.018 + 0.028 * multipleScatter) * ozoneAbsorption;
 
     // The solar color is intentionally split into a compact white core, a golden
     // aureole, and a broad low-energy warm band. This makes the temperature falloff
@@ -507,6 +533,23 @@ private const val PROCEDURAL_SKY_SHADER = """
         sky = mix(sky, cloud * tint, opacity);
       }
       cloudOpacity = thin + opacity * (1.0 - thin);
+    }
+
+    // A very thin, high-altitude cirrus veil breaks up the perfect procedural
+    // gradient without competing with the main cloud layer or sun disc.
+    if (cirrusStrength > 0.0 && cloudCover > 0.02 && ray.y > 0.055) {
+      highp float2 cirrusUv = ray.xz / (ray.y + 0.62);
+      float c1 = texture(materialParams_cloudNoise,
+        cirrusUv * float2(0.085, 0.23) + float2(0.21, 0.73) + cloudDrift * 0.16).g;
+      float c2 = texture(materialParams_cloudNoise,
+        cirrusUv * float2(0.19, 0.47) + float2(0.63, 0.18) - cloudDrift * 0.09).r;
+      float cirrusMask = smoothstep(0.54, 0.78, c1 * 0.72 + c2 * 0.28);
+      float cirrusFade = smoothstep(0.055, 0.18, ray.y) * (1.0 - 0.62 * cloudCover);
+      float cirrusLight = 0.35 + 0.65 * smoothstep(0.18, 0.94, alignment);
+      float3 cirrusColor = mix(float3(0.42, 0.50, 0.64),
+        float3(1.0, 0.88, 0.72), cirrusLight * (0.48 + 0.52 * lowSun));
+      sky = mix(sky, cirrusColor * (0.62 + 0.38 * daylight),
+        cirrusMask * cirrusFade * cirrusStrength * 0.18);
     }
     // Let the bright sun core shine softly through thin cloud layers.
     if (sunDiskGlow > 0.01 && cloudOpacity > 0.01) {

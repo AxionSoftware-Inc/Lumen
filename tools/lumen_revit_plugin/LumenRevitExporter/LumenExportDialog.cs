@@ -15,6 +15,7 @@ namespace LumenRevitExporter
         private readonly CheckBox _batchFloorsCheck;
         private readonly CheckBox _siteTopoCheck;
         private readonly CheckBox _preBakeCheck;
+        private readonly CheckBox _interiorSceneCheck;
         private readonly ComboBox _viewBox;
 
         public LumenExportOptions Options { get; } = new();
@@ -24,7 +25,7 @@ namespace LumenRevitExporter
         {
             Title = isAdbPush ? "Lumen 3D — Planshetga Yuborish (ADB)" : "Lumen 3D — GLB / .lumenpkg Eksport";
             Width = 480;
-            Height = 400;
+            Height = 435;
             WindowStartupLocation = WindowStartupLocation.CenterScreen;
             ResizeMode = ResizeMode.NoResize;
             Background = new SolidColorBrush(Color.FromRgb(20, 22, 27));
@@ -77,11 +78,13 @@ namespace LumenRevitExporter
             _linksCheck = MakeCheckBox("Bog'langan Revit fayllarini (RVT Links) qo'shish", true);
             _batchFloorsCheck = MakeCheckBox("Qavatma-qavat (Floor_XX) & Interyer streaming guruhlash", true);
             _siteTopoCheck = MakeCheckBox("Atrof yer / Toposolid elementlarini qo'shish", true);
+            _interiorSceneCheck = MakeCheckBox("Interyer sahnasi (chiroqlar & xona yoritishi)", false);
             _preBakeCheck = MakeCheckBox("PC Pre-Bake (.lumenpkg — QEM + HLOD + ETC2, planshetda 1-2s)", true);
 
             root.Children.Add(_linksCheck);
             root.Children.Add(_batchFloorsCheck);
             root.Children.Add(_siteTopoCheck);
+            root.Children.Add(_interiorSceneCheck);
             root.Children.Add(_preBakeCheck);
 
             var buttonRow = new StackPanel
@@ -122,6 +125,7 @@ namespace LumenRevitExporter
                 Options.IncludeLinkedModels = _linksCheck.IsChecked == true;
                 Options.BatchStaticGeometryByFloor = _batchFloorsCheck.IsChecked == true;
                 Options.IncludeSiteTopography = _siteTopoCheck.IsChecked == true;
+                Options.IsInteriorScene = _interiorSceneCheck.IsChecked == true;
                 Options.ExportLumenPackage = _preBakeCheck.IsChecked == true;
                 SelectedViewIndex = Math.Max(0, _viewBox.SelectedIndex);
                 DialogResult = true;

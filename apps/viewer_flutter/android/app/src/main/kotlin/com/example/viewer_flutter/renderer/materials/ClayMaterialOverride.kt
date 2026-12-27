@@ -82,14 +82,18 @@ internal class ClayMaterialOverride(
           val source = slots?.getOrNull(pIndex)?.let { layout?.description(it.material) }
             ?: layout?.description(matName)
           val optical = OpticalSurface.fromMaterialName(matName)
-          val isWindowOrWater = optical == OpticalSurface.GLASS ||
+          val hasExplicitGlassName = optical == OpticalSurface.GLASS ||
             optical == OpticalSurface.FROSTED_GLASS ||
             optical == OpticalSurface.TINTED_GLASS ||
             optical == OpticalSurface.WATER ||
             lower.contains("glass") ||
             lower.contains("glaz") ||
-            lower.contains("window") ||
-            lower.contains("oyna") ||
+            lower.contains("oyna")
+          val isTransparentWindow = lower.contains("window") &&
+            (cur.material.blendingMode == Material.BlendingMode.TRANSPARENT ||
+              source?.transparent == true ||
+              source?.transmission == true)
+          val isWindowOrWater = hasExplicitGlassName || isTransparentWindow ||
             (cur.material.blendingMode == Material.BlendingMode.TRANSPARENT && source?.transparent == true)
           if (isWindowOrWater) {
             skippedGlass++

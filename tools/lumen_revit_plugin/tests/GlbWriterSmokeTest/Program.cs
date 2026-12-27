@@ -346,8 +346,124 @@ internal static class Program
             }
         }
 
+        // 5. Verify KHR_lights_punctual + lumenLights survive GlbWriter -> PreBake -> shell.opt.glb & manifest.json.
+        var lightGlb = new GlbWriter();
+        int lMat = lightGlb.AddMaterial(new GlbWriter.MaterialSpec { Name = "CeilingPlaster", RoughnessFactor = 0.85f });
+        int lMesh = lightGlb.AddMesh("Room", new[] { new GlbWriter.PrimitiveData { MaterialIndex = lMat, Positions = new float[] { 0, 0, 0, 4, 0, 0, 4, 0, 4 }, Normals = new float[] { 0, 1, 0, 0, 1, 0, 0, 1, 0 }, Indices = new[] { 0, 1, 2 } } });
+        lightGlb.AddNode("Floor_01", lMesh);
+        var lSpec = new GlbWriter.LightSpec
+        {
+            Id = "revit_101_0",
+            Name = "Dining_Chandelier",
+            Source = "revit",
+            Type = "spot",
+            Category = "chandelier",
+            Position = new[] { 2.0f, 2.75f, 2.0f },
+            Direction = new[] { 0f, -1f, 0f },
+            Color = new[] { 1f, 0.86f, 0.68f },
+            Kelvin = 2900,
+            Lumens = 1400f,
+            CastShadows = true,
+            FloorTag = "Floor_01",
+        };
+        int lpIdx = lightGlb.AddPunctualLight(lSpec);
+        lightGlb.AddLightNode(lSpec.Name, lpIdx, lSpec.Position, lSpec.Direction);
+        lightGlb.RootExtras = new System.Collections.Generic.Dictionary<string, object>
+        {
+            ["lumenLights"] = new[] { lSpec.ToLumenJson() },
+        };
+        using var lightMs = new MemoryStream();
+        lightGlb.WriteToStream(lightMs);
+        string lightPkg = Path.Combine(Path.GetTempPath(), "lumen_lights_smoke.lumenpkg");
+        if (File.Exists(lightPkg)) File.Delete(lightPkg);
+        LumenPreBakeEngine.BakeGlbToPackage(lightMs.ToArray(), lightPkg, new LumenPreBakeOptions { IsExterior = false });
+        using (var lzip = ZipFile.OpenRead(lightPkg))
+        {
+            using var lr = new StreamReader(lzip.GetEntry("manifest.json")!.Open(), Encoding.UTF8);
+            string lm = lr.ReadToEnd();
+            if (!lm.Contains("\"lights\"") || !lm.Contains("chandelier") || !lm.Contains("Dining_Chandelier"))
+            {
+                Console.Error.WriteLine($"FAIL: manifest.json missing preserved lights: {lm}");
+                return 1;
+            }
+            using var shellStream = lzip.GetEntry("shell.opt.glb")!.Open();
+            using var shellMs = new MemoryStream();
+            shellStream.CopyTo(shellMs);
+            var shellParsed = LumenGeometryOptimizer.ParseGlb(shellMs.ToArray());
+            if (shellParsed.Root["extensions"]?["KHR_lights_punctual"]?["lights"]?.AsArray()?.Count != 1 ||
+                shellParsed.Root["extras"]?["lumenLights"]?.AsArray()?.Count != 1)
+            {
+                Console.Error.WriteLine("FAIL: shell.opt.glb dropped KHR_lights_punctual or lumenLights!");
+                return 1;
+            }
+        }
+        File.Delete(lightPkg);
+
+        // 5. Verify mirrored Door/Window instance (Matrix3Det < 0) keeps positive winding vs normal
+        //    and small Doors/Windows (<200 tris) with generic materials survive optimization without QEM loss.
+        var dwGlb = new GlbWriter();
+        int mDoorWood = dwGlb.AddMaterial(new GlbWriter.MaterialSpec { Name = "Wood - Birch", BaseColorFactor = new[] { 0.72f, 0.52f, 0.34f, 1f }, RoughnessFactor = 0.65f });
+        int mDoorGlass = dwGlb.AddMaterial(new GlbWriter.MaterialSpec { Name = "Glazing_Clear", BaseColorFactor = new[] { 0.75f, 0.9f, 1f, 0.35f }, RoughnessFactor = 0.08f, AlphaMode = "BLEND", DoubleSided = true });
+        int doorMesh = dwGlb.AddMesh("DoorUnit", new[]
+        {
+            new GlbWriter.PrimitiveData
+            {
+                MaterialIndex = mDoorWood,
+                Positions = new float[] { 0, 0, 0, 0.9f, 0, 0, 0.9f, 2.1f, 0, 0, 2.1f, 0 },
+                Normals = new float[] { 0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1 },
+                Indices = new[] { 0, 1, 2, 0, 2, 3 },
+            },
+            new GlbWriter.PrimitiveData
+            {
+                MaterialIndex = mDoorGlass,
+                Positions = new float[] { 0.2f, 0.5f, 0.02f, 0.7f, 0.5f, 0.02f, 0.7f, 1.8f, 0.02f, 0.2f, 1.8f, 0.02f },
+                Normals = new float[] { 0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1 },
+                Indices = new[] { 0, 1, 2, 0, 2, 3 },
+            },
+        });
+        // Mirrored X matrix (det = -1)
+        dwGlb.AddNode("F01_Doors_1001_50", doorMesh, new double[] { -1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 2, 0, 0, 1 });
+        using var dwMs = new MemoryStream();
+        dwGlb.WriteToStream(dwMs);
+        var dwParsed = LumenGeometryOptimizer.ParseGlb(dwMs.ToArray());
+        byte[] dwOpt = LumenGeometryOptimizer.OptimizeChunk(dwParsed, dwParsed.Nodes, maxStaticBuckets: 10, enableHybridInstancing: true, preserveFloorGroups: true);
+        var dwOptParsed = LumenGeometryOptimizer.ParseGlb(dwOpt);
+        int dwTris = 0;
+        foreach (var dn in dwOptParsed.Nodes) dwTris += dn.TriCount;
+        if (dwTris < 4)
+        {
+            Console.Error.WriteLine($"FAIL: Door/Window triangles lost during optimization (got {dwTris})!");
+            return 1;
+        }
+        // Check winding matches transformed normal on Floor_01 output
+        var dwAcc = dwOptParsed.Root["accessors"]!.AsArray();
+        var dwBv = dwOptParsed.Root["bufferViews"]!.AsArray();
+        var dwPrims = dwOptParsed.Root["meshes"]![0]!["primitives"]!.AsArray();
+        foreach (var dp in dwPrims)
+        {
+            int pa = dp!["attributes"]!["POSITION"]!.GetValue<int>();
+            int na = dp["attributes"]!["NORMAL"]!.GetValue<int>();
+            int ia = dp["indices"]!.GetValue<int>();
+            int bvP = dwBv[dwAcc[pa]!["bufferView"]!.GetValue<int>()]!["byteOffset"]?.GetValue<int>() ?? 0;
+            int bvN = dwBv[dwAcc[na]!["bufferView"]!.GetValue<int>()]!["byteOffset"]?.GetValue<int>() ?? 0;
+            int bvI = dwBv[dwAcc[ia]!["bufferView"]!.GetValue<int>()]!["byteOffset"]?.GetValue<int>() ?? 0;
+            int i0 = BitConverter.ToUInt16(dwOptParsed.Bin, bvI);
+            int i1 = BitConverter.ToUInt16(dwOptParsed.Bin, bvI + 2);
+            int i2 = BitConverter.ToUInt16(dwOptParsed.Bin, bvI + 4);
+            float ReadF(int baseOff, int vIdx, int comp) => BitConverter.ToSingle(dwOptParsed.Bin, baseOff + (vIdx * 3 + comp) * 4);
+            double ux = ReadF(bvP, i1, 0) - ReadF(bvP, i0, 0), uy = ReadF(bvP, i1, 1) - ReadF(bvP, i0, 1), uz = ReadF(bvP, i1, 2) - ReadF(bvP, i0, 2);
+            double vx = ReadF(bvP, i2, 0) - ReadF(bvP, i0, 0), vy = ReadF(bvP, i2, 1) - ReadF(bvP, i0, 1), vz = ReadF(bvP, i2, 2) - ReadF(bvP, i0, 2);
+            double gx = uy * vz - uz * vy, gy = uz * vx - ux * vz, gz = ux * vy - uy * vx;
+            double dotN = gx * ReadF(bvN, i0, 0) + gy * ReadF(bvN, i0, 1) + gz * ReadF(bvN, i0, 2);
+            if (dotN <= 0.0)
+            {
+                Console.Error.WriteLine($"FAIL: Mirrored door winding opposes normal (dotN={dotN})!");
+                return 1;
+            }
+        }
+
         Console.WriteLine(
-            $"PASS: GlbWriter + .lumenpkg + floor/glass/color/instancing/level-slicing verified (pkg={bakeResult.PackageSizeBytes}B, " +
+            $"PASS: GlbWriter + .lumenpkg + floor/glass/color/instancing/level-slicing/lights verified (pkg={bakeResult.PackageSizeBytes}B, " +
             $"hlod={bakeResult.HlodSectors}, floors={bakeResult.InteriorChunks}, ltex={bakeResult.LtexCount}, {bakeResult.ElapsedMs}ms).");
         return 0;
     }

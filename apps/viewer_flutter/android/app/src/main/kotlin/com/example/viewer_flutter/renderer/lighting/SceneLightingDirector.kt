@@ -1,7 +1,9 @@
 package com.example.viewer_flutter.renderer.lighting
 
+import android.content.Context
 import android.util.Log
 import com.example.viewer_flutter.renderer.city.VisualizationBackgroundCity
+import com.example.viewer_flutter.renderer.contracts.InteriorLightSpec
 import com.example.viewer_flutter.renderer.environment.VisualizationEnvironment
 import com.example.viewer_flutter.renderer.environment.VisualizationWaterReflection
 import com.example.viewer_flutter.renderer.geometry.InteriorRoomBoundsAnalyzer
@@ -27,10 +29,12 @@ import kotlin.math.sin
  * a thin platform-view shell.
  */
 internal class SceneLightingDirector(
+  context: Context,
   private val engine: Engine,
   private val scene: Scene,
   private val view: View,
   private val camera: Camera,
+  sceneKey: String,
   private val isExterior: Boolean,
   private val isCity: Boolean,
   private val requestRender: () -> Unit,
@@ -41,6 +45,7 @@ internal class SceneLightingDirector(
   private val waterReflectionProvider: () -> VisualizationWaterReflection?,
   private val baseSceneDistanceProvider: () -> Double,
   private val isInteractingOrPresenting: () -> Boolean,
+  private val onInteriorLightsChanged: (Map<String, Any?>) -> Unit = {},
 ) {
   private val sunController = SunLightController(engine, scene, isExterior)
   private var ibl: IndirectLight? = null
@@ -53,6 +58,32 @@ internal class SceneLightingDirector(
   private val shadowModule = ShadowSystemModule(engine, scene, requestRender)
   private val interiorLightRig = InteriorLightRig(engine, scene)
   private val interiorGi = InteriorGiCoordinator(engine, globalIllumination, bounceRig, shadowModule)
+  private var importedInteriorLights: List<InteriorLightSpec> = emptyList()
+  private var lastPublishedLightSignature: Int = -1
+  val artificialLights = InteriorArtificialLightSystem(context, engine, scene, sceneKey) {
+    onArtificialLightsChanged()
+  }
+
+  private fun publishInteriorLightsSnapshot() {
+    lastPublishedLightSignature =
+      artificialLights.activeFixturePositions.size * 31 + artificialLights.activeShadowCasterCount
+    onInteriorLightsChanged(artificialLights.getSnapshot())
+  }
+
+  fun setImportedInteriorLights(lights: List<InteriorLightSpec>) {
+    importedInteriorLights = lights
+  }
+
+  private fun onArtificialLightsChanged() {
+    if (isExterior) return
+    shadowModule.invalidateCache()
+    sampleProvider()?.takeUnless { it.isLoading }?.let { loaded ->
+      syncInteriorGiAndShadows(loaded, forceRebake = true)
+    }
+    publishInteriorLightsSnapshot()
+    setSettleFrames(4)
+    requestRender()
+  }
 
   private var activeShadowCaster = ShadowSystemModule.RealtimeShadowCaster.NONE
   private var lastCachePolicy = ShadowSystemModule.resolveShadowPlan(
@@ -75,6 +106,8 @@ internal class SceneLightingDirector(
   private var interiorCeilingY = 3.0f
   private var interiorEnvelopeBounds: Box? = null
   private var lastLightingPreset = "daylight"
+  private var exteriorRoomEnclosure = 0f
+  private var lastExteriorIblUnattenuated = 55000f
   private var lastSunRgb = floatArrayOf(1f, 0.96f, 0.90f)
   private var lastSunStrength = 1.0f
   private var lastSkyStrength = 1.0f
@@ -119,7 +152,7 @@ internal class SceneLightingDirector(
     val daylight = KTX1Loader.createIndirectLight(engine, readAsset("envs/daylight/daylight_ibl.ktx"))
     ibl = daylight.indirectLight
     iblTexture = daylight.cubemap
-    val initialIblIntensity = if (isExterior) 55000f else 10800f
+    val initialIblIntensity = if (isExterior) 55000f else 1600f
     val giLight = globalIllumination.updateIndirectLight(
       reflectionCubemap = iblTexture,
       intensity = initialIblIntensity,
@@ -152,13 +185,13 @@ internal class SceneLightingDirector(
   }
 
   fun configureAoForBounds(half: FloatArray) {
-    // Broad soft room-corner + tight contact AO matching editorial architectural interiors.
+    // Tight subtle contact grounding so architectural wall/ceiling corners never turn muddy black.
     aoRadius = if (isExterior) {
       (half[1] * 0.085f).coerceIn(0.18f, 2.5f)
     } else {
-      (half[1] * 0.36f).coerceIn(0.40f, 0.62f)
+      (half[1] * 0.14f).coerceIn(0.14f, 0.22f)
     }
-    aoIntensity = if (isExterior) 0.76f else 0.86f
+    aoIntensity = if (isExterior) 0.76f else 0.24f
     globalIllumination.applyGtao(
       view = view,
       enabled = true,
@@ -191,6 +224,7 @@ internal class SceneLightingDirector(
       preset = "day",
     )
     interiorLightRig.install(pCenter, pHalf, interiorFloorY, interiorCeilingY, windowAngle, portals)
+    artificialLights.configureRoom(pCenter, pHalf, interiorFloorY, interiorCeilingY)
     bounceRig.install(
       center = pCenter,
       half = pHalf,
@@ -296,8 +330,10 @@ internal class SceneLightingDirector(
     val exteriorEnv = exteriorEnvironmentProvider()
     val outdoorLight = VisualizationLightingAnimator.outdoorLightFactor(altitude, exteriorEnv != null)
     val sunIntensity = VisualizationLightingAnimator.sunIntensityFor(state, exteriorEnv != null)
-    val environmentScale = if (isExterior) 1.0f else 0.38f
-    val iblIntensity = state.iblBaseIntensity * state.seasonIblScale * (0.11f + 0.89f * outdoorLight) * environmentScale
+    val environmentScale = if (isExterior) (1.0f - exteriorRoomEnclosure * 0.82f) else 0.045f
+    val rawIbl = state.iblBaseIntensity * state.seasonIblScale * (0.11f + 0.89f * outdoorLight)
+    if (isExterior) lastExteriorIblUnattenuated = rawIbl
+    val iblIntensity = rawIbl * environmentScale
     val baseSensitivity = state.baseSensitivity
     fixtureGlow = state.fixtureGlowTarget
     lowSun = altitude in 0.0..20.0 && preset != "night" && cloudCover < .85f
@@ -359,6 +395,18 @@ internal class SceneLightingDirector(
         lampWarmth = buildingLighting.warmth,
         sunEntersPortal = shadowPlan.sunCastShadows,
       )
+      artificialLights.updateMood(
+        preset = preset,
+        fixtureGlow = fixtureGlow,
+        lampScale = buildingLighting.intensity,
+        lampWarmth = buildingLighting.warmth,
+        sunEntersPortal = shadowPlan.sunCastShadows,
+      )
+      val nextSig =
+        artificialLights.activeFixturePositions.size * 31 + artificialLights.activeShadowCasterCount
+      if (!interactive && nextSig != lastPublishedLightSignature) {
+        publishInteriorLightsSnapshot()
+      }
       sunController.update(
         dx = dx,
         dy = dy,
@@ -376,7 +424,13 @@ internal class SceneLightingDirector(
       lastSkyStrength = (0.25f + 0.75f * outdoorLight) * (1f - 0.18f * cloudCover)
       sample?.setLampIntensity(buildingLighting.intensity)
     }
-    bounceRig.updateMood(preset, altitude, buildingLighting.intensity, buildingLighting.warmth)
+    bounceRig.updateMood(
+      preset = preset,
+      altitudeDegrees = altitude,
+      lampIntensity = buildingLighting.intensity,
+      lampWarmth = buildingLighting.warmth,
+      hasDedicatedFixtureRig = !isExterior && artificialLights.hasActiveFixtures,
+    )
     exteriorEnv?.setProceduralSkyVisible(true)
     val baseSceneDistance = baseSceneDistanceProvider()
     if (interactive) {
@@ -470,6 +524,9 @@ internal class SceneLightingDirector(
       val windowAngle = InteriorRoomBoundsAnalyzer.computeWindowAngle(engine, asset, env.center)
       val portals = interiorGi.detectPortals(asset, env.center, env.halfExtent, windowAngle, interiorFloorY, interiorCeilingY)
       interiorLightRig.install(env.center, env.halfExtent, interiorFloorY, interiorCeilingY, windowAngle, portals)
+      artificialLights.configureRoom(env.center, env.halfExtent, interiorFloorY, interiorCeilingY)
+      artificialLights.loadImportedAndRestoreUser(importedInteriorLights, asset.interiorFixturePositions)
+      publishInteriorLightsSnapshot()
       bounceRig.install(
         center = env.center,
         half = env.halfExtent,
@@ -551,6 +608,18 @@ internal class SceneLightingDirector(
     interiorGi.backdrop = mode
     exteriorEnvironmentProvider()?.setInteriorBackdrop(mode)
     rebuildInteriorIbl()
+  }
+
+  fun updateExteriorRoomEnclosure(enclosure: Float) {
+    if (!isExterior) return
+    val clamped = enclosure.coerceIn(0f, 1f)
+    if (kotlin.math.abs(clamped - exteriorRoomEnclosure) < 0.04f) return
+    exteriorRoomEnclosure = clamped
+    sunController.setEnclosedRoom(clamped >= 0.35f, baseSceneDistanceProvider())
+    val scaled = lastExteriorIblUnattenuated * (1.0f - clamped * 0.82f)
+    (scene.indirectLight ?: ibl)?.intensity = scaled
+    setSettleFrames(2)
+    requestRender()
   }
 
   fun stepFrameAnimations(
@@ -676,7 +745,7 @@ internal class SceneLightingDirector(
       skyStrength = lastSkyStrength,
       buildingLightIntensity = buildingLighting.intensity,
       buildingLightDensity = buildingLighting.density,
-      interiorLightCount = interiorLightRig.lightCount,
+      interiorLightCount = interiorLightRig.lightCount + artificialLights.activeFixturePositions.size,
       altitudeDegrees = cur?.altitudeDegrees ?: 26.0,
       season = cur?.season ?: "summer",
       skyWarmth = cur?.skyWarmth ?: 0.50f,
@@ -684,9 +753,27 @@ internal class SceneLightingDirector(
       currentIblIntensity = (scene.indirectLight ?: ibl)?.intensity ?: 10800f,
       forceRebake = forceRebake,
       dominantLightDir = interiorLightRig.dominantLightDir,
+      fixturePositions = combinedFixturePositions(asset),
       cachePolicy = lastCachePolicy,
       onCubemapBuilt = ::replaceIblTexture,
     )
+  }
+
+  private fun combinedFixturePositions(asset: TexturedGltfAsset): List<FloatArray> {
+    val active = artificialLights.activeFixturePositions
+    if (active.isEmpty()) return asset.interiorFixturePositions
+    val out = ArrayList<FloatArray>(active.size + asset.interiorFixturePositions.size)
+    out.addAll(active)
+    for (det in asset.interiorFixturePositions) {
+      if (active.none { a ->
+          val dx = a[0] - det[0]; val dy = a[1] - det[1]; val dz = a[2] - det[2]
+          dx * dx + dy * dy + dz * dz < 0.09f
+        }
+      ) {
+        out.add(det)
+      }
+    }
+    return out
   }
 
   private fun rebuildInteriorIbl(
@@ -730,6 +817,7 @@ internal class SceneLightingDirector(
   }
 
   fun destroyPostAsset() {
+    artificialLights.destroy()
     interiorLightRig.destroy()
     sunController.destroy()
     globalIllumination.destroy()
