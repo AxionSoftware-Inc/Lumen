@@ -117,6 +117,7 @@ internal class InteriorArtificialLightSystem(
   private val userEntries = linkedMapOf<String, LightEntry>()
 
   private val liveRigs = mutableMapOf<String, LiveRigItem>()
+  private val attachedRigEntities = HashSet<Int>()
   private val userVisuals = mutableMapOf<String, InteriorLightMeshFactory.FixtureVisual>()
   private val renderableToLightId = mutableMapOf<Int, String>()
 
@@ -146,6 +147,7 @@ internal class InteriorArtificialLightSystem(
   private var cameraEvalPending = false
   private var activeShadowIds = emptySet<String>()
   private var activeHeroIds = emptySet<String>()
+  private var primaryHeroId: String? = null
   private var motionTierActive = false
 
   val hasActiveFixtures: Boolean
@@ -170,16 +172,17 @@ internal class InteriorArtificialLightSystem(
     }
 
   /**
-   * During active orbit/walk drag, keeps only the top hero shadow casters active so shadows remain
-   * responsive while cutting multi-light shadow-map passes by >60%; restores all slots at rest.
+   * During active orbit/walk drag, keeps only the single primary hero shadow caster active so
+   * shadows stay anchored while slashing multi-light shadow passes; restores all 6 slots at rest.
    */
   fun setMotionTier(motion: Boolean) {
     if (motionTierActive == motion) return
     motionTierActive = motion
     if (liveRigs.isEmpty()) return
     val lm = engine.lightManager
-    for (rig in liveRigs.values) {
-      if (!rig.castingShadows || rig.isHeroCaster) continue
+    val keepId = primaryHeroId
+    for ((id, rig) in liveRigs) {
+      if (!rig.castingShadows || id == keepId) continue
       val inst = lm.getInstance(rig.keyLight)
       if (inst != 0) lm.setShadowCaster(inst, !motion)
     }
@@ -806,6 +809,7 @@ internal class InteriorArtificialLightSystem(
     val heroSet = plan.heroShadowIds
     activeShadowIds = shadowSet
     activeHeroIds = heroSet
+    primaryHeroId = plan.shadowIds.firstOrNull()
 
     for (id in plan.activeIds) {
       val entry = findEntry(id) ?: continue
@@ -823,7 +827,7 @@ internal class InteriorArtificialLightSystem(
       if (wantsSpot) {
         val outer = entry.outerConeRad.coerceIn(0.22f, 1.48f)
         val inner = entry.innerConeRad.coerceIn(0.05f, outer * 0.90f)
-        val castNow = canShadow && (!motionTierActive || isHeroCaster)
+        val castNow = canShadow && (!motionTierActive || id == primaryHeroId)
         keyBuilder.direction(entry.dx, entry.dy, entry.dz)
           .spotLightCone(inner, outer)
           .castShadows(castNow)
@@ -840,7 +844,6 @@ internal class InteriorArtificialLightSystem(
         keyBuilder.castShadows(false)
       }
       keyBuilder.build(engine, keyEntity)
-      scene.addEntity(keyEntity)
 
       // Top hero overhead/floor fixtures add a subtle upward bounce point for ceiling illumination;
       // secondary fixtures rely on the solved 2-bounce InteriorGI rig to avoid excess fragment light cost.
@@ -854,13 +857,21 @@ internal class InteriorArtificialLightSystem(
           .falloff(max(entry.range * 1.15f, 6.5f))
           .castShadows(false)
           .build(engine, fillEntity)
-        scene.addEntity(fillEntity)
       }
 
       liveRigs[entry.id] = LiveRigItem(keyEntity, fillEntity, canShadow, isHeroCaster, entry.category)
     }
 
     applyLiveIntensitiesAndColors()
+  }
+
+  private fun syncRigEntityPresence(entity: Int, active: Boolean) {
+    if (entity == 0) return
+    if (active) {
+      if (attachedRigEntities.add(entity)) scene.addEntity(entity)
+    } else if (attachedRigEntities.remove(entity)) {
+      scene.removeEntity(entity)
+    }
   }
 
   private fun applyLiveIntensitiesAndColors() {
@@ -872,18 +883,22 @@ internal class InteriorArtificialLightSystem(
       val effKelvin = (entry.kelvin - warmthShift.toInt()).coerceIn(1900, 8500)
       val rgb = InteriorLightExtractor.kelvinToLinearRgb(effKelvin)
       val baseLumens = (entry.lumens / 1000f) * 8200f * refD2
-      val keyIntensity = if (rig.fillLight != 0) baseLumens * 1.22f * power else baseLumens * 1.12f * power
+      val keyIntensity = (if (rig.fillLight != 0) baseLumens * 1.22f * power else baseLumens * 1.12f * power).coerceAtLeast(0f)
+      val keyActive = keyIntensity > 0.5f
 
+      syncRigEntityPresence(rig.keyLight, keyActive)
       lm.getInstance(rig.keyLight).takeIf { it != 0 }?.let { inst ->
         lm.setColor(inst, rgb[0], rgb[1], rgb[2])
-        lm.setIntensity(inst, keyIntensity.coerceAtLeast(0f))
+        lm.setIntensity(inst, keyIntensity)
         lm.setPosition(inst, entry.x, entry.y, entry.z)
         if (lm.getType(inst).let { it == LightManager.Type.FOCUSED_SPOT || it == LightManager.Type.SPOT }) lm.setDirection(inst, entry.dx, entry.dy, entry.dz)
       }
       if (rig.fillLight != 0) {
+        val fillIntensity = (baseLumens * 0.075f * power).coerceAtLeast(0f)
+        syncRigEntityPresence(rig.fillLight, fillIntensity > 0.5f)
         lm.getInstance(rig.fillLight).takeIf { it != 0 }?.let { fInst ->
           lm.setColor(fInst, rgb[0], rgb[1], rgb[2])
-          lm.setIntensity(fInst, (baseLumens * 0.075f * power).coerceAtLeast(0f))
+          lm.setIntensity(fInst, fillIntensity)
           lm.setPosition(fInst, entry.x, (entry.y + 0.08f).coerceAtMost(roomCeilingY - 0.06f), entry.z)
         }
       }
@@ -1114,22 +1129,24 @@ internal class InteriorArtificialLightSystem(
 
   private fun destroyLiveRigs() {
     for (rig in liveRigs.values) {
-      scene.removeEntity(rig.keyLight)
+      if (attachedRigEntities.remove(rig.keyLight)) scene.removeEntity(rig.keyLight)
       engine.destroyEntity(rig.keyLight)
       EntityManager.get().destroy(rig.keyLight)
       if (rig.fillLight != 0) {
-        scene.removeEntity(rig.fillLight)
+        if (attachedRigEntities.remove(rig.fillLight)) scene.removeEntity(rig.fillLight)
         engine.destroyEntity(rig.fillLight)
         EntityManager.get().destroy(rig.fillLight)
       }
     }
     liveRigs.clear()
+    attachedRigEntities.clear()
   }
 
   fun destroy() {
     destroyLiveRigs()
     activeShadowIds = emptySet()
     activeHeroIds = emptySet()
+    primaryHeroId = null
     for (v in userVisuals.values) {
       renderableToLightId.remove(v.entity)
       meshFactory.destroyVisual(v)

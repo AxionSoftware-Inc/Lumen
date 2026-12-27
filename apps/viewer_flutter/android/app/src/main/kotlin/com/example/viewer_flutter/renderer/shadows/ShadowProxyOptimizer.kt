@@ -18,6 +18,7 @@ internal object ShadowProxyOptimizer {
     layout: VisualizationGlbMaterials,
     slots: List<VisualizationGlbMaterials.Primitive>,
     worldScale: Float,
+    maxErrorMeters: Float = MAX_ERROR_METERS,
   ): Result? {
     if (worldScale <= 0f || !worldScale.isFinite()) return null
     val parts = ArrayList<ShadowContracts.Mesh>(slots.size)
@@ -42,7 +43,7 @@ internal object ShadowProxyOptimizer {
           vertexCount = source.positions.size / 3,
           indexCount = count,
           targetRatio = TARGET_RATIO,
-          maxErrorMeters = MAX_ERROR_METERS / worldScale,
+          maxErrorMeters = maxErrorMeters / worldScale,
         )
       } else null
       val part = reduced?.let { ShadowContracts.Mesh(it.positions, it.indices) } ?: source

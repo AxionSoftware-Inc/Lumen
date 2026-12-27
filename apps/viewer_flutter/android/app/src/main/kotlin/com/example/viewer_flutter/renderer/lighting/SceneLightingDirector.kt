@@ -729,11 +729,11 @@ internal class SceneLightingDirector(
     val motion = isInteractingOrPresenting()
     val exitedMotion = wasMotionInteractive && !motion
     wasMotionInteractive = motion
-    val keepInteriorStability = !isExterior && studioExportQuality == 0
-    // Pause SSR during active orbit/walk drag so Adreno GLES never corrupts reflection tiles on
-    // glass balustrades, chairs, or parquet seams, and so drag stays 2-3x faster.
+    // Pause SSR and GTAO during active orbit/walk drag so Adreno GLES skips full-screen
+    // reflection + AO passes while orbiting (2-3x faster drag, zero glass/chair artifacts);
+    // both restore cleanly at locked 0.72x scale 180ms after drag ends.
     val ssrEnabled = !lightingPreview && !motion
-    val aoEnabled = !lightingPreview && (!motion || keepInteriorStability)
+    val aoEnabled = !lightingPreview && !motion
     sampleProvider()?.setMotionTier(motion)
     if (!isExterior) artificialLights.setMotionTier(motion && studioExportQuality == 0)
     shadowModule.applyViewSoftShadows(

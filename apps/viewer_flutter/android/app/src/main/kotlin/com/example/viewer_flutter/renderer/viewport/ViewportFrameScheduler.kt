@@ -191,18 +191,21 @@ internal class ViewportFrameScheduler(
     filamentView.dynamicResolutionOptions = View.DynamicResolutionOptions().apply {
       enabled = true
       homogeneousScaling = true
-      // Lock interior render scale steady across drag and rest so Screen-Space Reflections
-      // never sample across resized dynamic-resolution history tiles (eliminating Adreno GLES
-      // green/blue glow bursts while keeping 32-bit GMEM bandwidth fast at 30-60 FPS).
+      // SSR is paused during drag and history is cleared on settle, so interiors can drop to 0.48x
+      // during fast orbit/walk drag (-40% RGBA16F pixels) and lock steady at crisp 0.72x at rest.
       minScale = when {
-        !isExterior -> 0.62f
+        !isExterior && drag -> 0.48f
+        !isExterior && motion -> 0.52f
+        !isExterior -> 0.72f
         drag -> 0.52f
         motion -> 0.54f
         ambientLocked -> 0.74f
         else -> 0.64f
       }
       maxScale = when {
-        !isExterior -> 0.62f
+        !isExterior && drag -> 0.50f
+        !isExterior && motion -> 0.54f
+        !isExterior -> 0.72f
         drag -> 0.74f
         motion -> 0.78f
         ambientLocked -> 0.74f

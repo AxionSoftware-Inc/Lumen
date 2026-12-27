@@ -32,6 +32,7 @@ internal class ShadowProxyController(private val engine: Engine, private val sce
     val slots: List<VisualizationGlbMaterials.Primitive>,
     val scale: Float,
     val triangles: Int,
+    val maxErrorMeters: Float,
   )
 
   private data class Proxy(
@@ -90,14 +91,20 @@ internal class ShadowProxyController(private val engine: Engine, private val sce
       }.apply { sort() }
       val structural = STRUCTURE.containsMatchIn(node) || names.any(STRUCTURE::containsMatchIn)
       val bulkyFurniture = !isExterior && !structural &&
-        width[0] >= 0.16f && width[1] >= 0.45f && width[2] >= 0.90f && triangles >= 1500
+        ((width[0] >= 0.14f && width[1] >= 0.36f && width[2] >= 0.62f && triangles >= 1200) ||
+          triangles >= 6000)
       val structuralOrExterior = (structural || isExterior) && width[1] >= 0.55f && width[2] >= 1.4f
       if (!bulkyFurniture && !structuralOrExterior) return@mapNotNull null
 
       // sqrt(||M||1 * ||M||inf) bounds local-to-world distance even under shear.
       val row = (0..2).maxOf { i -> abs(world[i]) + abs(world[i + 4]) + abs(world[i + 8]) }
       val col = (0..2).maxOf { i -> abs(world[4*i]) + abs(world[4*i + 1]) + abs(world[4*i + 2]) }
-      Candidate(entity, slots, sqrt(row * col), triangles.toInt())
+      val errorBudget = if (structural || isExterior) {
+        0.06f
+      } else {
+        (width[2] * 0.025f).coerceIn(0.012f, 0.045f)
+      }
+      Candidate(entity, slots, sqrt(row * col), triangles.toInt(), errorBudget)
     }.sortedByDescending { it.triangles }.toList()
     if (candidates.isEmpty()) {
       Log.i(TAG, "Shadow proxy candidates=0/${entities.size}")
@@ -112,7 +119,12 @@ internal class ShadowProxyController(private val engine: Engine, private val sce
         if (Thread.currentThread().isInterrupted) return@submit
         if (candidate.triangles > budget) continue
         budget -= candidate.triangles
-        val reduced = ShadowProxyOptimizer.simplify(layout, candidate.slots, candidate.scale)
+        val reduced = ShadowProxyOptimizer.simplify(
+          layout = layout,
+          slots = candidate.slots,
+          worldScale = candidate.scale,
+          maxErrorMeters = candidate.maxErrorMeters,
+        )
         if (reduced != null) results.add(candidate.entity to reduced)
       }
       if (Thread.currentThread().isInterrupted) return@submit
@@ -305,7 +317,7 @@ internal class ShadowProxyController(private val engine: Engine, private val sce
     const val TAG = "LumenSample"
     const val MAX_ENTITY_TRIANGLES = 600_000
     const val MAX_SCENE_TRIANGLES = 1_600_000
-    const val MAX_INSTALLS_PER_FRAME = 3
+    const val MAX_INSTALLS_PER_FRAME = 6
     val STRUCTURE = Regex("wall|slab|roof|floor|ceiling|facade|devor|qavat|beton|стен|кровл|перекрыт", RegexOption.IGNORE_CASE)
     val IDENTITY = floatArrayOf(1f, 0f, 0f, 0f, 0f, 1f, 0f, 0f, 0f, 0f, 1f, 0f, 0f, 0f, 0f, 1f)
     val executor = Executors.newSingleThreadExecutor { runnable ->

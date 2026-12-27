@@ -246,7 +246,8 @@ internal class TexturedGltfAsset private constructor(
         buildingExplorer = explorer
         Log.i("LumenSample", "Building explorer ready: ${explorer.floorCount} floors")
       }
-      if (layout != null && asset.instance.animator.animationCount == 0) {
+      // Rigid-body animations automatically drive transform-parented shadow proxies; only skip skinned meshes.
+      if (layout != null && asset.instance.skinCount == 0) {
         shadowProxy.start(
           layout, asset.renderableEntities, importedNames, ::nameOf, isExterior,
           isVisible = { entity ->

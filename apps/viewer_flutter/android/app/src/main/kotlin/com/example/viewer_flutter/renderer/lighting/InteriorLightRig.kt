@@ -23,6 +23,7 @@ internal class InteriorLightRig(
   private val scene: Scene,
 ) {
   private val lights = mutableListOf<Int>()
+  private val attachedLights = HashSet<Int>()
   private var windowSpot: Int = 0
   private var windowSpot2: Int = 0
   private var keySpot: Int = 0
@@ -167,6 +168,7 @@ internal class InteriorLightRig(
       .shadowOptions(windowShadow)
       .build(engine, spotEntity)
     scene.addEntity(spotEntity)
+    attachedLights.add(spotEntity)
     lights.add(spotEntity)
     windowSpot = spotEntity
     windowShadowEnabled = true
@@ -189,6 +191,7 @@ internal class InteriorLightRig(
       .shadowOptions(penumbraWingShadow)
       .build(engine, spot2Entity)
     scene.addEntity(spot2Entity)
+    attachedLights.add(spot2Entity)
     lights.add(spot2Entity)
     windowSpot2 = spot2Entity
 
@@ -219,6 +222,7 @@ internal class InteriorLightRig(
       .castShadows(false)
       .build(engine, keyEntity)
     scene.addEntity(keyEntity)
+    attachedLights.add(keyEntity)
     lights.add(keyEntity)
     keySpot = keyEntity
 
@@ -236,6 +240,7 @@ internal class InteriorLightRig(
       .castShadows(false)
       .build(engine, ceilingFill)
     scene.addEntity(ceilingFill)
+    attachedLights.add(ceilingFill)
     lights.add(ceilingFill)
     ceilingLight = ceilingFill
   }
@@ -342,13 +347,17 @@ internal class InteriorLightRig(
       val mainShare = if (spreadScale > 0.2f) 0.68f else 0.96f
       val wingShare = if (spreadScale > 0.2f) 0.34f else spreadScale
       if (windowSpot != 0) {
+        val mainIntensity = intensity * mainShare
+        syncLightPresence(windowSpot, mainIntensity > 0.01f)
         val instance = lm.getInstance(windowSpot)
         lm.setPosition(instance, dynCenterX - sideX * halfWing * 0.4f, dynY, dynCenterZ - sideZ * halfWing * 0.4f)
         lm.setDirection(instance, aim[0], aim[1], aim[2])
         lm.setColor(instance, r, g, b)
-        lm.setIntensity(instance, intensity * mainShare)
+        lm.setIntensity(instance, mainIntensity)
       }
       if (windowSpot2 != 0) {
+        val wingIntensity = intensity * wingShare
+        syncLightPresence(windowSpot2, wingIntensity > 0.01f)
         val instance2 = lm.getInstance(windowSpot2)
         val p2x = dynCenterX + sideX * halfWing * 0.6f
         val p2z = dynCenterZ + sideZ * halfWing * 0.6f
@@ -361,7 +370,7 @@ internal class InteriorLightRig(
         )
         lm.setDirection(instance2, aim2[0], aim2[1], aim2[2])
         lm.setColor(instance2, wingR, wingG, wingB)
-        lm.setIntensity(instance2, intensity * wingShare)
+        lm.setIntensity(instance2, wingIntensity)
       }
     }
     val keyInst = if (keySpot != 0) lm.getInstance(keySpot) else 0
@@ -399,9 +408,14 @@ internal class InteriorLightRig(
         )
         if (keyInst != 0) {
           lm.setColor(keyInst, 1.0f, 0.84f, 0.66f)
-          lm.setIntensity(keyInst, 220f * d2 * skyGain)
+          val kInt = 220f * d2 * skyGain
+          lm.setIntensity(keyInst, kInt)
+          syncLightPresence(keySpot, kInt > 0.01f)
         }
-        if (ceilInst != 0) lm.setIntensity(ceilInst, 0f)
+        if (ceilInst != 0) {
+          lm.setIntensity(ceilInst, 0f)
+          syncLightPresence(ceilingLight, false)
+        }
       }
       "evening" -> {
         // Blue Hour cool twilight portal contrasting against warm 2700-2900K room lamps.
@@ -416,11 +430,15 @@ internal class InteriorLightRig(
         if (keyInst != 0) {
           lm.setDirection(keyInst, keyAim[0], keyAim[1], keyAim[2])
           lm.setColor(keyInst, lampR, lampG, lampB)
-          lm.setIntensity(keyInst, 260000f * d2 * clampedScale * fillScale)
+          val kInt = 260000f * d2 * clampedScale * fillScale
+          lm.setIntensity(keyInst, kInt)
+          syncLightPresence(keySpot, kInt > 0.01f)
         }
         if (ceilInst != 0) {
           lm.setColor(ceilInst, lampR, lampG, lampB)
-          lm.setIntensity(ceilInst, 3200f * d2 * clampedScale * if (hasDedicatedFixtureRig) 0.14f else 1.0f)
+          val cInt = 3200f * d2 * clampedScale * if (hasDedicatedFixtureRig) 0.14f else 1.0f
+          lm.setIntensity(ceilInst, cInt)
+          syncLightPresence(ceilingLight, cInt > 0.01f)
         }
       }
       "night" -> {
@@ -436,11 +454,15 @@ internal class InteriorLightRig(
         if (keyInst != 0) {
           lm.setDirection(keyInst, keyAim[0], keyAim[1], keyAim[2])
           lm.setColor(keyInst, lampR, lampG, lampB)
-          lm.setIntensity(keyInst, 280000f * d2 * clampedScale * fillScale)
+          val kInt = 280000f * d2 * clampedScale * fillScale
+          lm.setIntensity(keyInst, kInt)
+          syncLightPresence(keySpot, kInt > 0.01f)
         }
         if (ceilInst != 0) {
           lm.setColor(ceilInst, lampR, lampG, lampB)
-          lm.setIntensity(ceilInst, 3500f * d2 * clampedScale * if (hasDedicatedFixtureRig) 0.10f else 1.0f)
+          val cInt = 3500f * d2 * clampedScale * if (hasDedicatedFixtureRig) 0.10f else 1.0f
+          lm.setIntensity(ceilInst, cInt)
+          syncLightPresence(ceilingLight, cInt > 0.01f)
         }
       }
       "studio" -> {
@@ -452,9 +474,14 @@ internal class InteriorLightRig(
         )
         if (keyInst != 0) {
           lm.setColor(keyInst, 0.98f, 0.99f, 1.0f)
-          lm.setIntensity(keyInst, 220f * d2)
+          val kInt = 220f * d2
+          lm.setIntensity(keyInst, kInt)
+          syncLightPresence(keySpot, kInt > 0.01f)
         }
-        if (ceilInst != 0) lm.setIntensity(ceilInst, 0f)
+        if (ceilInst != 0) {
+          lm.setIntensity(ceilInst, 0f)
+          syncLightPresence(ceilingLight, false)
+        }
       }
       else -> {
         val winIntensity = (if (sunEntersPortal) 72000f else 340000f) * d2 * skyGain * hemiBoost
@@ -466,20 +493,35 @@ internal class InteriorLightRig(
         )
         if (keyInst != 0) {
           lm.setColor(keyInst, 0.98f, 0.99f, 1.0f)
-          lm.setIntensity(keyInst, 180f * d2 * skyGain)
+          val kInt = 180f * d2 * skyGain
+          lm.setIntensity(keyInst, kInt)
+          syncLightPresence(keySpot, kInt > 0.01f)
         }
-        if (ceilInst != 0) lm.setIntensity(ceilInst, 0f)
+        if (ceilInst != 0) {
+          lm.setIntensity(ceilInst, 0f)
+          syncLightPresence(ceilingLight, false)
+        }
       }
+    }
+  }
+
+  private fun syncLightPresence(entity: Int, active: Boolean) {
+    if (entity == 0) return
+    if (active) {
+      if (attachedLights.add(entity)) scene.addEntity(entity)
+    } else if (attachedLights.remove(entity)) {
+      scene.removeEntity(entity)
     }
   }
 
   fun destroy() {
     lights.forEach { entity ->
-      scene.removeEntity(entity)
+      if (attachedLights.remove(entity)) scene.removeEntity(entity)
       engine.destroyEntity(entity)
       EntityManager.get().destroy(entity)
     }
     lights.clear()
+    attachedLights.clear()
     windowSpot = 0
     windowSpot2 = 0
     keySpot = 0

@@ -19,6 +19,7 @@ internal class SunLightController(
   private val sun: Int = EntityManager.get().create()
   private val sunStudio: Int = EntityManager.get().create()
   private var installed = false
+  private var attachedToScene = false
   private var studioExportActive = false
   private var shadowsActive = true
   private var enclosedRoomActive = false
@@ -65,6 +66,7 @@ internal class SunLightController(
     )
 
     scene.addEntity(sun)
+    attachedToScene = true
     installed = true
   }
 
@@ -123,6 +125,16 @@ internal class SunLightController(
     }
     syncEntity(sun)
     syncEntity(sunStudio)
+    if (installed) {
+      val shouldAttach = isExterior || finalIntensity > 0.01f
+      if (shouldAttach && !attachedToScene) {
+        scene.addEntity(activeLiveEntity)
+        attachedToScene = true
+      } else if (!shouldAttach && attachedToScene) {
+        scene.removeEntity(activeLiveEntity)
+        attachedToScene = false
+      }
+    }
   }
 
   fun setShadowsEnabled(enabled: Boolean) {
@@ -146,8 +158,10 @@ internal class SunLightController(
     val prev = activeLiveEntity
     studioExportActive = enabled
     val next = activeLiveEntity
-    scene.removeEntity(prev)
-    scene.addEntity(next)
+    if (attachedToScene) {
+      scene.removeEntity(prev)
+      scene.addEntity(next)
+    }
   }
 
   private fun buildShadowOptions(
@@ -168,7 +182,10 @@ internal class SunLightController(
 
   fun destroy() {
     if (installed) {
-      scene.removeEntity(activeLiveEntity)
+      if (attachedToScene) {
+        scene.removeEntity(activeLiveEntity)
+        attachedToScene = false
+      }
       installed = false
     }
     engine.destroyEntity(sun)

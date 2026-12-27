@@ -33,6 +33,7 @@ internal class VisualizationBounceRig(
   private var refD2: Float = 1f
   private var totalPortalArea: Float = 6.0f
   private val entities = mutableListOf<Int>()
+  private val attachedEntities = HashSet<Int>()
   private var dragLod = false
   private var centerBaseIntensity = 4200f
   private var lastGiSolution: InteriorGiSolver.GiSolution? = null
@@ -162,28 +163,34 @@ internal class VisualizationBounceRig(
     }
     if (floorBounce != 0) {
       val inst = lm.getInstance(floorBounce)
+      val intensity = 150f * refD2 * solution.floorBleedPower * moodMult
+      syncScenePresence(floorBounce, intensity > 0.01f)
       if (inst != 0) {
         lm.setPosition(inst, solution.floorBleedPos[0], solution.floorBleedPos[1], solution.floorBleedPos[2])
         lm.setColor(inst, solution.floorBleedRgb[0], solution.floorBleedRgb[1], solution.floorBleedRgb[2])
-        lm.setIntensity(inst, 150f * refD2 * solution.floorBleedPower * moodMult)
+        lm.setIntensity(inst, intensity)
       }
     }
     if (wallBounce != 0) {
       val inst = lm.getInstance(wallBounce)
+      val intensity = 110f * refD2 * solution.wallBleedPower * moodMult
+      syncScenePresence(wallBounce, intensity > 0.01f)
       if (inst != 0) {
         lm.setPosition(inst, solution.wallBleedPos[0], solution.wallBleedPos[1], solution.wallBleedPos[2])
         lm.setColor(inst, solution.wallBleedRgb[0], solution.wallBleedRgb[1], solution.wallBleedRgb[2])
-        lm.setIntensity(inst, 110f * refD2 * solution.wallBleedPower * moodMult)
+        lm.setIntensity(inst, intensity)
       }
     }
     if (centerBounce != 0) {
       val inst = lm.getInstance(centerBounce)
+      val lum = 105f * refD2 * solution.deepFillPower * moodMult
+      centerBaseIntensity = lum
+      val eff = lum * if (dragLod) 1.60f else 1.0f
+      syncScenePresence(centerBounce, eff > 0.01f)
       if (inst != 0) {
         lm.setPosition(inst, solution.deepFillPos[0], solution.deepFillPos[1], solution.deepFillPos[2])
-        val lum = 105f * refD2 * solution.deepFillPower * moodMult
-        centerBaseIntensity = lum
         lm.setColor(inst, solution.deepFillRgb[0], solution.deepFillRgb[1], solution.deepFillRgb[2])
-        lm.setIntensity(inst, lum * if (dragLod) 1.60f else 1.0f)
+        lm.setIntensity(inst, eff)
       }
     }
   }
@@ -259,10 +266,12 @@ internal class VisualizationBounceRig(
     for (i in portalLights.indices) {
       val e = portalLights[i]
       val weight = portalWeights.getOrElse(i) { 1f / max(1, portalLights.size) }
+      val eff = totalIntensity * weight
+      syncScenePresence(e, eff > 0.01f)
       val inst = lm.getInstance(e)
       if (inst != 0) {
         lm.setColor(inst, r, g, b)
-        lm.setIntensity(inst, totalIntensity * weight)
+        lm.setIntensity(inst, eff)
       }
     }
   }
@@ -332,7 +341,10 @@ internal class VisualizationBounceRig(
       .falloff(falloff.coerceAtLeast(4.0f))
       .castShadows(false)
       .build(engine, entity)
-    scene.addEntity(entity)
+    if (intensity > 0.01f) {
+      scene.addEntity(entity)
+      attachedEntities.add(entity)
+    }
     entities.add(entity)
     return entity
   }
@@ -360,9 +372,21 @@ internal class VisualizationBounceRig(
       .falloff(falloff.coerceAtLeast(5.0f))
       .castShadows(false)
       .build(engine, entity)
-    scene.addEntity(entity)
+    if (intensity > 0.01f) {
+      scene.addEntity(entity)
+      attachedEntities.add(entity)
+    }
     entities.add(entity)
     return entity
+  }
+
+  private fun syncScenePresence(entity: Int, active: Boolean) {
+    if (entity == 0) return
+    if (active) {
+      if (attachedEntities.add(entity)) scene.addEntity(entity)
+    } else if (attachedEntities.remove(entity)) {
+      scene.removeEntity(entity)
+    }
   }
 
   private fun setLight(lm: LightManager, entity: Int, r: Float, g: Float, b: Float, intensity: Float) {
@@ -373,6 +397,7 @@ internal class VisualizationBounceRig(
     } else {
       intensity
     }
+    syncScenePresence(entity, effective > 0.01f)
     val inst = lm.getInstance(entity)
     if (inst != 0) {
       lm.setColor(inst, r, g, b)
@@ -383,11 +408,12 @@ internal class VisualizationBounceRig(
   fun destroy() {
     dragLod = false
     for (entity in entities) {
-      scene.removeEntity(entity)
+      if (attachedEntities.remove(entity)) scene.removeEntity(entity)
       engine.destroyEntity(entity)
       EntityManager.get().destroy(entity)
     }
     entities.clear()
+    attachedEntities.clear()
     portalLights.clear()
     portalWeights.clear()
     fixturePools.clear()
