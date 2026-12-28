@@ -412,6 +412,16 @@ internal class TexturedGltfAsset private constructor(
     }
   }
 
+  fun previewMaterial(id: Int, preset: String): Map<String, Any>? =
+    materialEditor?.preview(id, preset)
+
+  fun cancelMaterialPreview() {
+    materialEditor?.cancelPreview()
+  }
+
+  fun stepMaterialPreview(frameTimeNanos: Long): Boolean =
+    materialEditor?.stepPreview(frameTimeNanos) == true
+
   fun createCustomMaterial(
     name: String,
     swatch: Int,
@@ -420,8 +430,14 @@ internal class TexturedGltfAsset private constructor(
     reflectance: Float,
     clearCoat: Float,
     emission: Float,
+    pattern: Float,
+    profile: Float,
+    variation: Float,
+    wear: Float,
+    dirt: Float,
   ): Map<String, Any>? = materialEditor?.createCustomMaterial(
     name, swatch, metallic, roughness, reflectance, clearCoat, emission,
+    pattern, profile, variation, wear, dirt,
   )
 
   fun setPlanarReflection(texture: Texture?) = optics.setPlanarReflection(texture, waterPlane?.height ?: 0f)

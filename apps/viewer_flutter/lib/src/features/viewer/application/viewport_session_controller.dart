@@ -33,6 +33,10 @@ class ViewportSessionController extends ViewerChangeNotifier {
   // Material state
   bool _applyingMaterial = false;
   bool _draggingMaterial = false;
+  String? _materialPreviewPreset;
+  double _materialPreviewX = -1.0;
+  double _materialPreviewY = -1.0;
+  bool _materialDropPending = false;
   String? _materialError;
   List<ViewportMaterialPreset> _materialPresets =
       const <ViewportMaterialPreset>[];
@@ -111,6 +115,10 @@ class ViewportSessionController extends ViewerChangeNotifier {
     _materialError = null;
     _applyingMaterial = false;
     _draggingMaterial = false;
+    _materialPreviewPreset = null;
+    _materialPreviewX = -1.0;
+    _materialPreviewY = -1.0;
+    _materialDropPending = false;
     _lighting = ViewportLighting();
     _interiorLights = const InteriorLightsSnapshot();
     _lightBrowseMode = false;
@@ -348,6 +356,23 @@ class ViewportSessionController extends ViewerChangeNotifier {
   void applyTreeFamily(String family) =>
       unawaited(_gateway.setTreeFamily(family));
 
+  void setLandscapeZoneMode({
+    required String mode,
+    required double width,
+    required double grassDensity,
+    required double treeDensity,
+  }) {
+    unawaited(_gateway.setLandscapeZoneMode(<String, Object?>{
+      'enabled': true,
+      'mode': mode,
+      'width': width,
+      'grassDensity': grassDensity,
+      'treeDensity': treeDensity,
+    }));
+  }
+
+  void clearLandscapeZone() => unawaited(_gateway.clearLandscapeZone());
+
   Future<void> setClayRender(bool enabled) async {
     _lighting.clayRender = enabled;
     notifyListeners();
@@ -490,17 +515,51 @@ class ViewportSessionController extends ViewerChangeNotifier {
   }
 
   void setMaterialDrag(bool active) {
+    if (!active && !_materialDropPending) cancelMaterialPreview();
     if (_draggingMaterial != active) {
       _draggingMaterial = active;
       notifyListeners();
     }
   }
 
+  void previewMaterialAtNormalized(String presetId, double nx, double ny) {
+    if (_viewId == null || !_draggingMaterial) return;
+    // DragTarget can emit many move events for one finger. Keep the preview
+    // responsive without flooding the platform channel with identical picks.
+    if (_materialPreviewPreset == presetId &&
+        (_materialPreviewX - nx).abs() < 0.012 &&
+        (_materialPreviewY - ny).abs() < 0.012) {
+      return;
+    }
+    _materialPreviewPreset = presetId;
+    _materialPreviewX = nx;
+    _materialPreviewY = ny;
+    unawaited(_gateway.invokeMaterial('preview', <String, Object?>{
+      'preset': presetId,
+      'x': nx,
+      'y': ny,
+    }));
+  }
+
+  void cancelMaterialPreview() {
+    _materialPreviewPreset = null;
+    _materialPreviewX = -1.0;
+    _materialPreviewY = -1.0;
+    if (_viewId != null) {
+      unawaited(
+          _gateway.invokeMaterial('cancelPreview', const <String, Object?>{}));
+    }
+  }
+
   void dropMaterialAtNormalized(String presetId, double nx, double ny) {
+    _materialDropPending = true;
     unawaited(_submitMaterial('drop', <String, Object?>{
       'preset': presetId,
       'x': nx,
       'y': ny,
+    }).whenComplete(() {
+      _materialDropPending = false;
+      cancelMaterialPreview();
     }));
   }
 

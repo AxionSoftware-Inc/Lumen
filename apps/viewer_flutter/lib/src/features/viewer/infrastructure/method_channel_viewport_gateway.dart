@@ -131,6 +131,14 @@ final class MethodChannelViewportGateway implements ViewportChannelGateway {
       _safeVoid(_lightingChannel, 'setTreeFamily', family);
 
   @override
+  Future<void> setLandscapeZoneMode(Map<String, Object?> config) =>
+      _safeVoid(_lightingChannel, 'setLandscapeZoneMode', config);
+
+  @override
+  Future<void> clearLandscapeZone() =>
+      _safeVoid(_lightingChannel, 'clearLandscapeZone');
+
+  @override
   Future<Map<Object?, Object?>?> getInteriorLights() =>
       _safeMap(_lightingChannel, 'getInteriorLights');
 

@@ -3,6 +3,7 @@ package com.example.viewer_flutter.renderer.lighting
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.sqrt
+import com.example.viewer_flutter.renderer.seasons.SeasonProfiles
 
 /**
  * Standalone cinematic lighting & sun transition animator.
@@ -189,12 +190,13 @@ internal class VisualizationLightingAnimator {
         "night" -> floatArrayOf(0.55f, 0.68f, 1.0f, 12000f, 10000f, 220f)
         else -> floatArrayOf(1.0f, 0.96f, 0.88f, 165000f, 34000f, 100f)
       }
-      val seasonVals = when (season) {
-        "spring" -> floatArrayOf(0.98f, 1.00f, 0.97f, 1.05f)
-        "autumn" -> floatArrayOf(1.00f, 0.86f, 0.68f, 0.88f)
-        "winter" -> floatArrayOf(0.84f, 0.92f, 1.00f, 0.82f)
-        else -> floatArrayOf(1.00f, 0.98f, 0.92f, 1.00f)
-      }
+      val seasonProfile = SeasonProfiles.resolve(season)
+      val seasonVals = floatArrayOf(
+        seasonProfile.sunRScale,
+        seasonProfile.sunGScale,
+        seasonProfile.sunBScale,
+        seasonProfile.iblScale,
+      )
       val sunR = (presetVals[0] * seasonVals[0]).coerceIn(0f, 1f)
       val sunG = (presetVals[1] * seasonVals[1]).coerceIn(0f, 1f)
       val sunB = (presetVals[2] * seasonVals[2]).coerceIn(0f, 1f)

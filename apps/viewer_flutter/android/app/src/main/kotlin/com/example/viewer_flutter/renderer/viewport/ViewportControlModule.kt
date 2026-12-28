@@ -54,6 +54,8 @@ internal class ViewportControlModule(
     fun onLibraryRotateScreen(deltaDegrees: Float): Boolean
     fun onLibraryRotateScreen(prevX: Float, prevY: Float, curX: Float, curY: Float): Boolean
     fun onModelDragFinished(libraryMode: Boolean)
+    fun onLandscapePathPoint(x: Float, y: Float)
+    fun onLandscapePathFinished()
     fun onTapAction(action: TapAction, x: Int, y: Int)
   }
 
@@ -67,6 +69,7 @@ internal class ViewportControlModule(
   var lightPlaceMode = false
   var lightBrowseMode = false
   var materialMode = false
+  var landscapePathMode = false
 
   private var draggingModel = false
   private var draggingLibraryAsset = false
@@ -83,6 +86,7 @@ internal class ViewportControlModule(
   private var lastTapUpX = 0f
   private var lastTapUpY = 0f
   private var lastPairAngle = Double.NaN
+  private var drawingLandscapePath = false
 
   private var lookVelYaw = 0.0
   private var lookVelPitch = 0.0
@@ -129,6 +133,8 @@ internal class ViewportControlModule(
         tapX = event.x
         tapY = event.y
         touchMoved = false
+        drawingLandscapePath = landscapePathMode
+        if (drawingLandscapePath) cb.onLandscapePathPoint(event.x, event.y)
         updateGesture(event, applyMovement = false, cb = cb)
         cb.onInteractionChange(true)
       }
@@ -145,7 +151,10 @@ internal class ViewportControlModule(
         updateGesture(event, applyMovement = false, skip = event.actionIndex, cb = cb)
       }
       MotionEvent.ACTION_MOVE -> {
-        if (touchMoved) {
+        if (drawingLandscapePath) {
+          if (hypot(event.x - tapX, event.y - tapY) > touchSlop) touchMoved = true
+          cb.onLandscapePathPoint(event.x, event.y)
+        } else if (touchMoved) {
           updateGesture(event, applyMovement = true, cb = cb)
         } else if (hypot(event.x - tapX, event.y - tapY) > touchSlop) {
           touchMoved = true
@@ -154,6 +163,14 @@ internal class ViewportControlModule(
         }
       }
       MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+        if (drawingLandscapePath) {
+          cb.onLandscapePathFinished()
+          drawingLandscapePath = false
+          touchMoved = true
+          lastPointerCount = 0
+          cb.onInteractionChange(false)
+          return true
+        }
         flushActiveDrag(cb)
         val isWalk = cb.walkingPose != null
         val singleFingerDrag = event.actionMasked == MotionEvent.ACTION_UP &&

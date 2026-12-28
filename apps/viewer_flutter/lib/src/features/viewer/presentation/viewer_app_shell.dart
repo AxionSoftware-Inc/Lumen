@@ -196,6 +196,29 @@ class _VisualizationSamplePageState extends State<_VisualizationSamplePage> {
     );
   }
 
+  void _handleMaterialPreview(
+      DragTargetDetails<VisualizationMaterialPreset> details) {
+    final viewport = _materialDropKey.currentContext?.findRenderObject();
+    if (viewport is! RenderBox || !viewport.hasSize) return;
+    final shelf = _materialShelfKey.currentContext?.findRenderObject();
+    if (shelf is RenderBox &&
+        (Offset.zero & shelf.size)
+            .contains(shelf.globalToLocal(details.offset))) {
+      _session.cancelMaterialPreview();
+      return;
+    }
+    final position = viewport.globalToLocal(details.offset);
+    if (!(Offset.zero & viewport.size).contains(position)) {
+      _session.cancelMaterialPreview();
+      return;
+    }
+    _session.previewMaterialAtNormalized(
+      details.data.id,
+      position.dx / viewport.size.width,
+      position.dy / viewport.size.height,
+    );
+  }
+
   LumenStartEntry _entry(ViewerProjectItem item, {bool sample = false}) =>
       LumenStartEntry(
         title: item.title,
@@ -246,14 +269,6 @@ class _VisualizationSamplePageState extends State<_VisualizationSamplePage> {
   Widget build(BuildContext context) {
     final active = _projects.activeProject;
     if (active != null) {
-      if (active.project?.isEmpty == true) {
-        return EmptyProjectScaffold(
-          project: active.project!,
-          busy: _projects.projectBusy,
-          onBack: _closeProject,
-          onAddModel: () => unawaited(_pickModel(intoActive: true)),
-        );
-      }
       return PopScope(
         canPop: false,
         onPopInvokedWithResult: (didPop, _) {
@@ -300,6 +315,8 @@ class _VisualizationSamplePageState extends State<_VisualizationSamplePage> {
                   child: DragTarget<VisualizationMaterialPreset>(
                     key: _materialDropKey,
                     onWillAcceptWithDetails: (_) => true,
+                    onMove: _handleMaterialPreview,
+                    onLeave: (_) => _session.cancelMaterialPreview(),
                     onAcceptWithDetails: (details) => _handleDrop(
                       dropKey: _materialDropKey,
                       shelfKey: _materialShelfKey,

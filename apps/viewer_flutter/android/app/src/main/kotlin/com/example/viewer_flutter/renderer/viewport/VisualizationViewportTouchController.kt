@@ -49,6 +49,8 @@ internal class VisualizationViewportTouchController(
   private val onLibraryDragFinished: () -> Unit = {},
   private val onLightPlacePick: (hx: Double, hy: Double, hz: Double, nx: Float, ny: Float, nz: Float) -> Unit = { _, _, _, _, _, _ -> },
   private val onLightSelectRenderable: (renderable: Int) -> Boolean = { false },
+  private val onLandscapePathPoint: (x: Double, z: Double) -> Unit = { _, _ -> },
+  private val onLandscapePathFinished: () -> Unit = {},
 ) {
   var panMode: Boolean
     get() = cameraRig.control.panMode
@@ -71,6 +73,9 @@ internal class VisualizationViewportTouchController(
   var lightBrowseMode: Boolean
     get() = cameraRig.control.lightBrowseMode
     set(value) { cameraRig.control.lightBrowseMode = value }
+  var landscapePathMode: Boolean
+    get() = cameraRig.control.landscapePathMode
+    set(value) { cameraRig.control.landscapePathMode = value }
   private var hapticView: android.view.View? = null
   private val pickHandler = Handler(Looper.getMainLooper())
   private var pickGeneration = 0L
@@ -139,6 +144,19 @@ internal class VisualizationViewportTouchController(
       if (libraryMode) this@VisualizationViewportTouchController.onLibraryDragFinished()
       else this@VisualizationViewportTouchController.onModelDragFinished()
     }
+
+    override fun onLandscapePathPoint(x: Float, y: Float) {
+      onApplyCameraNow()
+      val (viewportWidth, viewportHeight) = viewportSizeProvider()
+      val model = camera.getModelMatrix(FloatArray(16))
+      val hit = groundRayHit(
+        model, x, y, viewportWidth, viewportHeight,
+        cameraRig.sceneFloorY, max(60.0, cameraRig.baseSceneDistance * 3.0),
+      ) ?: return
+      onLandscapePathPoint(hit.first, hit.second)
+    }
+
+    override fun onLandscapePathFinished() = this@VisualizationViewportTouchController.onLandscapePathFinished()
 
     override fun onTapAction(action: ViewportControlModule.TapAction, x: Int, y: Int) {
       when (action) {

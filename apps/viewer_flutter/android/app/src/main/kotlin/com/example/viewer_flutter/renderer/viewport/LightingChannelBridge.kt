@@ -33,6 +33,8 @@ internal class LightingChannelBridge(
     fun configureBackgroundCity(heightScale: Float, roadsEnabled: Boolean, streetLightIntensity: Float)
     fun setLightPlaceMode(category: String?, browseMode: Boolean)
     fun addInteriorLightAtCamera(category: String): Map<String, Any?>
+    fun setLandscapeZoneMode(mode: String?, width: Float?, grassDensity: Float?, treeDensity: Float?)
+    fun clearLandscapeZone()
   }
 
   private val channel: MethodChannel? = messenger?.let {
@@ -170,6 +172,24 @@ internal class LightingChannelBridge(
         "setTreeFamily" -> {
           val family = call.arguments as? String
           host.exteriorEnvironment?.setTreeFamily(family)
+          host.onRequestRender()
+          result.success(null)
+        }
+        "setLandscapeZoneMode" -> {
+          val args = call.arguments as? Map<*, *>
+          host.touchController.landscapePathMode = args?.get("enabled") as? Boolean ?: false
+          host.exteriorEnvironment?.setLandscapeZoneMode(
+            mode = args?.get("mode") as? String,
+            width = (args?.get("width") as? Number)?.toFloat(),
+            grassDensity = (args?.get("grassDensity") as? Number)?.toFloat(),
+            treeDensity = (args?.get("treeDensity") as? Number)?.toFloat(),
+          )
+          host.onRequestRender()
+          result.success(null)
+        }
+        "clearLandscapeZone" -> {
+          host.touchController.landscapePathMode = false
+          host.exteriorEnvironment?.clearLandscapeZone()
           host.onRequestRender()
           result.success(null)
         }

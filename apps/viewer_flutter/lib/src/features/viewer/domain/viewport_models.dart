@@ -23,7 +23,7 @@ class ViewportLighting {
   double windDirection = 48;
   double windGustiness = .55;
   bool grassEnabled = true;
-  double grassDensity = .72;
+  double grassDensity = .86;
   double grassHeight = 1.0;
   double grassDryness = .20;
   double treeDensity = .68;

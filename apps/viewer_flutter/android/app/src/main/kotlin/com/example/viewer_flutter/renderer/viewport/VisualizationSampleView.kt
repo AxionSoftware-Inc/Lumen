@@ -232,6 +232,15 @@ internal class VisualizationSampleView(
         if (picked) channelBridge.publishInteriorLightsState(lightingDirector.artificialLights.getSnapshot())
         picked
       },
+      onLandscapePathPoint = { x, z ->
+        environmentCoordinator.exteriorEnvironment?.appendLandscapeZonePoint(x, z)
+        frameScheduler.ensureMinSettleFrames(2)
+        frameScheduler.requestRender()
+      },
+      onLandscapePathFinished = {
+        frameScheduler.ensureMinSettleFrames(4)
+        frameScheduler.requestRender()
+      },
     )
   }
 
@@ -308,7 +317,10 @@ internal class VisualizationSampleView(
       cameraRig = { cameraRig }, touchController = { touchController },
       assetLibrary = { assetLibrary }, mediaExporter = { mediaExporter },
       renderer = renderer, camera = camera, view = view,
-      onApplyMaterialChange = ::applyMaterialChange, onCreateCustomMaterial = ::createCustomMaterial,
+      onApplyMaterialChange = ::applyMaterialChange,
+      onPreviewMaterialChange = ::previewMaterialChange,
+      onCancelMaterialPreview = ::cancelMaterialPreview,
+      onCreateCustomMaterial = ::createCustomMaterial,
       onSetHdri = ::setHdri,
       onApplyModelTransform = ::applyModelTransform,
       onSetModelTransform = ::setModelTransform, onAfterModelTransformChange = ::afterModelTransformChange,
@@ -383,6 +395,20 @@ internal class VisualizationSampleView(
     return applied
   }
 
+  private fun previewMaterialChange(id: Int, preset: String?): Map<String, Any>? {
+    val asset = sample ?: return null
+    val preview = preset?.let { asset.previewMaterial(id, it) } ?: return null
+    frameScheduler.ensureMinSettleFrames(2)
+    frameScheduler.requestRender()
+    return preview
+  }
+
+  private fun cancelMaterialPreview() {
+    sample?.cancelMaterialPreview()
+    frameScheduler.ensureMinSettleFrames(2)
+    frameScheduler.requestRender()
+  }
+
   private fun createCustomMaterial(
     name: String,
     swatch: Int,
@@ -391,8 +417,14 @@ internal class VisualizationSampleView(
     reflectance: Float,
     clearCoat: Float,
     emission: Float,
+    pattern: Float,
+    profile: Float,
+    variation: Float,
+    wear: Float,
+    dirt: Float,
   ): Map<String, Any>? = sample?.createCustomMaterial(
     name, swatch, metallic, roughness, reflectance, clearCoat, emission,
+    pattern, profile, variation, wear, dirt,
   )
 
   private fun setHdri(id: String): Boolean {
@@ -455,6 +487,7 @@ internal class VisualizationSampleView(
     val asset = sample
     val windSnap = environmentCoordinator.stepWind(frameTimeNanos, asset)
     val lightingAnimating = lightingDirector.stepFrameAnimations(frameTimeNanos, asset, environmentCoordinator.backgroundCity)
+    val materialPreviewAnimating = asset?.stepMaterialPreview(frameTimeNanos) == true
     val floorsAnimating = asset?.buildingExplorer?.update(frameTimeNanos) == true
     val markerAnimating = teleportMarker.update(frameTimeNanos)
     val pose = cameraRig.currentPose()
@@ -503,7 +536,8 @@ internal class VisualizationSampleView(
         return
       }
       val hasAmbient = environmentCoordinator.hasAmbientLife(asset, insideInterior, windSnap.active)
-      val busyNow = lightingAnimating || floorsAnimating || markerAnimating || interiorBusy || hlodBusy || cameraRig.isAnimating
+      val busyNow = lightingAnimating || floorsAnimating || markerAnimating || interiorBusy || hlodBusy ||
+        materialPreviewAnimating || cameraRig.isAnimating
       frameScheduler.onFrameRenderedAndScheduleNext(frameTimeNanos, System.nanoTime() - frameCpuStartNs, hasAmbient, busyNow)
     } else {
       frameScheduler.requestRender()

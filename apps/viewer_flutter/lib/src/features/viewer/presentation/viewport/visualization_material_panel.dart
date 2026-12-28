@@ -1,3 +1,4 @@
+import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import '../../domain/viewport_models.dart';
 import 'visualization_style.dart';
@@ -5,7 +6,7 @@ import 'visualization_style.dart';
 class VisualizationMaterialPreset {
   const VisualizationMaterialPreset(
       this.id, this.title, this.color, this.preview,
-      {this.group = 'Materiallar'});
+      {this.group = 'Materiallar', this.procedural = false});
 
   factory VisualizationMaterialPreset.fromDomain(
       ViewportMaterialPreset preset) {
@@ -15,6 +16,7 @@ class VisualizationMaterialPreset {
       Color(preset.swatchRgb),
       preset.preview,
       group: preset.group,
+      procedural: true,
     );
   }
 
@@ -25,6 +27,7 @@ class VisualizationMaterialPreset {
       Color(0xff000000 | (value['swatch'] as int)),
       value['preview'] as String?,
       group: value['group'] as String? ?? 'Materiallar',
+      procedural: value['procedural'] == true,
     );
   }
 
@@ -33,6 +36,35 @@ class VisualizationMaterialPreset {
   final Color color;
   final String? preview;
   final String group;
+  final bool procedural;
+
+  String get category {
+    if (id.startsWith('custom_')) return 'Mening';
+    switch (group) {
+      case 'Yog‘och':
+        return 'Yog‘och';
+      case 'Tekstil va teri':
+        return 'Mato va teri';
+      case 'Suv va shisha':
+        return 'Shisha';
+      case 'Beton va suvoq':
+        return 'Beton';
+      case 'Plastik va bo‘yoq':
+        return 'Plastik';
+      case 'Keramika':
+        return 'Keramika';
+      case 'Rezina':
+        return 'Rezina';
+      case 'Metall':
+        return 'Metall';
+      case 'Tashqi muhit':
+        return 'Tashqi';
+      case 'Mening materiallarim':
+        return 'Mening';
+      default:
+        return 'Tosh';
+    }
+  }
 }
 
 class VisualizationMaterialSelection {
@@ -104,6 +136,22 @@ class VisualizationMaterialPanel extends StatefulWidget {
 class _VisualizationMaterialPanelState
     extends State<VisualizationMaterialPanel> {
   String _query = '';
+  String _category = 'Hammasi';
+
+  static const _categoryItems = <({String label, IconData icon})>[
+    (label: 'Hammasi', icon: Icons.apps_rounded),
+    (label: 'Tosh', icon: Icons.landscape_rounded),
+    (label: 'Yog‘och', icon: Icons.park_rounded),
+    (label: 'Metall', icon: Icons.auto_awesome_rounded),
+    (label: 'Plastik', icon: Icons.layers_rounded),
+    (label: 'Shisha', icon: Icons.water_drop_outlined),
+    (label: 'Mato va teri', icon: Icons.texture_rounded),
+    (label: 'Keramika', icon: Icons.grid_4x4_rounded),
+    (label: 'Beton', icon: Icons.blur_on_rounded),
+    (label: 'Rezina', icon: Icons.circle_outlined),
+    (label: 'Tashqi', icon: Icons.grass_rounded),
+    (label: 'Mening', icon: Icons.person_outline_rounded),
+  ];
 
   @override
   Widget build(BuildContext context) {
@@ -111,11 +159,15 @@ class _VisualizationMaterialPanelState
     final finish = selected?.finish;
     final groups = <String, List<VisualizationMaterialPreset>>{};
     for (final preset in widget.presets) {
-      if (_query.isEmpty ||
+      final inCategory = _category == 'Hammasi' ||
+          preset.category == _category ||
+          (_category == 'Mening' && preset.group == 'Mening materiallarim');
+      final matchesQuery = _query.isEmpty ||
           '${preset.title} ${preset.group} ${preset.id}'
               .toLowerCase()
-              .contains(_query)) {
-        groups.putIfAbsent(preset.group, () => []).add(preset);
+              .contains(_query);
+      if (inCategory && matchesQuery) {
+        groups.putIfAbsent(preset.category, () => []).add(preset);
       }
     }
     return ViewportPanel(
@@ -136,6 +188,23 @@ class _VisualizationMaterialPanelState
                   side: const BorderSide(color: ViewportStyle.accent),
                 ),
               ),
+            ),
+            const SizedBox(height: 10),
+            const Text(
+              'Material kategoriyasi',
+              style: TextStyle(
+                color: ViewportStyle.text,
+                fontSize: 12,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+            const SizedBox(height: 6),
+            _CategoryBar(
+              items: _categoryItems,
+              selected: _category,
+              onSelected: widget.applying
+                  ? null
+                  : (value) => setState(() => _category = value),
             ),
             if (selected == null)
               const Text(
@@ -209,7 +278,9 @@ class _VisualizationMaterialPanelState
                 padding: const EdgeInsets.symmetric(vertical: 7),
                 child: Text(group.key,
                     style: const TextStyle(
-                        color: ViewportStyle.text, fontSize: 12)),
+                        color: ViewportStyle.text,
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600)),
               ),
               Wrap(
                 spacing: 7,
@@ -272,6 +343,58 @@ class _VisualizationMaterialPanelState
   }
 }
 
+class _CategoryBar extends StatelessWidget {
+  const _CategoryBar({
+    required this.items,
+    required this.selected,
+    required this.onSelected,
+  });
+
+  final List<({String label, IconData icon})> items;
+  final String selected;
+  final ValueChanged<String>? onSelected;
+
+  @override
+  Widget build(BuildContext context) {
+    return SingleChildScrollView(
+      scrollDirection: Axis.horizontal,
+      padding: const EdgeInsets.only(bottom: 2),
+      child: Row(
+        children: [
+          for (final item in items)
+            Padding(
+              padding: const EdgeInsets.only(right: 6),
+              child: ChoiceChip(
+                selected: selected == item.label,
+                label: Text(item.label),
+                avatar: Icon(item.icon, size: 15),
+                labelStyle: TextStyle(
+                  color: selected == item.label
+                      ? ViewportStyle.ink
+                      : ViewportStyle.text,
+                  fontSize: 11,
+                  fontWeight: FontWeight.w600,
+                ),
+                backgroundColor: ViewportStyle.surface,
+                selectedColor: ViewportStyle.accent,
+                side: BorderSide(
+                  color: selected == item.label
+                      ? ViewportStyle.accent
+                      : ViewportStyle.border,
+                ),
+                onSelected: onSelected == null
+                    ? null
+                    : (value) {
+                        if (value) onSelected!(item.label);
+                      },
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
 class _CreateMaterialDialog extends StatefulWidget {
   const _CreateMaterialDialog();
 
@@ -289,6 +412,10 @@ class _CreateMaterialDialogState extends State<_CreateMaterialDialog> {
   double _clearCoat = 0.0;
   double _emission = 0.0;
   double _pattern = 0.0;
+  double _profile = 7.0;
+  double _variation = 0.55;
+  double _wear = 0.18;
+  double _dirt = 0.12;
 
   @override
   void dispose() {
@@ -404,6 +531,36 @@ class _CreateMaterialDialogState extends State<_CreateMaterialDialog> {
                 onChanged: (value) => setState(() => _pattern = value ?? 0),
               ),
               const SizedBox(height: 8),
+              DropdownButtonFormField<double>(
+                initialValue: _profile,
+                dropdownColor: ViewportStyle.panel,
+                style: const TextStyle(color: Colors.white),
+                decoration: const InputDecoration(
+                    labelText: 'Procedural shader profili'),
+                items: const [
+                  DropdownMenuItem(value: 1, child: Text('Yog‘och / tolalar')),
+                  DropdownMenuItem(
+                      value: 2, child: Text('Marmar / tosh / terrazzo')),
+                  DropdownMenuItem(
+                      value: 3, child: Text('Metall / brush / oksid')),
+                  DropdownMenuItem(
+                      value: 4, child: Text('Mato / baxmal to‘qimasi')),
+                  DropdownMenuItem(
+                      value: 5, child: Text('Charm / g‘adir-budir don')),
+                  DropdownMenuItem(
+                      value: 6, child: Text('Keramika / plitka / grout')),
+                  DropdownMenuItem(
+                      value: 7, child: Text('Beton / suvoq / asfalt')),
+                  DropdownMenuItem(
+                      value: 8, child: Text('Bo‘yoq / qoplama / chip')),
+                  DropdownMenuItem(
+                      value: 9, child: Text('Rezina / mat mikrograin')),
+                ],
+                onChanged: (value) => setState(() => _profile = value ?? 7),
+              ),
+              const SizedBox(height: 8),
+              _slider('Variatsiya / seed', _variation, .05, 1,
+                  (value) => setState(() => _variation = value)),
               _slider('Metallik', _metallic, 0, 1,
                   (value) => setState(() => _metallic = value)),
               _slider('G‘adir-budurlik', _roughness, .02, 1,
@@ -412,6 +569,10 @@ class _CreateMaterialDialogState extends State<_CreateMaterialDialog> {
                   (value) => setState(() => _reflectance = value)),
               _slider('Clearcoat / lak', _clearCoat, 0, 1,
                   (value) => setState(() => _clearCoat = value)),
+              _slider('Eskirish / edge wear', _wear, 0, 1,
+                  (value) => setState(() => _wear = value)),
+              _slider('Chang / ifloslik', _dirt, 0, 1,
+                  (value) => setState(() => _dirt = value)),
               _slider('Emissive / yoritish', _emission, 0, 2,
                   (value) => setState(() => _emission = value)),
               const Padding(
@@ -440,6 +601,10 @@ class _CreateMaterialDialogState extends State<_CreateMaterialDialog> {
             'reflectance': _reflectance,
             'clearCoat': _clearCoat,
             'emission': _emission,
+            'profile': _profile,
+            'variation': _variation,
+            'wear': _wear,
+            'dirt': _dirt,
           }),
           icon: const Icon(Icons.check_rounded),
           label: const Text('Yaratish'),
@@ -480,6 +645,8 @@ class _FinishControlsState extends State<_FinishControls> {
         _slider('scale', 'Naqsh masshtabi', .25, 4, 1),
         _slider('relief', 'Relyef', 0, 2, 1),
         _slider('roughness', 'G‘adir-budurlik', -.4, .4, 0),
+        _slider('wear', 'Eskirish', 0, 1, 0),
+        _slider('dirt', 'Chang / ifloslik', 0, 1, 0),
       ],
     );
   }
@@ -537,19 +704,37 @@ class _MaterialTile extends StatelessWidget {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              SizedBox(
-                width: double.infinity,
-                height: 43,
-                child: preview == null
-                    ? ColoredBox(color: preset.color)
-                    : Image.asset(
-                        preview,
-                        fit: BoxFit.cover,
-                        cacheWidth: 180,
-                        excludeFromSemantics: true,
-                        errorBuilder: (_, __, ___) =>
-                            ColoredBox(color: preset.color),
-                      ),
+              Stack(
+                children: [
+                  SizedBox(
+                    width: double.infinity,
+                    height: 43,
+                    child: preview == null && preset.procedural
+                        ? CustomPaint(
+                            painter: _MaterialPreviewPainter(
+                              color: preset.color,
+                              category: preset.category,
+                              seed: preset.id.hashCode,
+                            ),
+                            child: const SizedBox.expand(),
+                          )
+                        : preview == null
+                            ? ColoredBox(color: preset.color)
+                            : Image.asset(
+                                preview,
+                                fit: BoxFit.cover,
+                                cacheWidth: 180,
+                                excludeFromSemantics: true,
+                                errorBuilder: (_, __, ___) =>
+                                    ColoredBox(color: preset.color),
+                              ),
+                  ),
+                  if (preset.procedural)
+                    const Positioned(top: 4, right: 4, child: _MapBadge('PBR')),
+                  if (preset.procedural || preview != null)
+                    const Positioned(
+                        bottom: 4, left: 4, child: _MapBadge('NRM')),
+                ],
               ),
               Padding(
                 padding: const EdgeInsets.fromLTRB(4, 5, 4, 6),
@@ -566,4 +751,142 @@ class _MaterialTile extends StatelessWidget {
       ),
     );
   }
+}
+
+class _MapBadge extends StatelessWidget {
+  const _MapBadge(this.label);
+
+  final String label;
+
+  @override
+  Widget build(BuildContext context) {
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: const Color(0xdd10252a),
+        borderRadius: BorderRadius.circular(4),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
+        child: Text(
+          label,
+          style: const TextStyle(
+            color: Color(0xff9cefd9),
+            fontSize: 8,
+            fontWeight: FontWeight.w700,
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _MaterialPreviewPainter extends CustomPainter {
+  const _MaterialPreviewPainter({
+    required this.color,
+    required this.category,
+    required this.seed,
+  });
+
+  final Color color;
+  final String category;
+  final int seed;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final rect = Offset.zero & size;
+    final base = Paint()
+      ..shader = LinearGradient(
+        begin: Alignment.topLeft,
+        end: Alignment.bottomRight,
+        colors: [
+          Color.lerp(color, Colors.white, .18)!,
+          color,
+          Color.lerp(color, Colors.black, .22)!,
+        ],
+        stops: const [.0, .46, 1.0],
+      ).createShader(rect);
+    canvas.drawRect(rect, base);
+
+    final detail = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.1
+      ..color = Colors.white.withAlpha(38);
+    final dark = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = .9
+      ..color = Colors.black.withAlpha(42);
+    final random = math.Random(seed);
+
+    switch (category) {
+      case 'Yog‘och':
+        for (var i = -2; i < 9; i++) {
+          final x = i * size.width / 6.5;
+          final path = Path()..moveTo(x, -4);
+          path.cubicTo(x + 8, size.height * .22, x - 10, size.height * .67,
+              x + math.sin(i * 2.2) * 8, size.height + 4);
+          canvas.drawPath(path, i.isEven ? detail : dark);
+        }
+      case 'Tosh':
+      case 'Beton':
+        for (var i = 0; i < 15; i++) {
+          final center = Offset(random.nextDouble() * size.width,
+              random.nextDouble() * size.height);
+          final radius = 1.5 + random.nextDouble() * 5;
+          canvas.drawOval(
+            Rect.fromCenter(
+                center: center, width: radius * 2.2, height: radius),
+            i.isEven ? detail : dark,
+          );
+        }
+      case 'Metall':
+      case 'Plastik':
+        for (var i = -2; i < 12; i++) {
+          final x = i * size.width / 8;
+          canvas.drawLine(Offset(x, size.height), Offset(x + size.height, 0),
+              i.isEven ? detail : dark);
+        }
+      case 'Shisha':
+        final glass = Paint()
+          ..color = Colors.white.withAlpha(65)
+          ..strokeWidth = 2;
+        for (var i = -1; i < 6; i++) {
+          final x = i * size.width / 4;
+          canvas.drawLine(
+              Offset(x, size.height), Offset(x + size.height, 0), glass);
+        }
+      case 'Mato va teri':
+        for (var i = 0; i < 11; i++) {
+          final y = i * size.height / 10;
+          canvas.drawLine(Offset(0, y), Offset(size.width, y), detail);
+          final x = i * size.width / 10;
+          canvas.drawLine(Offset(x, 0), Offset(x, size.height), dark);
+        }
+      case 'Keramika':
+        for (var i = 1; i < 4; i++) {
+          final x = i * size.width / 4;
+          final y = i * size.height / 2;
+          canvas.drawLine(Offset(x, 0), Offset(x, size.height), dark);
+          canvas.drawLine(Offset(0, y), Offset(size.width, y), dark);
+        }
+      case 'Rezina':
+        for (var y = 5.0; y < size.height; y += 9) {
+          for (var x = 4.0; x < size.width; x += 9) {
+            canvas.drawCircle(Offset(x, y), 1.2, dark);
+          }
+        }
+    }
+    canvas.drawRect(
+      rect.deflate(.5),
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1
+        ..color = Colors.white.withAlpha(28),
+    );
+  }
+
+  @override
+  bool shouldRepaint(covariant _MaterialPreviewPainter oldDelegate) =>
+      oldDelegate.color != color ||
+      oldDelegate.category != category ||
+      oldDelegate.seed != seed;
 }

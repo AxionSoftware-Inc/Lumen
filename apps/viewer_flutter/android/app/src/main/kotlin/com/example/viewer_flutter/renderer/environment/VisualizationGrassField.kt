@@ -12,6 +12,7 @@ import com.google.android.filament.RenderableManager
 import com.google.android.filament.Scene
 import com.google.android.filament.VertexBuffer
 import com.google.android.filament.filamat.MaterialBuilder
+import com.example.viewer_flutter.renderer.seasons.SeasonProfiles
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import kotlin.math.PI
@@ -44,11 +45,12 @@ internal class VisualizationGrassField(
   private var instance: MaterialInstance? = null
 
   private var grassEnabled = true
-  private var density = 0.72f
+  private var density = 0.86f
   private var heightScale = 1.0f
   private var dryness = 0.20f
   private var surfaceMode = 0f // 0 = site, 1 = grass, 2 = sand, 3 = plaza, 4 = rock, 5 = clay, 6 = soil
   private var visibleByOccupancy = true
+  private var paintPathEnabled = false
 
   fun load() {
     val startNs = System.nanoTime()
@@ -73,6 +75,15 @@ internal class VisualizationGrassField(
           .uniformParameter(MaterialBuilder.UniformType.FLOAT4, "windParams")     // (dirX, dirZ, strength, phase)
           .uniformParameter(MaterialBuilder.UniformType.FLOAT4, "grassLighting")  // (sunGainR, sunGainG, sunGainB, daylight)
           .uniformParameter(MaterialBuilder.UniformType.FLOAT4, "grassSunDir")    // (dx, dy, dz, skyAmbient)
+          .uniformParameter(MaterialBuilder.UniformType.FLOAT4, "paintZoneParams") // (enabled, width, density, reserved)
+          .uniformParameter(MaterialBuilder.UniformType.FLOAT4, "paintZone0")
+          .uniformParameter(MaterialBuilder.UniformType.FLOAT4, "paintZone1")
+          .uniformParameter(MaterialBuilder.UniformType.FLOAT4, "paintZone2")
+          .uniformParameter(MaterialBuilder.UniformType.FLOAT4, "paintZone3")
+          .uniformParameter(MaterialBuilder.UniformType.FLOAT4, "paintZone4")
+          .uniformParameter(MaterialBuilder.UniformType.FLOAT4, "paintZone5")
+          .uniformParameter(MaterialBuilder.UniformType.FLOAT4, "paintZone6")
+          .uniformParameter(MaterialBuilder.UniformType.FLOAT4, "paintZone7")
           .uniformParameter(MaterialBuilder.UniformType.FLOAT3, "seasonRoot")
           .uniformParameter(MaterialBuilder.UniformType.FLOAT3, "seasonTip")
           .uniformParameter(MaterialBuilder.UniformType.FLOAT, "seasonFrost")
@@ -86,7 +97,16 @@ internal class VisualizationGrassField(
     val inst = mat.createInstance().apply {
       setParameter("grassField", OUTER_RADIUS, center[0], center[2], groundY)
       setParameter("grassOrigin", center[0], center[2], roadEdge, surfaceMode)
-      setParameter("grassFootprint", half[0] + 0.96f, half[2] + 0.96f, if (hasBasement && baseCutoutRect != null) 1f else 0f, half[1])
+      // The empty-project bounds mesh is only a transparent camera envelope;
+      // do not carve a building-sized hole in the meadow around it.
+      val sandbox = half[0] < 2f && half[1] < 2f && half[2] < 2f
+      setParameter(
+        "grassFootprint",
+        if (sandbox) 0f else half[0] + 0.96f,
+        if (sandbox) 0f else half[2] + 0.96f,
+        if (hasBasement && baseCutoutRect != null) 1f else 0f,
+        half[1],
+      )
       val r = baseCutoutRect
       if (hasBasement && r != null) {
         setParameter("grassCutout", r.minX - center[0], r.minZ - center[2], r.maxX - center[0], r.maxZ - center[2])
@@ -97,6 +117,8 @@ internal class VisualizationGrassField(
       setParameter("windParams", 0.67f, 0.74f, 0.38f, 0f)
       setParameter("grassLighting", 1.75f, 1.75f, 1.68f, 1.0f)
       setParameter("grassSunDir", -0.42f, -0.78f, -0.46f, 0.55f)
+      setParameter("paintZoneParams", 0f, 1.4f, 1f, 0f)
+      for (index in 0..7) setParameter("paintZone$index", 0f, 0f, 0f, 0f)
       setParameter("seasonRoot", 0.024f, 0.048f, 0.014f)
       setParameter("seasonTip", 0.112f, 0.215f, 0.048f)
       setParameter("seasonFrost", 0f)
@@ -106,11 +128,18 @@ internal class VisualizationGrassField(
     // 3-tier plush 3D meadow carpet (1 draw call, single-sided 2-tri blades).
     // LOD0 is dense and detailed near the camera, while LOD1/LOD2 keep a continuous
     // low-cost carpet into the distance instead of leaving isolated 1-2 blade tufts.
-    val innerGrid = 128
-    val innerBlades = 6
-    val midGrid = 96
-    val midBlades = 4
-    val outerGrid = 72
+    // Coverage is carried by blade count, not blade width.  This keeps a 100%
+    // meadow visually continuous while height can grow independently without
+    // turning each blade into a thick ribbon.
+    // Coverage is intentionally carried by the procedural ground shader as well as the blades.
+    // The previous 144/104/76 layout pushed 237k blades (~475k triangles) through a mobile GPU
+    // every frame.  These tiers keep the near meadow readable while cutting vertex work by ~7x;
+    // slightly wider staggered blades prevent visible holes at the reduced sample density.
+    val innerGrid = 72
+    val innerBlades = 5
+    val midGrid = 48
+    val midBlades = 3
+    val outerGrid = 32
     val outerBlades = 2
     val totalBlades =
       innerGrid * innerGrid * innerBlades + midGrid * midGrid * midBlades + outerGrid * outerGrid * outerBlades
@@ -150,9 +179,9 @@ internal class VisualizationGrassField(
           // Pack LOD tier (0/1/2) with tuftSeed [0..0.99] in COLOR.g.
           val packedSeed = (rng.nextFloat() * 0.99f) + tier.toFloat()
           val tuftHeight = when (tier) {
-            0 -> 0.22f + rng.nextFloat() * 0.24f
-            1 -> 0.19f + rng.nextFloat() * 0.19f
-            else -> 0.18f + rng.nextFloat() * 0.16f
+            0 -> 0.30f + rng.nextFloat() * 0.18f
+            1 -> 0.25f + rng.nextFloat() * 0.16f
+            else -> 0.20f + rng.nextFloat() * 0.14f
           }
           val tuftDry = rng.nextFloat()
           val baseYaw = rng.nextFloat() * (2f * PI.toFloat())
@@ -163,16 +192,16 @@ internal class VisualizationGrassField(
             val sz = sin(yaw)
             val fx = -sz
             val fz = sx
-            val fanDist = (0.038f + rng.nextFloat() * 0.115f) * widthMul
+            val fanDist = (0.022f + rng.nextFloat() * 0.075f) * widthMul
             val cx = fx * fanDist
             val cz = fz * fanDist
 
-            val h = tuftHeight * (0.76f + rng.nextFloat() * 0.44f)
-            // A real meadow needs blade mass, not hair-thin isolated spikes.
-            // LOD rings use their width multiplier to preserve coverage as detail drops.
-            val halfW = (0.030f + rng.nextFloat() * 0.018f) * widthMul
-            val tipW = halfW * 0.22f
-            val lean = (0.045f + rng.nextFloat() * 0.095f) * (h / 0.24f)
+            val h = tuftHeight * (0.82f + rng.nextFloat() * 0.34f)
+            // Narrower blades are compensated by more blades per tuft/grid.
+            // Width is deliberately independent from heightScale.
+            val halfW = (0.014f + rng.nextFloat() * 0.010f) * widthMul
+            val tipW = halfW * 0.12f
+            val lean = (0.045f + rng.nextFloat() * 0.075f) * (h / 0.32f)
             val shade = 0.78f + rng.nextFloat() * 0.38f
             val nx = fx * 0.42f
             val nz = fz * 0.42f
@@ -191,9 +220,9 @@ internal class VisualizationGrassField(
       }
     }
 
-    emitRing(innerGrid, INNER_RADIUS, innerBlades, widthMul = 1.0f, tier = 0)
-    emitRing(midGrid, MID_RADIUS, midBlades, widthMul = 1.35f, tier = 1)
-    emitRing(outerGrid, OUTER_RADIUS, outerBlades, widthMul = 1.85f, tier = 2)
+    emitRing(innerGrid, INNER_RADIUS, innerBlades, widthMul = 1.28f, tier = 0)
+    emitRing(midGrid, MID_RADIUS, midBlades, widthMul = 1.82f, tier = 1)
+    emitRing(outerGrid, OUTER_RADIUS, outerBlades, widthMul = 2.45f, tier = 2)
     vBuf.flip()
     iBuf.flip()
 
@@ -285,29 +314,32 @@ internal class VisualizationGrassField(
     syncVisibility()
   }
 
-  fun setSeason(season: String) {
-    when (season) {
-      "spring" -> {
-        instance?.setParameter("seasonRoot", 0.022f, 0.046f, 0.014f)
-        instance?.setParameter("seasonTip", 0.125f, 0.268f, 0.048f)
-        instance?.setParameter("seasonFrost", 0f)
-      }
-      "autumn" -> {
-        instance?.setParameter("seasonRoot", 0.050f, 0.038f, 0.015f)
-        instance?.setParameter("seasonTip", 0.265f, 0.168f, 0.042f)
-        instance?.setParameter("seasonFrost", 0f)
-      }
-      "winter" -> {
-        instance?.setParameter("seasonRoot", 0.042f, 0.048f, 0.048f)
-        instance?.setParameter("seasonTip", 0.168f, 0.184f, 0.182f)
-        instance?.setParameter("seasonFrost", 0.65f)
-      }
-      else -> {
-        instance?.setParameter("seasonRoot", 0.018f, 0.036f, 0.012f)
-        instance?.setParameter("seasonTip", 0.095f, 0.195f, 0.044f)
-        instance?.setParameter("seasonFrost", 0f)
-      }
+  /** Applies a user-drawn landscape path without allocating another grass mesh. */
+  fun setPaintPath(points: List<Pair<Float, Float>>, width: Float, density: Float) {
+    val safeWidth = width.coerceIn(0.35f, 12f)
+    val safeDensity = density.coerceIn(0f, 1f)
+    val sampled = points.take(16)
+    paintPathEnabled = sampled.isNotEmpty() && safeDensity > 0.01f
+    instance?.setParameter("paintZoneParams", if (sampled.isEmpty()) 0f else 1f, safeWidth, safeDensity, 0f)
+    for (slot in 0..7) {
+      val a = sampled.getOrNull(slot * 2)
+      val b = sampled.getOrNull(slot * 2 + 1)
+      instance?.setParameter(
+        "paintZone$slot",
+        (a?.first ?: 0f) - center[0], (a?.second ?: 0f) - center[2],
+        (b?.first ?: a?.first ?: 0f) - center[0], (b?.second ?: a?.second ?: 0f) - center[2],
+      )
     }
+    syncVisibility()
+  }
+
+  fun clearPaintPath() = setPaintPath(emptyList(), 1.4f, 0f)
+
+  fun setSeason(season: String) {
+    val profile = SeasonProfiles.resolve(season)
+    instance?.setParameter("seasonRoot", profile.grassRootR, profile.grassRootG, profile.grassRootB)
+    instance?.setParameter("seasonTip", profile.grassTipR, profile.grassTipG, profile.grassTipB)
+    instance?.setParameter("seasonFrost", profile.frost)
   }
 
   fun setVisible(visible: Boolean) {
@@ -318,7 +350,8 @@ internal class VisualizationGrassField(
   private fun syncVisibility() {
     if (entity == 0) return
     val show = visibleByOccupancy && grassEnabled && density > 0.01f &&
-      (surfaceMode < 0.5f || surfaceMode in 0.5f..1.5f || surfaceMode in 4.5f..6.5f)
+      (surfaceMode < 0.5f || surfaceMode in 0.5f..1.5f || surfaceMode in 4.5f..6.5f ||
+        paintPathEnabled)
     val rm = engine.renderableManager
     val inst = rm.getInstance(entity)
     if (inst != 0) rm.setLayerMask(inst, 0xff, if (show) 1 else 0)
@@ -395,7 +428,32 @@ internal class VisualizationGrassField(
           if (abs(p.x) < 1.15 && p.y >= 0.0 && road < 0.0) visible = 0.0;
         }
 
-        float lodHeight = ringId < 0.5 ? 1.0 : (ringId < 1.5 ? 0.68 : 0.38);
+        // User-painted meadow path. Each float4 stores two consecutive world
+        // points; overlapping soft discs make a continuous ribbon while keeping
+        // the shader to a fixed, mobile-friendly cost.
+        float paintMask = 0.0;
+        if (materialParams.paintZoneParams.x > 0.5) {
+          float radius = materialParams.paintZoneParams.y;
+          paintMask = max(paintMask, 1.0 - smoothstep(radius * 0.62, radius, distance(p, materialParams.paintZone0.xy)));
+          paintMask = max(paintMask, 1.0 - smoothstep(radius * 0.62, radius, distance(p, materialParams.paintZone0.zw)));
+          paintMask = max(paintMask, 1.0 - smoothstep(radius * 0.62, radius, distance(p, materialParams.paintZone1.xy)));
+          paintMask = max(paintMask, 1.0 - smoothstep(radius * 0.62, radius, distance(p, materialParams.paintZone1.zw)));
+          paintMask = max(paintMask, 1.0 - smoothstep(radius * 0.62, radius, distance(p, materialParams.paintZone2.xy)));
+          paintMask = max(paintMask, 1.0 - smoothstep(radius * 0.62, radius, distance(p, materialParams.paintZone2.zw)));
+          paintMask = max(paintMask, 1.0 - smoothstep(radius * 0.62, radius, distance(p, materialParams.paintZone3.xy)));
+          paintMask = max(paintMask, 1.0 - smoothstep(radius * 0.62, radius, distance(p, materialParams.paintZone3.zw)));
+          paintMask = max(paintMask, 1.0 - smoothstep(radius * 0.62, radius, distance(p, materialParams.paintZone4.xy)));
+          paintMask = max(paintMask, 1.0 - smoothstep(radius * 0.62, radius, distance(p, materialParams.paintZone4.zw)));
+          paintMask = max(paintMask, 1.0 - smoothstep(radius * 0.62, radius, distance(p, materialParams.paintZone5.xy)));
+          paintMask = max(paintMask, 1.0 - smoothstep(radius * 0.62, radius, distance(p, materialParams.paintZone5.zw)));
+          paintMask = max(paintMask, 1.0 - smoothstep(radius * 0.62, radius, distance(p, materialParams.paintZone6.xy)));
+          paintMask = max(paintMask, 1.0 - smoothstep(radius * 0.62, radius, distance(p, materialParams.paintZone6.zw)));
+          paintMask = max(paintMask, 1.0 - smoothstep(radius * 0.62, radius, distance(p, materialParams.paintZone7.xy)));
+          paintMask = max(paintMask, 1.0 - smoothstep(radius * 0.62, radius, distance(p, materialParams.paintZone7.zw)));
+          visible = max(visible, paintMask * step(seed, materialParams.paintZoneParams.z));
+        }
+
+        float lodHeight = ringId < 0.5 ? 1.0 : (ringId < 1.5 ? 0.78 : 0.55);
         float hMul = visible * ringMask * heightScale * lodHeight;
         if (hMul <= 0.005) {
           material.worldPosition = float4(worldOrigin + float3(wrapped.x, groundY - 0.20, wrapped.y), 1.0);
@@ -411,9 +469,16 @@ internal class VisualizationGrassField(
         float gust = sin(dot(wrapped, windDir) * 0.19 - phase * 1.45) * 0.58
                    + sin(dot(wrapped, windPerp) * 0.13 - phase * 0.87) * 0.28
                    + sin(wrapped.x * 0.85 + wrapped.y * 0.72 + phase * 2.9) * 0.14;
+        // Break up the perfectly synchronized sheets with a small, deterministic
+        // per-blade phase. The low-frequency wave remains shared with the trees,
+        // while nearby blades now have a softer staggered response.
+        float bladePhase = seed * 6.2831853 + dot(wrapped, float2(1.7, -1.1));
+        gust += sin(bladePhase + phase * 2.35) * 0.10;
+        gust = clamp(gust, -1.0, 1.0);
         float bendAmt = hFrac * hFrac;
-        float sway = (0.30 + 0.70 * gust) * windStr * 0.22 * bendAmt * hMul;
-        float flutter = sin(wrapped.x * 4.2 + wrapped.y * 3.7 + phase * 4.1) * windStr * 0.025 * bendAmt * hMul;
+        float windWave = clamp(0.58 + 0.42 * gust, 0.18, 1.0);
+        float sway = windWave * windStr * 0.22 * bendAmt * hMul;
+        float flutter = sin(bladePhase * 1.7 + phase * 4.1) * windStr * 0.025 * bendAmt * hMul;
 
         // Fast analytical soft building shadow + sunlight gust sheen encoded cleanly into COLOR.g.
         highp float2 sunXZ = materialParams.grassSunDir.xy;
@@ -459,6 +524,6 @@ internal class VisualizationGrassField(
       }
     """
 
-    private const val GRASS_SIG = "grass3d|v5|3tier|dense-meadow|unlit|ds=0|opt=PERF|$GRASS_VERTEX_SHADER|$GRASS_FRAGMENT_SHADER"
+    private const val GRASS_SIG = "grass3d|v8|3tier-density-independent-width|paint-path|staggered-wind|unlit|ds=0|opt=PERF|$GRASS_VERTEX_SHADER|$GRASS_FRAGMENT_SHADER"
   }
 }

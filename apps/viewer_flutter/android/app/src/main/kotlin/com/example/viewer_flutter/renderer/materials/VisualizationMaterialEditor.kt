@@ -28,12 +28,21 @@ internal class VisualizationMaterialEditor(
     val original: MaterialInstance,
   )
   private data class Applied(val preset: MaterialDefinition, val finish: MaterialFinish, val instance: MaterialInstance)
+  private data class Preview(
+    val id: Int,
+    val preset: MaterialDefinition,
+    val finish: MaterialFinish,
+    val instance: MaterialInstance,
+    val startedNs: Long,
+    val seed: Float,
+  )
 
   private val renderables = engine.renderableManager
   private val entities = mutableMapOf<Int, List<Slot>>()
   private val groups = mutableMapOf<Int, MutableList<Slot>>()
   private val overrides = mutableMapOf<Int, Applied>()
   private val key = "materials_v2:${layout.fingerprint}:$modelKey"
+  private var preview: Preview? = null
 
   init {
     for (entity in asset.renderableEntities) {
@@ -59,7 +68,7 @@ internal class VisualizationMaterialEditor(
           val stored = json.optJSONObject(name)
           val preset = ViewportMaterial.find(stored?.optString("preset") ?: json.optString(name)) ?: continue
           val finish = MaterialFinish.from(stored?.optDouble("scale"), stored?.optDouble("relief"),
-            stored?.optDouble("roughness"))
+            stored?.optDouble("roughness"), stored?.optDouble("wear"), stored?.optDouble("dirt"))
           replace(id, preset, finish)
         }
       }
@@ -101,17 +110,56 @@ internal class VisualizationMaterialEditor(
 
   fun apply(id: Int, presetId: String?, finish: MaterialFinish?): Map<String, Any>? {
     val preset = if (presetId == null) null else ViewportMaterial.find(presetId) ?: return null
+    preview?.let { current ->
+      if (current.id == id && current.preset == preset) {
+        val previous = overrides[id]
+        overrides[id] = Applied(current.preset, current.finish, current.instance)
+        preview = null
+        previous?.takeUnless { it.instance === current.instance }?.let {
+          library.release(it.instance, it.preset, it.finish)
+        }
+        library.setPreview(current.instance, 1f, current.seed, active = false)
+        persist()
+        updateShadows(id)
+        return selection(id)
+      }
+      cancelPreview()
+    }
     val settings = finish ?: overrides[id]?.takeIf { it.preset == preset }?.finish ?: MaterialFinish()
     if (!replace(id, preset, settings)) return null
-    val json = JSONObject()
-    for ((slot, value) in overrides) {
-      val entry = JSONObject().put("preset", value.preset.id)
-        .put("scale", value.finish.scale.toDouble()).put("relief", value.finish.relief.toDouble())
-        .put("roughness", value.finish.roughness.toDouble())
-      json.put(slot.toString(), entry)
-    }
-    preferences?.edit()?.putString(key, json.toString())?.apply()
+    persist()
     return selection(id)
+  }
+
+  fun preview(id: Int, presetId: String): Map<String, Any>? {
+    val preset = ViewportMaterial.find(presetId) ?: return null
+    val current = preview
+    if (current?.id == id && current.preset == preset) return selection(id)
+    cancelPreview()
+    val settings = overrides[id]?.takeIf { it.preset == preset }?.finish ?: MaterialFinish()
+    val material = library.previewInstance(preset, settings) ?: return null
+    val seed = ((id * 0.173f) + (preset.id.hashCode() and 0x7fffffff) * 0.00017f)
+      .let { value -> value - value.toInt() }
+    preview = Preview(id, preset, settings, material, System.nanoTime(), seed)
+    attach(id, material)
+    library.setPreview(material, 0f, seed, active = true)
+    return selection(id)
+  }
+
+  fun cancelPreview() {
+    val current = preview ?: return
+    attach(current.id, overrides[current.id]?.instance)
+    library.releasePreview(current.instance, current.preset)
+    preview = null
+    updateShadows(current.id)
+  }
+
+  fun stepPreview(frameTimeNanos: Long): Boolean {
+    val current = preview ?: return false
+    val progress = ((frameTimeNanos - current.startedNs).toFloat() / 700_000_000f)
+      .coerceIn(0f, 1f)
+    library.setPreview(current.instance, progress, current.seed, active = progress < 0.999f)
+    return progress < 0.999f
   }
 
   fun createCustomMaterial(
@@ -122,6 +170,11 @@ internal class VisualizationMaterialEditor(
     reflectance: Float,
     clearCoat: Float,
     emission: Float,
+    pattern: Float,
+    profile: Float,
+    variation: Float,
+    wear: Float,
+    dirt: Float,
   ): Map<String, Any> {
     val material = ViewportMaterial.createCustom(
       name = name,
@@ -131,6 +184,11 @@ internal class VisualizationMaterialEditor(
       reflectance = reflectance,
       clearCoat = clearCoat,
       emission = emission,
+      pattern = pattern,
+      profile = profile,
+      variation = variation,
+      wear = wear,
+      dirt = dirt,
     )
     return material.toCatalogMap()
   }
@@ -148,6 +206,7 @@ internal class VisualizationMaterialEditor(
         if (it.preset.optical == null) put("finish", mapOf(
           "scale" to it.finish.scale.toDouble(), "relief" to it.finish.relief.toDouble(),
           "roughness" to it.finish.roughness.toDouble(),
+          "wear" to it.finish.wear.toDouble(), "dirt" to it.finish.dirt.toDouble(),
         ))
       }
     }
@@ -190,7 +249,46 @@ internal class VisualizationMaterialEditor(
   }
 
   fun destroy() {
+    preview?.let { library.releasePreview(it.instance, it.preset) }
     overrides.values.forEach { library.release(it.instance, it.preset, it.finish) }
+  }
+
+  private fun attach(id: Int, material: MaterialInstance?) {
+    val slots = groups[id] ?: return
+    for (slot in slots) {
+      val instance = renderables.getInstance(slot.entity)
+      renderables.setMaterialInstanceAt(instance, slot.index, material ?: slot.original)
+    }
+  }
+
+  private fun updateShadows(id: Int) {
+    val slots = groups[id] ?: return
+    for (entity in slots.map { it.entity }.toSet()) {
+      val instance = renderables.getInstance(entity)
+      val castsShadow = entity in shadowCasters && entities[entity].orEmpty().any { slot ->
+        val active = overrides[slot.primitive.material]?.preset
+        if (active != null) active.optical == null else {
+          val original = slot.original.material
+          original.name != "LumenWater" && original.name != "LumenGlazing" &&
+            !(layout.description(slot.primitive.material)?.transparent ?:
+              (original.blendingMode == Material.BlendingMode.TRANSPARENT ||
+                original.blendingMode == Material.BlendingMode.FADE))
+        }
+      }
+      renderables.setCastShadows(instance, castsShadow)
+    }
+  }
+
+  private fun persist() {
+    val json = JSONObject()
+    for ((slot, value) in overrides) {
+      val entry = JSONObject().put("preset", value.preset.id)
+        .put("scale", value.finish.scale.toDouble()).put("relief", value.finish.relief.toDouble())
+        .put("roughness", value.finish.roughness.toDouble())
+        .put("wear", value.finish.wear.toDouble()).put("dirt", value.finish.dirt.toDouble())
+      json.put(slot.toString(), entry)
+    }
+    preferences?.edit()?.putString(key, json.toString())?.apply()
   }
 
   private companion object {

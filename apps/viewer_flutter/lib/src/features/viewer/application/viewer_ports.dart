@@ -71,6 +71,8 @@ abstract interface class ViewportChannelGateway {
   Future<void> setTreeDensity(double density);
   Future<void> setTreeHeight(double height);
   Future<void> setTreeFamily(String family);
+  Future<void> setLandscapeZoneMode(Map<String, Object?> config);
+  Future<void> clearLandscapeZone();
   Future<Map<Object?, Object?>?> getInteriorLights();
   Future<Map<Object?, Object?>?> setInteriorLightsMode(String mode);
   Future<Map<Object?, Object?>?> setInteriorLightPlaceMode(

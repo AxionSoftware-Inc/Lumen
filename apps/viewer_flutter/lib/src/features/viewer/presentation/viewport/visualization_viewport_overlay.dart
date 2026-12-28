@@ -93,6 +93,19 @@ class VisualizationViewportOverlay extends StatelessWidget {
           onTreeDensity: session.applyTreeDensity,
           onTreeHeight: session.applyTreeHeight,
           onTreeFamily: session.applyTreeFamily,
+          onLandscapeZoneMode: ({
+            required String mode,
+            required double width,
+            required double grassDensity,
+            required double treeDensity,
+          }) =>
+              session.setLandscapeZoneMode(
+            mode: mode,
+            width: width,
+            grassDensity: grassDensity,
+            treeDensity: treeDensity,
+          ),
+          onClearLandscapeZone: session.clearLandscapeZone,
           interiorLights: session.interiorLights,
           lightBrowseMode: session.lightBrowseMode,
           onSetInteriorLightsMode: (m) =>

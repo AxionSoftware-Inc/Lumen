@@ -26,9 +26,12 @@ internal object FoliageAtlasAndShaders {
           // Rolling air-mass gust wave sweeping across the landscape + smooth natural back-sway.
           float gust = sin(dot(rootXZ, dir) * 0.075 - phase * 0.78) * 0.62
                      + sin(dot(rootXZ, perp) * 0.055 - phase * 0.44 + 1.4) * 0.38;
+          float treeMicroGust = sin(dot(rootXZ, float2(1.31, -0.87)) + phase * 2.15 + treeSeed * 6.28318) * 0.10;
+          gust = clamp(gust + treeMicroGust, -1.0, 1.0);
           // Deliberately visible at the default breeze setting: a tree should not look frozen
           // on a tablet, while the low-frequency wave keeps the motion broad and natural.
-          float sway = (0.36 + 0.64 * gust) * strength * 0.62 * bend;
+          float windWave = clamp(0.58 + 0.42 * gust, 0.18, 1.0);
+          float sway = windWave * strength * 0.62 * bend;
           float cross = sin(phase * 0.92 + treeSeed * 4.1) * strength * 0.16 * bend;
           material.worldPosition.x += dir.x * sway + perp.x * cross;
           material.worldPosition.z += dir.y * sway + perp.y * cross;
@@ -84,7 +87,10 @@ internal object FoliageAtlasAndShaders {
         float bend = pow(clamp(h * 0.17, 0.0, 1.0), 1.65);
         float gust = sin(dot(rootXZ, dir) * 0.075 - phase * 0.78) * 0.62
                    + sin(dot(rootXZ, perp) * 0.055 - phase * 0.44 + 1.4) * 0.38;
-        float trunkSway = (0.36 + 0.64 * gust) * strength * 0.62 * bend;
+        float treeMicroGust = sin(dot(rootXZ, float2(1.31, -0.87)) + phase * 2.15 + treeSeed * 6.28318) * 0.10;
+        gust = clamp(gust + treeMicroGust, -1.0, 1.0);
+        float windWave = clamp(0.58 + 0.42 * gust, 0.18, 1.0);
+        float trunkSway = windWave * strength * 0.62 * bend;
         float trunkCross = sin(phase * 0.92 + treeSeed * 4.1) * strength * 0.16 * bend;
 
         // 2. Smooth coherent secondary bough sway (low spatial frequency, zero leaf polygon tearing).
@@ -100,6 +106,36 @@ internal object FoliageAtlasAndShaders {
   """
 
   // Opaque vertex-colored 3D leaves and grass blades with per-tree 4-season botanical palettes.
+  // Far-tree LOD material: the compact cross-card geometry already carries the silhouette, so
+  // avoid the expensive folded-leaf / transmission math used by hero canopies.
+  const val LEAF_LOD_SHADER = """
+    void material(inout MaterialInputs material) {
+      prepareMaterial(material);
+      float4 c = getColor();
+      highp float3 wp = getUserWorldPosition();
+      float groveSeed = 0.5 + 0.5 * sin(wp.x * 0.11 + wp.z * 0.17);
+      float luma = dot(c.rgb, float3(0.30, 0.59, 0.11));
+      float isConifer = smoothstep(0.20, 0.29, c.b / max(c.g, 0.001));
+      float isPalm = smoothstep(0.30, 0.36, c.g) * (1.0 - smoothstep(0.13, 0.18, c.r));
+      float deciduous = (1.0 - isConifer) * (1.0 - isPalm);
+      float leafDrop = materialParams.seasonState.z;
+      if (leafDrop > 0.01 && deciduous > 0.40 && groveSeed > (1.0 - leafDrop * 0.70)) discard;
+      float3 base = c.rgb * materialParams.seasonTint * (0.94 + 0.10 * groveSeed);
+      float seasonId = materialParams.seasonState.x;
+      if (seasonId > 1.5 && seasonId < 2.5 && deciduous > 0.4) {
+        base = mix(base, float3(0.34, 0.15, 0.025) * (0.78 + 1.20 * luma), 0.68);
+      } else if (seasonId > 2.5) {
+        base = mix(base, float3(0.18, 0.20, 0.22) * (0.72 + 1.25 * luma), deciduous * 0.42);
+      }
+      float topLight = smoothstep(0.42, 0.92, getWorldGeometricNormalVector().y);
+      base *= 0.90 + 0.14 * topLight;
+      material.baseColor = float4(base, 1.0);
+      material.roughness = 0.80;
+      material.metallic = 0.0;
+      material.reflectance = 0.22;
+    }
+  """
+
   const val LEAF_SHADER = """
     void material(inout MaterialInputs material) {
       prepareMaterial(material);
@@ -111,6 +147,19 @@ internal object FoliageAtlasAndShaders {
       float isConifer = smoothstep(0.20, 0.29, c.b / max(c.g, 0.001));
       float seasonId = materialParams.seasonState.x;
       float frost = materialParams.seasonState.y;
+      float leafDrop = materialParams.seasonState.z;
+      // Palm rosettes are evergreen even though their leaf palette is not conifer-like.
+      // The compact color test keeps the species flag in the existing vertex stream and
+      // avoids a second material or a per-instance custom attribute on mobile GPUs.
+      float isPalm = smoothstep(0.30, 0.36, c.g) * (1.0 - smoothstep(0.13, 0.18, c.r));
+      float deciduous = (1.0 - isConifer) * (1.0 - isPalm);
+
+      // Winter is not just a blue tint: broadleaf canopies lose most of their leaves while
+      // conifers and palms stay full. World-space noise creates natural retained-leaf patches
+      // instead of a hard species-wide pop when the season changes.
+      if (leafDrop > 0.01 && deciduous > 0.40 && groveSeed > (1.0 - leafDrop * 0.78)) {
+        discard;
+      }
 
       float3 base = c.rgb * materialParams.seasonTint * (0.92 + 0.16 * groveSeed);
       if (seasonId > 0.5 && seasonId < 1.5) {
@@ -149,6 +198,10 @@ internal object FoliageAtlasAndShaders {
       float microTone = 0.975 + 0.025 * sin(wp.x * 3.7 + wp.z * 4.1 + groveSeed * 5.2);
       base *= foldShade * microTone;
       base += float3(0.004, 0.010, 0.001) * (1.0 - topLight) * (0.35 + 0.65 * luma);
+      // A restrained transmission hint keeps thin leaves from reading as opaque
+      // plastic when the light reaches them from behind.
+      float edgeLight = (1.0 - abs(leafNormal.y)) * (0.35 + 0.65 * groveSeed);
+      base += float3(0.010, 0.024, 0.004) * edgeLight;
 
       material.baseColor = float4(base, 1.0);
       material.roughness = mix(0.64, 0.78, frost * 0.6);

@@ -222,6 +222,162 @@ def _material_report(objects: list[bpy.types.Object]) -> tuple[list[dict], list[
     return list(materials.values()), warnings
 
 
+def _rgba_from_material(material, principled=None) -> tuple[float, float, float, float]:
+    """Return a useful solid-color fallback for a material graph we cannot export."""
+    try:
+        rgba = tuple(float(value) for value in material.diffuse_color[:4])
+    except (AttributeError, TypeError, ValueError):
+        rgba = ()
+    if len(rgba) != 4 or not all(math.isfinite(value) for value in rgba):
+        rgba = ()
+    if rgba and principled is not None:
+        try:
+            default = tuple(float(value) for value in principled.inputs["Base Color"].default_value[:4])
+            # Blender often leaves diffuse_color at neutral grey while a simple
+            # Principled graph contains the authored solid colour.
+            if all(abs(value - 0.8) < 0.005 for value in rgba[:3]) and default:
+                rgba = default
+        except (KeyError, AttributeError, TypeError, ValueError):
+            pass
+    if len(rgba) == 4:
+        return tuple(max(0.0, min(1.0, value)) for value in rgba)
+    return (0.8, 0.8, 0.8, 1.0)
+
+
+def _safe_gltf_chain(socket, visited=None) -> bool:
+    """Whether a socket is made from nodes Blender's glTF exporter can preserve."""
+    if not getattr(socket, "is_linked", False):
+        return True
+    visited = visited or set()
+    link = socket.links[0]
+    node = link.from_node
+    key = (node.as_pointer(), socket.as_pointer())
+    if key in visited:
+        return True
+    visited.add(key)
+    # Keep the exporter-friendly image path intact.  Procedural colour ramps,
+    # Mix nodes, and shader groups are not portable to mobile glTF PBR.
+    if node.type == "TEX_IMAGE":
+        return True
+    if node.type in {"TEX_COORD", "MAPPING"}:
+        return all(_safe_gltf_chain(inp, visited) for inp in node.inputs if inp.is_linked)
+    return False
+
+
+def _prepare_materials_for_export(objects: list[bpy.types.Object]) -> list[tuple]:
+    """Adapt unsupported Blender graphs to mobile Principled PBR temporarily.
+
+    Blender's glTF exporter silently falls back to white for many perfectly valid
+    Blender node graphs (Noise/Voronoi/ColorRamp/Mix/Groups).  The tablet cannot
+    execute those graphs either, so retaining the unsupported links only produces
+    a misleading white scene.  We keep direct image-texture chains untouched and
+    replace unsupported paths with the material's authored viewport colour.  All
+    edits are recorded and restored after export so the artist's Blender scene is
+    never changed by pressing Export.
+    """
+    touched = []
+    seen = set()
+    for obj in objects:
+        data = getattr(obj, "data", None)
+        for material in getattr(data, "materials", []) or []:
+            if material is None or material.name in seen:
+                continue
+            seen.add(material.name)
+            record = {"material": material, "use_nodes": bool(material.use_nodes), "links": [], "added": [], "values": [], "created": []}
+            try:
+                if not material.use_nodes:
+                    material.use_nodes = True
+                tree = material.node_tree
+                if tree is None:
+                    touched.append(record)
+                    continue
+                nodes = tree.nodes
+                links = tree.links
+                output = next((node for node in nodes if node.type == "OUTPUT_MATERIAL"), None)
+                principled = next((node for node in nodes if node.type == "BSDF_PRINCIPLED"), None)
+                created_principled = principled is None
+                image_nodes = [node for node in nodes if node.type == "TEX_IMAGE"]
+                if principled is None:
+                    principled = nodes.new("ShaderNodeBsdfPrincipled")
+                    principled.name = "Lumen Export Principled"
+                    record["created"].append(principled)
+                rgba = _rgba_from_material(material, principled)
+                try:
+                    base = principled.inputs["Base Color"]
+                    if created_principled:
+                        base.default_value = rgba
+                        if image_nodes and not base.is_linked:
+                            color = image_nodes[0].outputs.get("Color")
+                            if color is not None:
+                                links.new(color, base)
+                                record["added"].append((color, base))
+                    elif base.is_linked and not _safe_gltf_chain(base):
+                        # Preserve image-backed graphs even when a procedural
+                        # intermediate is not portable; Blender can often
+                        # recover the authored bitmap during glTF export.
+                        if not image_nodes:
+                            for link in list(base.links):
+                                record["links"].append((link.from_socket, link.to_socket))
+                                links.remove(link)
+                            record["values"].append((base, tuple(base.default_value)))
+                            base.default_value = rgba
+                except (KeyError, AttributeError, TypeError, ValueError):
+                    pass
+                if output is None:
+                    output = nodes.new("ShaderNodeOutputMaterial")
+                    output.name = "Lumen Export Output"
+                    record["created"].append(output)
+                surface = output.inputs.get("Surface")
+                if surface is not None:
+                    for link in list(surface.links):
+                        if link.from_node != principled:
+                            record["links"].append((link.from_socket, link.to_socket))
+                            links.remove(link)
+                    if not surface.is_linked:
+                        links.new(principled.outputs["BSDF"], surface)
+                        record["added"].append((principled.outputs["BSDF"], surface))
+                touched.append(record)
+            except (AttributeError, RuntimeError, TypeError, ValueError):
+                # A linked/read-only Blender material should still be exported;
+                # it is reported by _material_report rather than blocking export.
+                continue
+    return touched
+
+
+def _restore_materials_after_export(records: list[tuple]) -> None:
+    for record in reversed(records):
+        material = record["material"]
+        try:
+            tree = material.node_tree
+            if tree is not None:
+                links = tree.links
+                for from_socket, to_socket in record["added"]:
+                    for link in list(to_socket.links):
+                        if link.from_socket == from_socket:
+                            try:
+                                links.remove(link)
+                            except (RuntimeError, ReferenceError):
+                                pass
+                for from_socket, to_socket in record["links"]:
+                    try:
+                        links.new(from_socket, to_socket)
+                    except (RuntimeError, TypeError):
+                        pass
+                for socket, value in record["values"]:
+                    try:
+                        socket.default_value = value
+                    except (RuntimeError, TypeError, ValueError):
+                        pass
+                for node in record["created"]:
+                    try:
+                        tree.nodes.remove(node)
+                    except (RuntimeError, ReferenceError):
+                        pass
+            material.use_nodes = record["use_nodes"]
+        except (AttributeError, RuntimeError, ReferenceError):
+            pass
+
+
 def _kelvin_to_linear_rgb(kelvin: float) -> list[float]:
     temp = max(1500.0, min(12000.0, float(kelvin))) / 100.0
     if temp <= 66.0:
@@ -543,13 +699,14 @@ class LUMEN_OT_export_project(Operator):
 
         meters_per_unit = _unit_scale(scene)
         lights = _collect_lights(scene, settings.use_selection, meters_per_unit) if settings.export_lights else []
-        materials, warnings = _material_report(objects)
         output.parent.mkdir(parents=True, exist_ok=True)
+        material_restore = _prepare_materials_for_export(objects)
         # The Blender exporter appends .glb whenever the supplied path does
         # not already end in .glb.  Keep the staging file's final suffix .glb
         # so it never becomes the invalid .glb.part.glb.
         temporary_glb = output if self.mode == "GLB" else output.with_name(f".{output.stem}.export.glb")
         try:
+            materials, warnings = _material_report(objects)
             options = _export_options(settings)
             options["filepath"] = str(temporary_glb)
             bpy.ops.export_scene.gltf(**options)
@@ -571,6 +728,7 @@ class LUMEN_OT_export_project(Operator):
         finally:
             if self.mode == "LUMENPKG" and temporary_glb.exists():
                 temporary_glb.unlink()
+            _restore_materials_after_export(material_restore)
 
         message = f"Lumen eksport qilindi: {output.name} ({len(objects)} obyekt, {len(materials)} material, {len(lights)} chiroq)"
         if warnings:

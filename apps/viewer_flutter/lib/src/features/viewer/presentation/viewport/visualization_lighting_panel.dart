@@ -27,6 +27,8 @@ class VisualizationLightingPanel extends StatefulWidget {
     this.onTreeDensity,
     this.onTreeHeight,
     this.onTreeFamily,
+    this.onLandscapeZoneMode,
+    this.onClearLandscapeZone,
     this.interiorLights = const InteriorLightsSnapshot(),
     this.lightBrowseMode = false,
     this.onSetInteriorLightsMode,
@@ -56,6 +58,13 @@ class VisualizationLightingPanel extends StatefulWidget {
   final ValueChanged<double>? onTreeDensity;
   final ValueChanged<double>? onTreeHeight;
   final ValueChanged<String>? onTreeFamily;
+  final void Function({
+    required String mode,
+    required double width,
+    required double grassDensity,
+    required double treeDensity,
+  })? onLandscapeZoneMode;
+  final VoidCallback? onClearLandscapeZone;
   final InteriorLightsSnapshot interiorLights;
   final bool lightBrowseMode;
   final ValueChanged<String>? onSetInteriorLightsMode;
@@ -89,6 +98,10 @@ class VisualizationLightingPanel extends StatefulWidget {
 class _LightingPanelState extends State<VisualizationLightingPanel> {
   String _section = 'sun';
   bool _showAngles = false;
+  String _landscapeZoneMode = 'grass';
+  double _landscapeZoneWidth = 2.4;
+  double _landscapeGrassDensity = .86;
+  double _landscapeTreeDensity = .45;
   ViewportLighting get _value => widget.values;
   double get _minAltitude => -12;
 
@@ -529,6 +542,11 @@ class _LightingPanelState extends State<VisualizationLightingPanel> {
                     ('cypress', 'Sarv'),
                     ('birch', 'Oq qayin'),
                     ('maple', 'Chinor'),
+                    ('spruce', 'Yel'),
+                    ('cedar', 'Kedr'),
+                    ('willow', 'Tol'),
+                    ('acacia', 'Akatsiya'),
+                    ('palm', 'Palma'),
                   ],
                   selected: _value.treeFamily,
                   onSelected: (family) {
@@ -591,6 +609,74 @@ class _LightingPanelState extends State<VisualizationLightingPanel> {
                   onChangeEnd: (_) => _emitGrass(),
                 ),
               ],
+              const SizedBox(height: 14),
+              const Text('Landshaft zonasi', style: ViewportStyle.sectionLabel),
+              const SizedBox(height: 5),
+              const Text(
+                'Uy maketida aniq yo‘lak yoki zona chizing. O‘t va daraxtlar faqat chizilgan yo‘nalishda paydo bo‘ladi.',
+                style: ViewportStyle.detail,
+              ),
+              const SizedBox(height: 7),
+              ViewportSegmentedControl(
+                items: const [
+                  ('grass', 'O‘t'),
+                  ('trees', 'Daraxt'),
+                  ('both', 'O‘t + daraxt'),
+                ],
+                selected: _landscapeZoneMode,
+                onSelected: (mode) => setState(() => _landscapeZoneMode = mode),
+              ),
+              ViewportSlider(
+                label: 'Zona kengligi',
+                value: _landscapeZoneWidth,
+                min: 0.5,
+                max: 10.0,
+                display: '${_landscapeZoneWidth.toStringAsFixed(1)} m',
+                onChanged: (v) => setState(() => _landscapeZoneWidth = v),
+              ),
+              if (_landscapeZoneMode != 'trees')
+                ViewportSlider(
+                  label: 'O‘t zichligi',
+                  value: _landscapeGrassDensity,
+                  min: 0.15,
+                  max: 1.0,
+                  display: '${(_landscapeGrassDensity * 100).round()}%',
+                  onChanged: (v) => setState(() => _landscapeGrassDensity = v),
+                ),
+              if (_landscapeZoneMode != 'grass')
+                ViewportSlider(
+                  label: 'Daraxt zichligi',
+                  value: _landscapeTreeDensity,
+                  min: 0.05,
+                  max: 1.0,
+                  display: '${(_landscapeTreeDensity * 100).round()}%',
+                  onChanged: (v) => setState(() => _landscapeTreeDensity = v),
+                ),
+              const SizedBox(height: 4),
+              Row(
+                children: [
+                  Expanded(
+                    child: FilledButton.icon(
+                      onPressed: widget.onLandscapeZoneMode == null
+                          ? null
+                          : () => widget.onLandscapeZoneMode!(
+                                mode: _landscapeZoneMode,
+                                width: _landscapeZoneWidth,
+                                grassDensity: _landscapeGrassDensity,
+                                treeDensity: _landscapeTreeDensity,
+                              ),
+                      icon: const Icon(Icons.gesture_rounded, size: 16),
+                      label: const Text('Path chizish'),
+                    ),
+                  ),
+                  const SizedBox(width: 6),
+                  IconButton(
+                    tooltip: 'Zonani tozalash',
+                    onPressed: widget.onClearLandscapeZone,
+                    icon: const Icon(Icons.clear_rounded),
+                  ),
+                ],
+              ),
             ],
             SwitchListTile(
               contentPadding: EdgeInsets.zero,

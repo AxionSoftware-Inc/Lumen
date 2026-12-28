@@ -17,6 +17,7 @@ import com.example.viewer_flutter.renderer.contracts.PROCEDURAL_SKY_LAYER
 import com.example.viewer_flutter.renderer.contracts.VisualizationCameraPose
 import com.example.viewer_flutter.renderer.materials.LumenMaterialCache
 import com.example.viewer_flutter.renderer.materials.SURFACE_RELIEF_SHADER
+import com.example.viewer_flutter.renderer.seasons.SeasonProfiles
 import com.example.viewer_flutter.renderer.sky.VisualizationSky
 
 /** Site context for exterior GLB previews. Coordinates follow the imported GLB's Y-up world. */
@@ -32,12 +33,16 @@ internal class VisualizationEnvironment(
   private val center = bounds.center
   private val half = bounds.halfExtent
   private val siteSize = maxOf(half[0], half[2], 1f)
+  // A newly-created project uses a tiny transparent bounds mesh only to give the
+  // camera an envelope. Treat it as a landscape sandbox, not as a building
+  // footprint, so the default ground is meadow from edge to edge.
+  private val isLandscapeSandbox = half[0] < 2f && half[1] < 2f && half[2] < 2f
   private val lightScale = (siteSize / 16f).coerceIn(1f, 18f)
   val groundY = groundPlacement?.groundY ?: (center[1] - half[1] - (siteSize * 0.0002f).coerceIn(0.002f, 0.015f))
   val hasBasement = groundPlacement?.hasBasement == true
   private val baseCutoutRect: GroundLevelDetector.CutoutRect? = groundPlacement?.cutoutRect
   private val extent = maxOf(siteSize * 200f, 12000f)
-  private val roadEdge = half[2] + 3.6f
+  private val roadEdge = if (isLandscapeSandbox) 100000f else half[2] + 3.6f
   private val foliageModule = VisualizationFoliage(engine, scene, center, half, groundY, roadEdge, castEntourageShadows)
   private var grassField: VisualizationGrassField? = null
   private val renderables = mutableListOf<Int>()
@@ -61,6 +66,11 @@ internal class VisualizationEnvironment(
   private var groundGrassDensity: Float = 0.72f
   private var groundGrassDryness: Float = 0.20f
   private var groundFrost: Float = 0f
+  private val landscapePath = mutableListOf<Pair<Float, Float>>()
+  private var landscapeZoneMode: String = "grass"
+  private var landscapeZoneWidth: Float = 2.4f
+  private var landscapeGrassDensity: Float = 0.86f
+  private var landscapeTreeDensity: Float = 0.45f
   private var scattering: MaterialInstance? = null
   private val scatteringEntities = mutableListOf<Int>()
 
@@ -76,6 +86,7 @@ internal class VisualizationEnvironment(
         uniformParameter(MaterialBuilder.UniformType.FLOAT, "roadEdge")
         uniformParameter(MaterialBuilder.UniformType.FLOAT, "surface")
         uniformParameter(MaterialBuilder.UniformType.FLOAT3, "grassTint")
+        uniformParameter(MaterialBuilder.UniformType.FLOAT4, "seasonState") // (id, snow, dryness, reserved)
         uniformParameter(MaterialBuilder.UniformType.FLOAT, "cutoutEnabled")
         uniformParameter(MaterialBuilder.UniformType.FLOAT4, "cutoutRect")
         uniformParameter(MaterialBuilder.UniformType.FLOAT4, "windParams")
@@ -83,10 +94,16 @@ internal class VisualizationEnvironment(
         uniformParameter(MaterialBuilder.UniformType.FLOAT2, "siteCenter")
         material(GROUND_SHADER)
       }.apply {
-        setParameter("footprint", half[0], half[2])
+        setParameter(
+          "footprint",
+          if (isLandscapeSandbox) 0f else half[0],
+          if (isLandscapeSandbox) 0f else half[2],
+        )
         setParameter("roadEdge", roadEdge)
         setParameter("windParams", 0.67f, 0.74f, 0.38f, 0f)
         setParameter("grassControl", 1f, groundGrassDensity, groundGrassDryness, groundFrost)
+        setParameter("seasonState", 0f, 0f, 0.20f, 0f)
+        setParameter("grassTint", 1f, 1.04f, 0.98f)
         setParameter("siteCenter", center[0], center[2])
         val r = baseCutoutRect
         if (hasBasement && r != null) {
@@ -118,7 +135,9 @@ internal class VisualizationEnvironment(
         ).also { it.load() }
       }
       addAtmosphere()
-      setSurface("site")
+      // Start a new project as a pure landscape testbed: no road/apron overlay,
+      // just the procedural soil/grass surface and the surrounding grove.
+      setSurface(if (isLandscapeSandbox) "grass" else "site")
     } else {
       skyModule.setBackdropMode("garden")
     }
@@ -290,6 +309,51 @@ internal class VisualizationEnvironment(
     if (includeEntourage) foliageModule.setTreeFamily(familyId)
   }
 
+  fun setLandscapeZoneMode(mode: String?, width: Float?, grassDensity: Float?, treeDensity: Float?) {
+    landscapeZoneMode = mode?.lowercase()?.takeIf { it in setOf("grass", "trees", "both") } ?: "grass"
+    landscapeZoneWidth = width?.takeIf { it.isFinite() }?.coerceIn(0.35f, 12f) ?: landscapeZoneWidth
+    landscapeGrassDensity = grassDensity?.takeIf { it.isFinite() }?.coerceIn(0f, 1f) ?: landscapeGrassDensity
+    landscapeTreeDensity = treeDensity?.takeIf { it.isFinite() }?.coerceIn(0f, 1f) ?: landscapeTreeDensity
+    landscapePath.clear()
+    grassField?.clearPaintPath()
+    foliageModule.clearPaintedZoneTrees()
+  }
+
+  fun appendLandscapeZonePoint(x: Double, z: Double) {
+    if (!x.isFinite() || !z.isFinite()) return
+    val px = x.toFloat(); val pz = z.toFloat()
+    val previous = landscapePath.lastOrNull()
+    if (previous != null) {
+      val dx = px - previous.first; val dz = pz - previous.second
+      if (dx * dx + dz * dz < 0.45f * 0.45f) return
+    }
+    landscapePath += px to pz
+    val sampled = downsampleLandscapePath(landscapePath, 16)
+    if (landscapeZoneMode == "grass" || landscapeZoneMode == "both") {
+      grassField?.setPaintPath(sampled, landscapeZoneWidth, landscapeGrassDensity)
+    } else {
+      grassField?.clearPaintPath()
+    }
+    if (landscapeZoneMode == "trees" || landscapeZoneMode == "both") {
+      foliageModule.paintZoneTrees(downsampleLandscapePath(landscapePath, 24), landscapeZoneWidth, landscapeTreeDensity)
+    } else {
+      foliageModule.clearPaintedZoneTrees()
+    }
+  }
+
+  fun clearLandscapeZone() {
+    landscapePath.clear()
+    grassField?.clearPaintPath()
+    foliageModule.clearPaintedZoneTrees()
+  }
+
+  private fun downsampleLandscapePath(points: List<Pair<Float, Float>>, maxPoints: Int): List<Pair<Float, Float>> {
+    if (points.size <= maxPoints) return points.toList()
+    return List(maxPoints) { index ->
+      points[(index.toLong() * (points.size - 1) / (maxPoints - 1)).toInt()]
+    }
+  }
+
   fun setProceduralSkyVisible(visible: Boolean) {
     skyModule.setVisible(visible)
   }
@@ -323,13 +387,16 @@ internal class VisualizationEnvironment(
       skyTintId = skyTintId,
     )
     if (includeEntourage) {
-      groundFrost = if (season == "winter") 0.65f else 0f
-      when (season) {
-        "spring" -> ground?.setParameter("grassTint", 0.96f, 1.24f, 0.88f)
-        "autumn" -> ground?.setParameter("grassTint", 1.52f, 0.94f, 0.56f)
-        "winter" -> ground?.setParameter("grassTint", 1.18f, 1.24f, 1.34f)
-        else -> ground?.setParameter("grassTint", 1f, 1.04f, 0.98f)
-      }
+      val profile = SeasonProfiles.resolve(season)
+      groundFrost = profile.frost
+      ground?.setParameter("grassTint", profile.groundTintR, profile.groundTintG, profile.groundTintB)
+      ground?.setParameter(
+        "seasonState",
+        profile.numericId,
+        profile.snowCoverage,
+        profile.groundDryness,
+        0f,
+      )
       syncGroundGrassUniform()
       foliageModule.updateLighting(season, altitude, cloudCover)
       grassField?.updateLighting(direction, altitude, season, horizon)
@@ -575,6 +642,9 @@ private const val GROUND_SHADER = SURFACE_RELIEF_SHADER + """
     float grassDensity = materialParams.grassControl.y;
     float grassDryness = materialParams.grassControl.z;
     float frost = materialParams.grassControl.w;
+    float seasonId = materialParams.seasonState.x;
+    float snowCoverage = materialParams.seasonState.y;
+    float seasonalDryness = materialParams.seasonState.z;
 
     highp float2 windDir = materialParams.windParams.xy;
     highp float2 windPerp = float2(-windDir.y, windDir.x);
@@ -601,7 +671,8 @@ private const val GROUND_SHADER = SURFACE_RELIEF_SHADER + """
     float crest = rollingGust * gustAmp;
 
     float3 lush = mix(float3(0.028, 0.050, 0.016), float3(0.062, 0.094, 0.033), 0.38 * broad + 0.62 * meadowPatch);
-    float dryMask = smoothstep(0.34, 0.78, dryNoise * 0.65 + meadowPatch * 0.35) * (0.28 + 0.92 * grassDryness);
+    float dryMask = smoothstep(0.34, 0.78, dryNoise * 0.65 + meadowPatch * 0.35) *
+      (0.28 + 0.92 * grassDryness + 0.26 * seasonalDryness);
     float3 grass = mix(lush, float3(0.096, 0.072, 0.036), clamp(dryMask, 0.0, 0.85));
     float3 grassColor = grass * materialParams.grassTint * (0.82 + 0.21 * micro + 0.19 * streak);
     float3 sheenCol = float3(0.165, 0.235, 0.082) * materialParams.grassTint;
@@ -685,6 +756,25 @@ private const val GROUND_SHADER = SURFACE_RELIEF_SHADER + """
     float horizonWaveMask = (1.0 - smoothstep(1800.0, 9500.0, dist)) * grassSurfaceMask;
     float2 finalSlope = mix(slope * localBumpMask, waveSlope, horizonWaveMask * (1.0 - localBumpMask));
     material.normal = horizontalBump(finalSlope);
+
+    // Seasonal response for non-grass site surfaces. Grass already carries its own botanical
+    // palette above; sand, clay, rock, soil and plaza get a restrained moisture/temperature
+    // shift so the whole exterior changes together rather than only the trees changing color.
+    float hardSurface = step(1.5, materialParams.surface);
+    if (hardSurface > 0.5) {
+      if (seasonId > 0.5 && seasonId < 1.5) {
+        color *= float3(0.98, 1.02, 0.98);
+      } else if (seasonId > 1.5 && seasonId < 2.5) {
+        color *= float3(1.04, 0.96, 0.86);
+      } else if (seasonId > 2.5) {
+        color *= float3(0.84, 0.91, 1.02);
+      }
+    }
+    if (snowCoverage > 0.01 && hardSurface > 0.5) {
+      float snowPatch = smoothstep(0.20, 0.84, meadowPatch * 0.62 + streak * 0.38);
+      color = mix(color, float3(0.74, 0.81, 0.90), snowPatch * snowCoverage * 0.72);
+      roughness = mix(roughness, 0.82, snowPatch * snowCoverage * 0.42);
+    }
 
     float farBlend = smoothstep(85.0, 520.0, dist);
     float3 staticHorizon = mix(float3(0.056, 0.062, 0.041) * materialParams.grassTint, float3(0.095, 0.100, 0.092), 0.35);

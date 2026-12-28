@@ -286,7 +286,7 @@ internal class VisualizationSky(
   }
 
   companion object {
-    private const val SKY_SIG = "sky|unlit|device|cull=NONE|dw=0|opt=PERF|$PROCEDURAL_SKY_SHADER"
+    private const val SKY_SIG = "sky|volumetric-v2|unlit|device|cull=NONE|dw=0|opt=PERF|$PROCEDURAL_SKY_SHADER"
 
     private fun buildSkyPackage(featureLevel: Engine.FeatureLevel) =
       MaterialBuilder().name("LumenProceduralSky")
@@ -487,8 +487,11 @@ private const val PROCEDURAL_SKY_SHADER = """
     if (sunVis > 0.0 && alignment > 0.92) {
       highp float radius = length(cross(ray, materialParams.sun));
       highp float aa = max(fwidth(radius), 0.00025);
-      float disk = 1.0 - smoothstep(0.0135 - aa, 0.0155 + aa, radius);
-      float diskRadius = clamp(radius / 0.0155, 0.0, 1.0);
+      // The real solar angular radius is about 0.00465 radians.  Keeping the
+      // disc physically compact and using the corona for readability avoids a
+      // painted-looking white sun on tablet displays.
+      float disk = 1.0 - smoothstep(0.0040 - aa, 0.00535 + aa, radius);
+      float diskRadius = clamp(radius / 0.00535, 0.0, 1.0);
       // Limb darkening: the solar edge is slightly dimmer and warmer than the white-hot core.
       float centreProfile = sqrt(max(0.0, 1.0 - diskRadius * diskRadius));
       float limb = 0.70 + 0.30 * centreProfile;
@@ -497,8 +500,8 @@ private const val PROCEDURAL_SKY_SHADER = """
       float3 rimColor = mix(sunColor, float3(1.0, 0.48, 0.12), 0.12 + 0.24 * lowSun);
       float3 diskColor = mix(rimColor, coreColor, coreMix);
       // Two corona scales keep the disk from reading as a flat white decal on mobile.
-      float tightCorona = exp(-radius * 42.0) * (0.48 + 0.22 * haze);
-      float wideCorona = exp(-radius * 13.0) * (0.11 + 0.12 * haze);
+      float tightCorona = exp(-radius * 92.0) * (0.48 + 0.22 * haze);
+      float wideCorona = exp(-radius * 18.0) * (0.11 + 0.12 * haze);
       sunDiskGlow = (14.0 * disk * limb + tightCorona + wideCorona) *
         smoothstep(-0.004, 0.012, ray.y) * sunVis;
       sky += diskColor * (14.0 * disk * limb) * smoothstep(-0.004, 0.012, ray.y) * sunVis;
@@ -521,29 +524,56 @@ private const val PROCEDURAL_SKY_SHADER = """
       ice += materialParams.sunset * glow * sunsetCone * (0.25 + 0.36 * lowSun);
       sky = mix(sky, ice * tint, thin);
 
-      highp float2 lowPlane = ray.xz * (0.27 / (ray.y + 0.085)) + float2(0.19, 0.47) + cloudDrift;
-      float base = texture(materialParams_cloudNoise, lowPlane).r;
       float threshold = mix(0.73, 0.32, cloudCover);
-      float body = smoothstep(threshold, threshold + 0.17, base);
       float perspective = smoothstep(0.02, mix(0.20, 0.34, haze), ray.y);
-      float opacity = body * perspective * coverage * 0.97;
-      if (opacity > 0.002) {
+      // Four depth slices form a cheap volumetric cloud shell.  Each slice is
+      // projected at a different altitude and slightly advected, so cloud
+      // edges have depth, self-shadowing and silver lining instead of reading
+      // as a single decal.  Fixed loop bounds keep this friendly to mobile
+      // GLSL compilers and allow the driver to unroll it.
+      float volumeTransmittance = 1.0;
+      float volumeLit = 0.0;
+      float volumeMass = 0.0;
+      float volumeEdge = 0.0;
+      for (int layerIndex = 0; layerIndex < 4; layerIndex++) {
+        float layer = float(layerIndex) - 1.5;
+        float altitude = 0.085 + float(layerIndex) * 0.020;
+        highp float2 layerUv = ray.xz * ((0.27 + layer * 0.016) /
+          (ray.y + altitude)) + float2(0.19, 0.47) + cloudDrift * (1.0 + layer * 0.05);
+        float base = texture(materialParams_cloudNoise, layerUv).r;
+        float detail = texture(materialParams_cloudNoise,
+          layerUv * 1.72 + cloudDrift * 0.08 + float2(0.13 * layer, -0.09 * layer)).g;
+        float sculpted = base * 0.78 + detail * 0.22;
+        float body = smoothstep(threshold - 0.025, threshold + 0.15, sculpted);
+        float edge = smoothstep(threshold - 0.05, threshold + 0.05, sculpted) *
+          (1.0 - smoothstep(threshold + 0.02, threshold + 0.20, sculpted));
         float towardSun = texture(materialParams_cloudNoise,
-          lowPlane + materialParams.sun.xz * 0.032).r;
-        float lit = clamp(0.43 + (base - towardSun) * 4.0, 0.0, 1.0);
-        float thickness = smoothstep(threshold + 0.02, threshold + 0.26, base);
+          layerUv + materialParams.sun.xz * (0.022 + 0.006 * float(layerIndex))).r;
+        float localLight = clamp(0.40 + (sculpted - towardSun) * 3.8 +
+          max(0.0, alignment) * 0.20, 0.0, 1.0);
+        float sliceAlpha = 1.0 - exp(-body * (0.34 + 0.07 * cloudCover));
+        volumeLit += volumeTransmittance * sliceAlpha * localLight;
+        volumeMass += volumeTransmittance * sliceAlpha;
+        volumeEdge += volumeTransmittance * edge * (1.0 - body * 0.35);
+        volumeTransmittance *= 1.0 - sliceAlpha;
+      }
+      float opacity = (1.0 - volumeTransmittance) * perspective * coverage * 1.02;
+      if (opacity > 0.002) {
+        float lit = clamp(volumeLit / max(volumeMass, 0.001), 0.0, 1.0);
+        float thickness = clamp(volumeMass / max(1.0 - volumeTransmittance, 0.001), 0.0, 1.0);
         float3 shade = mix(materialParams.zenith * 1.18, float3(0.30, 0.38, 0.48), daylight);
         float3 light = mix(materialParams.horizon * 1.13, float3(1.15, 1.14, 1.10), daylight);
         light += materialParams.sunset * glow * (0.34 + 0.66 * sunsetCone);
         float sunFacing = pow(max(alignment, 0.0), 8.0);
-        float rim = (1.0 - thickness) * aureole * (0.30 + 0.44 * lit) * sunVis;
+        float rim = (0.46 * volumeEdge + (1.0 - thickness) * aureole) *
+          (0.24 + 0.44 * lit) * sunVis;
         float silver = sunFacing * (1.0 - thickness) * silverLining * (0.10 + 0.34 * solarExtinction);
         light += innerSolarColor * silver;
         float3 cloud = mix(shade, light, (0.18 + 0.82 * lit) * (1.0 - thickness * 0.67))
                      + light * rim;
         sky = mix(sky, cloud * tint, opacity);
       }
-      cloudOpacity = thin + opacity * (1.0 - thin);
+      cloudOpacity = clamp(thin + opacity * (1.0 - thin), 0.0, 1.0);
     }
 
     // A very thin, high-altitude cirrus veil breaks up the perfect procedural

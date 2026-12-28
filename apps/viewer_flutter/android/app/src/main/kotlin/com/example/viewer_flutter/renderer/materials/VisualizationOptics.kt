@@ -18,7 +18,8 @@ import kotlin.math.sqrt
 import com.example.viewer_flutter.renderer.contracts.VisualizationWaterPlane
 
 internal enum class OpticalSurface {
-  GLASS, TINTED_GLASS, FROSTED_GLASS, WATER;
+  GLASS, TINTED_GLASS, FROSTED_GLASS, WATER,
+  LOW_E_GLASS, BRONZE_GLASS, BLUE_GLASS, SMOKE_GLASS, LAMINATED_GLASS, WIRED_GLASS;
 
   companion object {
     private val words = Regex("[\\p{L}]+")
@@ -160,10 +161,40 @@ internal class VisualizationOptics(private val engine: Engine) {
           setParameter("transmission", 0.96f)
           setParameter("absorption", 1.5f, 0.32f, 0.48f)
         }
+        OpticalSurface.LOW_E_GLASS -> {
+          setParameter("roughness", 0.08f)
+          setParameter("transmission", 0.91f)
+          setParameter("absorption", 7f, 3f, 2f)
+        }
+        OpticalSurface.LAMINATED_GLASS -> {
+          setParameter("roughness", 0.06f)
+          setParameter("transmission", 0.92f)
+          setParameter("absorption", 3f, 4f, 5f)
+        }
         OpticalSurface.TINTED_GLASS -> {
           setParameter("roughness", 0.14f)
           setParameter("transmission", 0.89f)
           setParameter("absorption", 40f, 19f, 8f)
+        }
+        OpticalSurface.BRONZE_GLASS -> {
+          setParameter("roughness", 0.12f)
+          setParameter("transmission", 0.86f)
+          setParameter("absorption", 32f, 15f, 6f)
+        }
+        OpticalSurface.BLUE_GLASS -> {
+          setParameter("roughness", 0.08f)
+          setParameter("transmission", 0.90f)
+          setParameter("absorption", 5f, 18f, 35f)
+        }
+        OpticalSurface.SMOKE_GLASS -> {
+          setParameter("roughness", 0.18f)
+          setParameter("transmission", 0.82f)
+          setParameter("absorption", 46f, 46f, 46f)
+        }
+        OpticalSurface.WIRED_GLASS -> {
+          setParameter("roughness", 0.30f)
+          setParameter("transmission", 0.76f)
+          setParameter("absorption", 12f, 12f, 12f)
         }
         OpticalSurface.FROSTED_GLASS -> {
           setParameter("roughness", 0.32f)

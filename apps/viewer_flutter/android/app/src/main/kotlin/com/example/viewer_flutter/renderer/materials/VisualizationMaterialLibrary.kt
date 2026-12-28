@@ -26,6 +26,11 @@ internal data class MaterialTuning(
   val clearCoat: Float = 0f,
   val emission: Float = 0f,
   val opacity: Float = 1f,
+  /** Procedural shader profile: wood, stone, metal, textile, leather, tile, plaster, paint, rubber or lawn. */
+  val profile: Float = 0f,
+  val variation: Float = 0.5f,
+  val wear: Float = 0.12f,
+  val dirt: Float = 0.08f,
 )
 
 internal interface MaterialDefinition {
@@ -52,40 +57,235 @@ internal enum class ViewportMaterial(
   override val textureMeters: Float? = null,
   override val tuning: MaterialTuning = MaterialTuning(),
 ) : MaterialDefinition {
-  OAK("oak", "Eman", 0xa8794c, 1f, 0.43f, textureMeters = 1.2f),
+  OAK("oak", "Eman", 0xa8794c, 1f, 0.43f, textureMeters = 1.2f,
+    tuning = MaterialTuning(profile = 1f, variation = .72f, wear = .18f, dirt = .12f)),
   WALNUT("walnut", "Yong‘oq yog‘ochi", 0x704127, 1f, 0.34f,
-    tuning = MaterialTuning(reflectance = 0.42f, clearCoat = 0.10f)),
-  CONCRETE("concrete", "Beton", 0xacadab, 0f, 0.82f, textureMeters = 1.805f),
-  LIMESTONE("limestone", "Tosh plitka", 0xc5b497, 2f, 0.64f, textureMeters = 3.17f),
+    tuning = MaterialTuning(reflectance = 0.42f, clearCoat = 0.10f, profile = 1f,
+      variation = .86f, wear = .22f, dirt = .16f)),
+  CONCRETE("concrete", "Beton", 0xacadab, 0f, 0.82f, textureMeters = 1.805f,
+    tuning = MaterialTuning(profile = 7f, variation = .42f, wear = .30f, dirt = .24f)),
+  LIMESTONE("limestone", "Tosh plitka", 0xc5b497, 2f, 0.64f, textureMeters = 3.17f,
+    tuning = MaterialTuning(profile = 2f, variation = .56f, wear = .18f, dirt = .12f)),
   MARBLE("marble", "Oq marmar", 0xd9d5ca, 2f, 0.22f,
-    tuning = MaterialTuning(reflectance = 0.48f, clearCoat = 0.08f)),
-  TRAVERTINE("travertine", "Travertin", 0xb89d7b, 2f, 0.58f),
-  PLASTER("plaster", "Ohak suvoq", 0xd8d0c2, 0f, 0.92f),
-  CERAMIC("ceramic", "Keramika", 0xdedfd9, 3f, 0.23f, textureMeters = 2f),
-  ASPHALT("asphalt", "Asfalt", 0x49484a, 0f, 0.83f, textureMeters = 2.05f),
-  BRICK("brick", "G‘isht", 0x9a523a, 2f, 0.80f, textureMeters = 3f),
-  STEEL("steel", "Po‘lat", 0xcfd6dc, 4f, 0.34f, 0.72f),
+    tuning = MaterialTuning(reflectance = 0.48f, clearCoat = 0.08f, profile = 2f,
+      variation = .48f, wear = .14f, dirt = .08f)),
+  TRAVERTINE("travertine", "Travertin", 0xb89d7b, 2f, 0.58f,
+    tuning = MaterialTuning(profile = 2f, variation = .62f, wear = .22f, dirt = .18f)),
+  PLASTER("plaster", "Ohak suvoq", 0xd8d0c2, 0f, 0.92f,
+    tuning = MaterialTuning(profile = 7f, variation = .36f, wear = .34f, dirt = .22f)),
+  CERAMIC("ceramic", "Keramika", 0xdedfd9, 3f, 0.23f, textureMeters = 2f,
+    tuning = MaterialTuning(profile = 6f, variation = .5f, wear = .12f, dirt = .08f)),
+  ASPHALT("asphalt", "Asfalt", 0x49484a, 0f, 0.83f, textureMeters = 2.05f,
+    tuning = MaterialTuning(profile = 7f, variation = .28f, wear = .42f, dirt = .30f)),
+  BRICK("brick", "G‘isht", 0x9a523a, 2f, 0.80f, textureMeters = 3f,
+    tuning = MaterialTuning(profile = 2f, variation = .72f, wear = .28f, dirt = .20f)),
+  STEEL("steel", "Po‘lat", 0xcfd6dc, 4f, 0.34f, 0.72f,
+    tuning = MaterialTuning(profile = 3f, variation = .62f, wear = .16f, dirt = .12f)),
   BRUSHED_ALUMINUM("brushed_aluminum", "Cho‘tkalangan alyuminiy", 0xb8c0c5, 4f, 0.24f, 0.92f,
-    tuning = MaterialTuning(reflectance = 0.52f)),
+    tuning = MaterialTuning(reflectance = 0.52f, profile = 3f, variation = .80f, wear = .10f, dirt = .06f)),
+  PLASTIC("plastic", "Plastik", 0x77818a, 0f, 0.34f,
+    tuning = MaterialTuning(reflectance = .44f, clearCoat = .12f, profile = 8f,
+      variation = .60f, wear = .14f, dirt = .12f)),
   PAINTED_METAL("painted_metal", "Bo‘yalgan metall", 0x344a62, 4f, 0.29f, 0.68f,
-    tuning = MaterialTuning(reflectance = 0.44f, clearCoat = 0.28f)),
-  BRONZE("bronze", "Bronza", 0xba8958, 4f, 0.28f, 1f),
+    tuning = MaterialTuning(reflectance = 0.44f, clearCoat = 0.28f, profile = 8f,
+      variation = .58f, wear = .24f, dirt = .16f)),
+  BRONZE("bronze", "Bronza", 0xba8958, 4f, 0.28f, 1f,
+    tuning = MaterialTuning(profile = 3f, variation = .54f, wear = .22f, dirt = .18f)),
   BRASS("brass", "Latun", 0xc18b42, 4f, 0.20f, 1f,
-    tuning = MaterialTuning(reflectance = 0.50f, clearCoat = 0.12f)),
-  FABRIC("fabric", "Mato", 0x8c7770, 0f, 0.98f),
-  RUBBER("rubber", "Rezina", 0x242628, 0f, 0.88f),
+    tuning = MaterialTuning(reflectance = 0.50f, clearCoat = 0.12f, profile = 3f,
+      variation = .48f, wear = .18f, dirt = .14f)),
+  FABRIC("fabric", "Mato", 0x8c7770, 0f, 0.98f,
+    tuning = MaterialTuning(profile = 4f, variation = .72f, wear = .16f, dirt = .12f)),
+  RUBBER("rubber", "Rezina", 0x242628, 0f, 0.88f,
+    tuning = MaterialTuning(profile = 9f, variation = .48f, wear = .24f, dirt = .22f)),
+  DARK_OAK("dark_oak", "To‘q eman", 0x4c2b1d, 1f, 0.38f,
+    tuning = MaterialTuning(reflectance = .42f, clearCoat = .08f, profile = 1f,
+      variation = .92f, wear = .28f, dirt = .20f)),
+  GRANITE("granite", "Granit", 0x777b7b, 2f, 0.52f,
+    tuning = MaterialTuning(profile = 2f, variation = .88f, wear = .20f, dirt = .14f)),
+  TERRAZZO("terrazzo", "Terrazzo", 0xc2b9a7, 2f, 0.42f,
+    tuning = MaterialTuning(profile = 2f, variation = .98f, wear = .18f, dirt = .12f)),
+  MICROCEMENT("microcement", "Mikrobeton", 0xaaa9a4, 0f, 0.72f,
+    tuning = MaterialTuning(profile = 7f, variation = .56f, wear = .28f, dirt = .22f)),
+  PORCELAIN("porcelain", "Yaltiroq porcelan", 0xe1e3df, 6f, 0.16f,
+    tuning = MaterialTuning(reflectance = .48f, clearCoat = .20f, profile = 6f,
+      variation = .42f, wear = .10f, dirt = .06f)),
+  CORTEN("corten", "Corten po‘lat", 0x874a32, 4f, 0.62f, .92f,
+    tuning = MaterialTuning(profile = 3f, variation = .74f, wear = .34f, dirt = .30f)),
+  LEATHER("leather", "Charm", 0x5e3425, 0f, 0.55f,
+    tuning = MaterialTuning(reflectance = .38f, clearCoat = .04f, profile = 5f,
+      variation = .64f, wear = .26f, dirt = .20f)),
+  VELVET("velvet", "Baxmal", 0x4a1f3e, 0f, 0.94f,
+    tuning = MaterialTuning(reflectance = .32f, profile = 4f, variation = .86f, wear = .16f, dirt = .12f)),
+  PAINTED_WOOD("painted_wood", "Bo‘yalgan yog‘och", 0x536b75, 1f, 0.46f,
+    tuning = MaterialTuning(reflectance = .42f, clearCoat = .18f, profile = 8f,
+      variation = .76f, wear = .30f, dirt = .18f)),
+  ASH("ash", "Qayin yog‘ochi", 0xc2a27e, 1f, 0.48f,
+    tuning = MaterialTuning(profile = 1f, variation = .58f, wear = .20f, dirt = .12f)),
+  BEECH("beech", "Buk yog‘ochi", 0xb9875c, 1f, 0.45f,
+    tuning = MaterialTuning(reflectance = .43f, clearCoat = .06f, profile = 1f,
+      variation = .68f, wear = .18f, dirt = .10f)),
+  TEAK("teak", "Tik yog‘ochi", 0x8c4f2b, 1f, 0.40f,
+    tuning = MaterialTuning(reflectance = .46f, clearCoat = .10f, profile = 1f,
+      variation = .84f, wear = .26f, dirt = .16f)),
+  MAHOGANY("mahogany", "Mahagoni yog‘ochi", 0x612c22, 1f, 0.36f,
+    tuning = MaterialTuning(reflectance = .44f, clearCoat = .12f, profile = 1f,
+      variation = .94f, wear = .30f, dirt = .18f)),
+  BAMBOO("bamboo", "Bambuk", 0xc79a45, 1f, 0.52f,
+    tuning = MaterialTuning(profile = 1f, variation = .46f, wear = .16f, dirt = .10f)),
+  RECLAIMED_WOOD("reclaimed_wood", "Qayta ishlangan yog‘och", 0x6e604b, 1f, 0.72f,
+    tuning = MaterialTuning(reflectance = .38f, profile = 1f, variation = .98f,
+      wear = .52f, dirt = .36f)),
+  ONYX("onyx", "Oniks", 0x2f343c, 2f, 0.20f,
+    tuning = MaterialTuning(reflectance = .52f, clearCoat = .10f, profile = 2f,
+      variation = .70f, wear = .12f, dirt = .08f)),
+  SLATE("slate", "Slanets", 0x4b5056, 2f, 0.68f,
+    tuning = MaterialTuning(profile = 2f, variation = .80f, wear = .28f, dirt = .20f)),
+  SANDSTONE("sandstone", "Qumtosh", 0xb89062, 2f, 0.72f,
+    tuning = MaterialTuning(profile = 2f, variation = .62f, wear = .26f, dirt = .18f)),
+  BASALT("basalt", "Bazalt", 0x33363b, 2f, 0.55f,
+    tuning = MaterialTuning(profile = 2f, variation = .92f, wear = .30f, dirt = .18f)),
+  COPPER("copper", "Mis", 0xb66d3c, 4f, 0.26f, 0.96f,
+    tuning = MaterialTuning(reflectance = .50f, profile = 3f, variation = .68f,
+      wear = .28f, dirt = .22f)),
+  IRON("iron", "Cho‘yan", 0x555960, 4f, 0.54f, 0.92f,
+    tuning = MaterialTuning(reflectance = .42f, profile = 3f, variation = .58f,
+      wear = .34f, dirt = .28f)),
+  CHROME("chrome", "Xrom", 0xc4cbd0, 4f, 0.08f, 0.98f,
+    tuning = MaterialTuning(reflectance = .60f, clearCoat = .20f, profile = 3f,
+      variation = .34f, wear = .08f, dirt = .06f)),
+  TITANIUM("titanium", "Titan", 0x8c9298, 4f, 0.30f, 0.86f,
+    tuning = MaterialTuning(reflectance = .52f, profile = 3f, variation = .74f,
+      wear = .14f, dirt = .10f)),
+  GOLD("gold", "Oltin", 0xc99b42, 4f, 0.16f, 1f,
+    tuning = MaterialTuning(reflectance = .54f, clearCoat = .14f, profile = 3f,
+      variation = .46f, wear = .12f, dirt = .10f)),
+  ABS_PLASTIC("abs_plastic", "ABS plastik", 0x3e4650, 0f, 0.42f,
+    tuning = MaterialTuning(reflectance = .42f, clearCoat = .10f, profile = 8f,
+      variation = .42f, wear = .16f, dirt = .12f)),
+  PVC("pvc", "PVC plastik", 0xe3e1d8, 0f, 0.50f,
+    tuning = MaterialTuning(reflectance = .40f, clearCoat = .08f, profile = 8f,
+      variation = .32f, wear = .18f, dirt = .14f)),
+  ACRYLIC("acrylic", "Akril plastik", 0x9cb8bd, 0f, 0.24f,
+    tuning = MaterialTuning(reflectance = .48f, clearCoat = .22f, profile = 8f,
+      variation = .24f, wear = .10f, dirt = .08f)),
+  POLYCARBONATE("polycarbonate", "Polikarbonat", 0xb6c8c6, 0f, 0.30f,
+    tuning = MaterialTuning(reflectance = .46f, clearCoat = .18f, profile = 8f,
+      variation = .38f, wear = .14f, dirt = .10f)),
+  NYLON("nylon", "Neylon plastik", 0x8f8c83, 0f, 0.54f,
+    tuning = MaterialTuning(reflectance = .38f, clearCoat = .06f, profile = 8f,
+      variation = .72f, wear = .22f, dirt = .16f)),
+  MELAMINE("melamine", "Melamin qoplama", 0xd7c8ae, 0f, 0.44f,
+    tuning = MaterialTuning(reflectance = .44f, clearCoat = .16f, profile = 8f,
+      variation = .52f, wear = .24f, dirt = .14f)),
+  RUBBERIZED_PLASTIC("rubberized_plastic", "Rezina qoplamali plastik", 0x303336, 0f, 0.64f,
+    tuning = MaterialTuning(reflectance = .34f, clearCoat = .04f, profile = 8f,
+      variation = .86f, wear = .30f, dirt = .24f)),
+  LACQUERED_PLASTIC("lacquered_plastic", "Laklangan plastik", 0x9b2f37, 0f, 0.18f,
+    tuning = MaterialTuning(reflectance = .50f, clearCoat = .28f, profile = 8f,
+      variation = .28f, wear = .12f, dirt = .08f)),
+  LINEN("linen", "Zig‘ir mato", 0xb8aa93, 0f, 0.96f,
+    tuning = MaterialTuning(profile = 4f, variation = .46f, wear = .18f, dirt = .14f)),
+  BOUCLE("boucle", "Bukle mato", 0x968b7f, 0f, 0.98f,
+    tuning = MaterialTuning(profile = 4f, variation = .94f, wear = .20f, dirt = .18f)),
+  DENIM("denim", "Denim", 0x345371, 0f, 0.86f,
+    tuning = MaterialTuning(profile = 4f, variation = .78f, wear = .34f, dirt = .20f)),
+  SUEDE("suede", "Zamsha", 0x936447, 0f, 0.88f,
+    tuning = MaterialTuning(profile = 5f, variation = .68f, wear = .28f, dirt = .22f)),
+  CANVAS("canvas", "Kanvas", 0xb69f7d, 0f, 0.94f,
+    tuning = MaterialTuning(profile = 4f, variation = .58f, wear = .26f, dirt = .18f)),
+  WOOL("wool", "Jun mato", 0xaaa69b, 0f, 0.99f,
+    tuning = MaterialTuning(profile = 4f, variation = .88f, wear = .22f, dirt = .20f)),
+  SILK("silk", "Ipak", 0xc78e9c, 0f, 0.42f,
+    tuning = MaterialTuning(reflectance = .42f, clearCoat = .08f, profile = 4f,
+      variation = .38f, wear = .10f, dirt = .08f)),
+  TERRACOTTA("terracotta", "Terrakota", 0xb7654c, 3f, 0.72f,
+    tuning = MaterialTuning(profile = 6f, variation = .68f, wear = .28f, dirt = .22f)),
+  SUBWAY_TILE("subway_tile", "Metro kafel", 0xe6e3d8, 3f, 0.20f,
+    tuning = MaterialTuning(reflectance = .48f, clearCoat = .18f, profile = 6f,
+      variation = .34f, wear = .12f, dirt = .08f)),
+  ZELLIGE("zellige", "Zellij kafel", 0x4c9b98, 3f, 0.28f,
+    tuning = MaterialTuning(reflectance = .46f, clearCoat = .16f, profile = 6f,
+      variation = .86f, wear = .22f, dirt = .16f)),
+  MOSAIC_TILE("mosaic_tile", "Mozaika kafel", 0x6c8290, 3f, 0.24f,
+    tuning = MaterialTuning(reflectance = .48f, clearCoat = .14f, profile = 6f,
+      variation = .98f, wear = .16f, dirt = .12f)),
+  ENCAUSTIC_TILE("encaustic_tile", "Enkaustik kafel", 0xb79e7a, 3f, 0.60f,
+    tuning = MaterialTuning(profile = 6f, variation = .74f, wear = .32f, dirt = .24f)),
+  COBALT_GLAZE("cobalt_glaze", "Kobalt glazur", 0x274c8c, 3f, 0.18f,
+    tuning = MaterialTuning(reflectance = .50f, clearCoat = .22f, profile = 6f,
+      variation = .54f, wear = .14f, dirt = .08f)),
+  STONEWARE("stoneware", "Toshkeramika", 0x9d9587, 3f, 0.48f,
+    tuning = MaterialTuning(profile = 6f, variation = .62f, wear = .22f, dirt = .18f)),
+  MATTE_PORCELAIN("matte_porcelain", "Mat porcelan", 0xd8d4cb, 3f, 0.34f,
+    tuning = MaterialTuning(reflectance = .46f, profile = 6f, variation = .42f,
+      wear = .12f, dirt = .10f)),
+  ROUGHCAST("roughcast", "Dag‘al suvoq", 0xa99e8e, 0f, 0.94f,
+    tuning = MaterialTuning(profile = 7f, variation = .88f, wear = .38f, dirt = .30f)),
+  EXPOSED_AGGREGATE("exposed_aggregate", "Ochiq shag‘alli beton", 0x8e8a7e, 0f, 0.78f,
+    tuning = MaterialTuning(profile = 7f, variation = .98f, wear = .32f, dirt = .28f)),
+  STUCCO("stucco", "Stukko", 0xd1c3ad, 0f, 0.86f,
+    tuning = MaterialTuning(profile = 7f, variation = .54f, wear = .30f, dirt = .24f)),
+  SCREED("screed", "Qora pol qorishmasi", 0x817d78, 0f, 0.80f,
+    tuning = MaterialTuning(profile = 7f, variation = .46f, wear = .36f, dirt = .30f)),
+  LIME_PLASTER("lime_plaster", "Ohakli suvoq", 0xd6cfbf, 0f, 0.90f,
+    tuning = MaterialTuning(profile = 7f, variation = .30f, wear = .42f, dirt = .28f)),
+  POLISHED_CONCRETE("polished_concrete", "Silliqlangan beton", 0x9c9b96, 0f, 0.34f,
+    tuning = MaterialTuning(reflectance = .46f, clearCoat = .06f, profile = 7f,
+      variation = .64f, wear = .20f, dirt = .16f)),
+  EPDM("epdm", "EPDM rezina", 0x242a2c, 0f, 0.82f,
+    tuning = MaterialTuning(profile = 9f, variation = .54f, wear = .22f, dirt = .20f)),
+  NEOPRENE("neoprene", "Neopren", 0x1f2529, 0f, 0.76f,
+    tuning = MaterialTuning(profile = 9f, variation = .72f, wear = .26f, dirt = .22f)),
+  SILICONE("silicone", "Silikon", 0xb8b9b2, 0f, 0.54f,
+    tuning = MaterialTuning(reflectance = .42f, clearCoat = .08f, profile = 9f,
+      variation = .32f, wear = .16f, dirt = .12f)),
+  LATEX("latex", "Lateks", 0xd4b5a4, 0f, 0.40f,
+    tuning = MaterialTuning(reflectance = .44f, clearCoat = .12f, profile = 9f,
+      variation = .26f, wear = .18f, dirt = .14f)),
+  TIRE_RUBBER("tire_rubber", "Shina rezinasi", 0x1b1d1e, 0f, 0.92f,
+    tuning = MaterialTuning(profile = 9f, variation = .98f, wear = .42f, dirt = .34f)),
+  CORK_RUBBER("cork_rubber", "Probka-rezina", 0x665044, 0f, 0.88f,
+    tuning = MaterialTuning(profile = 9f, variation = .82f, wear = .34f, dirt = .28f)),
+  TPR("tpr", "Termoplastik rezina", 0x4c5559, 0f, 0.70f,
+    tuning = MaterialTuning(profile = 9f, variation = .66f, wear = .24f, dirt = .18f)),
+  FOAM_RUBBER("foam_rubber", "Ko‘pik rezina", 0x9f9184, 0f, 0.98f,
+    tuning = MaterialTuning(profile = 9f, variation = .90f, wear = .38f, dirt = .30f)),
+  SOFT_TOUCH("soft_touch", "Soft-touch qoplama", 0x34383a, 0f, 0.62f,
+    tuning = MaterialTuning(reflectance = .34f, clearCoat = .03f, profile = 9f,
+      variation = .48f, wear = .30f, dirt = .24f)),
   GLASS("glass", "Shaffof shisha", 0xafceda, 0f, 0f, optical = OpticalSurface.GLASS),
+  TINTED_GLASS("tinted_glass", "Rangli shisha", 0x718795, 0f, 0f, optical = OpticalSurface.TINTED_GLASS),
+  LOW_E_GLASS("low_e_glass", "Low-E energiya tejamkor shisha", 0x9eb7b3, 0f, 0f,
+    optical = OpticalSurface.LOW_E_GLASS),
+  BRONZE_GLASS("bronze_glass", "Bronza rangli shisha", 0x9b7358, 0f, 0f,
+    optical = OpticalSurface.BRONZE_GLASS),
+  BLUE_GLASS("blue_glass", "Moviy shisha", 0x5f9eb4, 0f, 0f, optical = OpticalSurface.BLUE_GLASS),
+  SMOKE_GLASS("smoke_glass", "Tutunrang shisha", 0x545b61, 0f, 0f,
+    optical = OpticalSurface.SMOKE_GLASS),
+  LAMINATED_GLASS("laminated_glass", "Laminatsiyalangan shisha", 0xb7d1d0, 0f, 0f,
+    optical = OpticalSurface.LAMINATED_GLASS),
+  WIRED_GLASS("wired_glass", "Armaturalangan shisha", 0x9ba5a4, 0f, 0f,
+    optical = OpticalSurface.WIRED_GLASS),
   FROSTED("frosted", "Xira shisha", 0xc2d7d9, 0f, 0f, optical = OpticalSurface.FROSTED_GLASS),
+  GRASS("grass", "Maysazor", 0x4f8a3a, 0f, 0.96f,
+    tuning = MaterialTuning(profile = 10f, variation = .74f, wear = .10f, dirt = .18f)),
   WATER("water", "Suv", 0x468da2, 0f, 0f, optical = OpticalSurface.WATER);
+
 
   fun texturePath(map: String) = "assets/visualization/materials/${id}_$map.jpg"
 
   override val group get() = when {
     optical != null -> "Suv va shisha"
-    id in setOf("oak", "walnut") -> "Yog‘och"
-    id in setOf("fabric") -> "Tekstil"
+    id == "grass" -> "Tashqi muhit"
+    tuning.profile == 1f || id in setOf("oak", "walnut", "dark_oak", "painted_wood") -> "Yog‘och"
+    tuning.profile in setOf(4f, 5f) || id in setOf("fabric", "leather", "velvet") -> "Tekstil va teri"
+    tuning.profile == 6f || id in setOf("ceramic", "porcelain") -> "Keramika"
+    tuning.profile == 7f -> "Beton va suvoq"
+    tuning.profile == 8f -> "Plastik va bo‘yoq"
+    tuning.profile == 9f -> "Rezina"
     metallic > 0f -> "Metall"
-    else -> "Tosh va qoplama"
+    else -> "Tosh"
   }
 
   companion object {
@@ -115,6 +315,8 @@ internal enum class ViewportMaterial(
         put("title", it.title)
         put("swatch", it.swatch)
         put("group", it.group)
+        put("procedural", it.textureMeters == null && it.optical == null)
+        put("profile", it.tuning.profile.toInt())
         if (it.textureMeters != null) put("preview", it.texturePath("color"))
       }
     } + custom.values.map { it.toCatalogMap() })
@@ -130,6 +332,10 @@ internal enum class ViewportMaterial(
       clearCoat: Float,
       emission: Float,
       pattern: Float = 0f,
+      profile: Float = 0f,
+      variation: Float = 0.5f,
+      wear: Float = 0.18f,
+      dirt: Float = 0.12f,
     ): CustomMaterialDefinition {
       val cleanName = name.trim().ifEmpty { "Yangi material" }.take(48)
       val id = "custom_${System.currentTimeMillis()}_${cleanName.lowercase(Locale.ROOT)
@@ -145,6 +351,10 @@ internal enum class ViewportMaterial(
           reflectance = reflectance.coerceIn(0f, 1f),
           clearCoat = clearCoat.coerceIn(0f, 1f),
           emission = emission.coerceIn(0f, 2f),
+          profile = profile.coerceIn(0f, 10f),
+          variation = variation.coerceIn(0.05f, 1f),
+          wear = wear.coerceIn(0f, 1f),
+          dirt = dirt.coerceIn(0f, 1f),
         ),
       )
       custom[id] = value
@@ -264,6 +474,7 @@ internal enum class ViewportMaterial(
         .targetApi(MaterialBuilder.TargetApi.OPENGL)
         .optimization(MaterialBuilder.Optimization.PERFORMANCE)
         .uniformParameter(MaterialBuilder.UniformType.FLOAT3, "finish")
+        .uniformParameter(MaterialBuilder.UniformType.FLOAT4, "preview")
       if (scanned) {
         for (map in listOf("colorMap", "normalMap", "armMap")) {
           builder.samplerParameter(
@@ -279,6 +490,7 @@ internal enum class ViewportMaterial(
           .uniformParameter(MaterialBuilder.UniformType.FLOAT, "metallic")
           .uniformParameter(MaterialBuilder.UniformType.FLOAT, "pattern")
           .uniformParameter(MaterialBuilder.UniformType.FLOAT4, "materialTuning")
+          .uniformParameter(MaterialBuilder.UniformType.FLOAT4, "procedural")
       }
       return builder.material(if (scanned) SCANNED_SHADER else PBR_SHADER).build(featureLevel)
     }
@@ -304,6 +516,8 @@ internal data class CustomMaterialDefinition(
     "swatch" to swatch,
     "group" to group,
     "custom" to true,
+    "procedural" to true,
+    "profile" to tuning.profile.toInt(),
   )
 
   fun toJson() = JSONObject().apply {
@@ -313,6 +527,10 @@ internal data class CustomMaterialDefinition(
     put("reflectance", tuning.reflectance.toDouble())
     put("clearCoat", tuning.clearCoat.toDouble())
     put("emission", tuning.emission.toDouble())
+    put("profile", tuning.profile.toDouble())
+    put("variation", tuning.variation.toDouble())
+    put("wear", tuning.wear.toDouble())
+    put("dirt", tuning.dirt.toDouble())
   }
 
   companion object {
@@ -330,6 +548,10 @@ internal data class CustomMaterialDefinition(
           reflectance = json.optDouble("reflectance", 0.5).toFloat().coerceIn(0f, 1f),
           clearCoat = json.optDouble("clearCoat", 0.0).toFloat().coerceIn(0f, 1f),
           emission = json.optDouble("emission", 0.0).toFloat().coerceIn(0f, 2f),
+          profile = json.optDouble("profile", 0.0).toFloat().coerceIn(0f, 10f),
+          variation = json.optDouble("variation", 0.5).toFloat().coerceIn(0.05f, 1f),
+          wear = json.optDouble("wear", 0.18).toFloat().coerceIn(0f, 1f),
+          dirt = json.optDouble("dirt", 0.12).toFloat().coerceIn(0f, 1f),
         ),
       )
     }
@@ -340,10 +562,13 @@ internal data class MaterialFinish(
   val scale: Float = 1f,
   val relief: Float = 1f,
   val roughness: Float = 0f,
+  val wear: Float = 0f,
+  val dirt: Float = 0f,
 ) {
   companion object {
-    fun from(scale: Number?, relief: Number?, roughness: Number?) = MaterialFinish(
+    fun from(scale: Number?, relief: Number?, roughness: Number?, wear: Number? = null, dirt: Number? = null) = MaterialFinish(
       scale.sanitized(1f, .25f, 4f), relief.sanitized(1f, 0f, 2f), roughness.sanitized(0f, -.4f, .4f),
+      wear.sanitized(0f, 0f, 1f), dirt.sanitized(0f, 0f, 1f),
     )
 
     private fun Number?.sanitized(default: Float, min: Float, max: Float): Float =
@@ -376,7 +601,26 @@ internal class VisualizationMaterialLibrary(
   }
 
   fun release(instance: MaterialInstance, preset: MaterialDefinition, finish: MaterialFinish) {
-    if (preset.optical == null && finish != MaterialFinish()) engine.destroyMaterialInstance(instance)
+    if (preset.optical == null && defaults[preset] !== instance) engine.destroyMaterialInstance(instance)
+  }
+
+  fun previewInstance(preset: MaterialDefinition, finish: MaterialFinish): MaterialInstance? {
+    // Preview instances must never be shared with an already-rendered surface:
+    // the reveal animation changes a uniform every frame.
+    if (preset.optical != null) return instance(preset, finish)
+    return createInstance(preset, finish)
+  }
+
+  fun releasePreview(instance: MaterialInstance, preset: MaterialDefinition) {
+    if (preset.optical == null) engine.destroyMaterialInstance(instance)
+  }
+
+  fun setPreview(instance: MaterialInstance, progress: Float, seed: Float, active: Boolean) {
+    if (instance.material.hasParameter("preview")) {
+      instance.setParameter(
+        "preview", progress.coerceIn(0f, 1f), seed, if (active) 1f else 0f, 0f,
+      )
+    }
   }
 
   private fun createInstance(preset: MaterialDefinition, finish: MaterialFinish): MaterialInstance? {
@@ -400,6 +644,14 @@ internal class VisualizationMaterialLibrary(
         preset.tuning.emission,
         preset.tuning.opacity,
       )
+      setParameter(
+        "procedural",
+        preset.tuning.profile,
+        preset.tuning.variation,
+        (preset.tuning.wear + finish.wear).coerceIn(0f, 1f),
+        (preset.tuning.dirt + finish.dirt).coerceIn(0f, 1f),
+      )
+      setParameter("preview", 1f, 0f, 0f, 0f)
       setFinish(finish)
     }
   }
@@ -427,6 +679,7 @@ internal class VisualizationMaterialLibrary(
       setParameter("normalMap", pack.normal, sampler)
       setParameter("armMap", pack.arm, sampler)
       setParameter("meters", checkNotNull(preset.textureMeters))
+      setParameter("preview", 1f, 0f, 0f, 0f)
       setFinish(finish)
     }
   }
@@ -504,6 +757,16 @@ internal class VisualizationMaterialLibrary(
 }
 
 private const val SCANNED_SHADER = """
+  float previewReveal(out float edge) {
+    float previewOn = materialParams.preview.z;
+    float progress = materialParams.preview.x;
+    if (previewOn < 0.5 || progress >= 0.999) { edge = 0.0; return 1.0; }
+    highp float3 wp = getUserWorldPosition();
+    float field = fract(dot(wp, float3(0.173, 0.127, 0.219)) + materialParams.preview.y);
+    float reveal = 1.0 - smoothstep(progress - 0.18, progress + 0.025, field);
+    edge = exp(-abs(field - progress) * 30.0) * (1.0 - smoothstep(0.84, 1.0, progress));
+    return reveal;
+  }
   float2 normalSlope(float3 normalSample) {
     float3 n = normalSample * 2.0 - 1.0;
     // Preserve the average slope of distant detail instead of normalizing the mip texel first.
@@ -563,6 +826,9 @@ private const val SCANNED_SHADER = """
     highp float2 slabFw = fwidth(wp.xz / 14.0);
     float slabFade = (1.0 - smoothstep(0.12, 0.45, max(slabFw.x, slabFw.y))) * smoothstep(0.65, 0.90, abs(n.y));
     float slabSeam = (1.0 - smoothstep(0.008, 0.024 + max(slabFw.x, slabFw.y), min(slabEdge.x, slabEdge.y))) * slabFade;
+    float previewEdge;
+    float preview = previewReveal(previewEdge);
+    color = mix(color * 0.32 + float3(0.018, 0.055, 0.052), color, preview);
 
     material.normal = normalize(float3(dot(slope * 1.45, frame[0]), dot(slope * 1.45, frame[1]), 1.0));
     prepareMaterial(material);
@@ -572,11 +838,22 @@ private const val SCANNED_SHADER = """
     float baseRough = max(arm.g, 0.68);
     material.roughness = clamp(baseRough * (1.08 - 0.12 * macro) + 0.10 * slabSeam + materialParams.finish.z, 0.45, 1.0);
     material.reflectance = mix(0.24, 0.12, slabSeam);
-    material.metallic = arm.b;
+    material.metallic = arm.b * preview;
+    material.emissive = float4(float3(0.02, 0.11, 0.09) * previewEdge, 0.0);
   }
 """
 
 private const val PBR_SHADER = """
+  float previewReveal(out float edge) {
+    float previewOn = materialParams.preview.z;
+    float progress = materialParams.preview.x;
+    if (previewOn < 0.5 || progress >= 0.999) { edge = 0.0; return 1.0; }
+    highp float3 wp = getUserWorldPosition();
+    float field = fract(dot(wp, float3(0.173, 0.127, 0.219)) + materialParams.preview.y);
+    float reveal = 1.0 - smoothstep(progress - 0.18, progress + 0.025, field);
+    edge = exp(-abs(field - progress) * 30.0) * (1.0 - smoothstep(0.84, 1.0, progress));
+    return reveal;
+  }
   highp float hashCell(highp float2 p) {
     highp float3 q = fract(p.xyx * 0.1031);
     q += dot(q, q.yzx + 33.33);
@@ -590,34 +867,111 @@ private const val PBR_SHADER = """
                       mix(hashCell(i + float2(0, 1)), hashCell(i + float2(1, 1)), f.x), f.y);
     return mix(value, 0.5, smoothstep(0.25, 0.85, length(fwidth(p))));
   }
-  float2 surfacePattern(highp float2 p) {
-    float kind = materialParams.pattern;
-    float fine = grain(p * 105.0);
-    if (kind < 0.5) {
-      float mottling = grain(p * 4.0) * 0.13 + fine * 0.18;
-      return float2(0.84 + mottling, (fine - 0.5) * 0.0016);
-    }
-    if (kind < 1.5) {
-      highp float rings = p.x * 73.0 + grain(p * float2(8.0, 1.7)) * 7.5;
-      float ring = cos(rings) * (1.0 - smoothstep(0.7, 2.5, fwidth(rings)));
-      float fibers = grain(p * float2(320.0, 5.0));
-      return float2(0.92 + 0.14 * ring + 0.13 * (fibers - 0.5), ring * 0.00048);
-    }
-    if (kind < 2.5) {
-      float clasts = grain(p * 22.0);
-      return float2(0.8 + 0.23 * grain(p * 2.3) + 0.14 * clasts, (clasts - 0.5) * 0.004);
-    }
-    if (kind < 3.5) {
-      highp float2 tile = p * 2.0;
+  float fbm(highp float2 p) {
+    float value = 0.0;
+    value += grain(p) * 0.50;
+    p = p * 2.03 + float2(17.1, 9.2);
+    value += grain(p) * 0.25;
+    p = p * 2.01 + float2(4.7, 23.4);
+    value += grain(p) * 0.125;
+    p = p * 2.07 + float2(31.8, 6.4);
+    value += grain(p) * 0.0625;
+    return value / 0.9375;
+  }
+  float4 surfacePattern(highp float2 p, float profile, float variation) {
+    p += float2(variation * 13.7, variation * 29.1);
+    float fine = grain(p * 105.0 + variation * 7.0);
+    float macro = fbm(p * (2.0 + variation * 2.5));
+    float tone = 0.88;
+    float height = 0.0;
+    float roughDelta = 0.0;
+    float metalDelta = 0.0;
+
+    // 1: directional wood with rings, fibers and subtle knots.
+    if (profile < 1.5) {
+      highp float rings = p.x * (15.0 + variation * 10.0) + fbm(p * float2(2.4, 0.7)) * 7.0;
+      float ring = cos(rings) * (1.0 - smoothstep(0.8, 2.2, fwidth(rings)));
+      float fibers = grain(p * float2(190.0, 3.2));
+      float knot = smoothstep(0.56, 0.82, grain(p * float2(3.0, 10.0)));
+      tone = 0.90 + 0.12 * ring + 0.09 * (fibers - 0.5) - knot * 0.10;
+      height = ring * 0.0022 + (fibers - 0.5) * 0.0007;
+      roughDelta = 0.02 + knot * 0.06;
+    // 2: marble, granite and terrazzo families.
+    } else if (profile < 2.5) {
+      float veins = abs(sin(p.x * (4.0 + variation * 3.0) + p.y * 2.1 + macro * 4.0));
+      veins = 1.0 - smoothstep(0.76, 0.97, veins);
+      float clasts = grain(p * (18.0 + variation * 18.0));
+      tone = 0.79 + 0.17 * macro + 0.08 * clasts - 0.12 * veins;
+      height = (clasts - 0.5) * 0.003 + veins * 0.0012;
+      roughDelta = veins * 0.08;
+    // 3: anisotropic metal, scratches and oxidation/dust.
+    } else if (profile < 3.5) {
+      float brush = grain(p * float2(260.0 + variation * 180.0, 2.4));
+      float scratches = smoothstep(0.50, 0.72, grain(p * float2(22.0, 180.0)));
+      float oxidation = smoothstep(0.62, 0.88, fbm(p * 1.6));
+      tone = 0.93 + 0.10 * (brush - 0.5) - oxidation * 0.16 + scratches * 0.025;
+      height = (brush - 0.5) * 0.00055 + scratches * 0.0008;
+      roughDelta = 0.04 + oxidation * 0.22;
+      metalDelta = -oxidation * 0.16;
+    // 4: woven textile, including velvet-like dense fibers.
+    } else if (profile < 4.5) {
+      float warp = grain(p * float2(210.0 + variation * 120.0, 4.0));
+      float weft = grain(p.yx * float2(190.0 + variation * 100.0, 4.0));
+      float weave = 0.55 * warp + 0.45 * weft;
+      tone = 0.91 + (weave - 0.5) * 0.18 + (macro - 0.5) * 0.08;
+      height = (weave - 0.5) * 0.0024;
+      roughDelta = 0.04;
+    // 5: porous leather grain with broad tonal variation.
+    } else if (profile < 5.5) {
+      float pebble = fbm(p * (20.0 + variation * 18.0));
+      float pores = grain(p * 260.0);
+      tone = 0.84 + 0.16 * pebble + 0.05 * (pores - 0.5);
+      height = (pebble - 0.5) * 0.004 + (pores - 0.5) * 0.0008;
+      roughDelta = 0.06 + pores * 0.03;
+    // 6: glazed ceramic/tile with real grout recesses and glaze variation.
+    } else if (profile < 6.5) {
+      highp float2 tile = p * (2.0 + variation * 2.0);
       highp float2 edge = 0.5 - abs(fract(tile) - 0.5);
       float aa = max(0.004, min(0.25, length(fwidth(tile))));
       float grout = 1.0 - smoothstep(0.004, 0.009 + aa, min(edge.x, edge.y));
       grout *= 1.0 - smoothstep(0.09, 0.45, aa);
       float tileTone = mix(hashCell(floor(tile)), 0.5, smoothstep(0.08, 0.38, aa));
-      return float2(0.96 + (tileTone - 0.5) * 0.08 - grout * 0.48, -grout * 0.002);
+      tone = 0.97 + (tileTone - 0.5) * 0.08 - grout * 0.48;
+      height = -grout * 0.006 + (tileTone - 0.5) * 0.0005;
+      roughDelta = grout * 0.16;
+    // 7: concrete, plaster and asphalt macro pores.
+    } else if (profile < 7.5) {
+      float pores = grain(p * (65.0 + variation * 80.0));
+      float cracks = smoothstep(0.68, 0.86, abs(sin(p.x * 6.0 + fbm(p * 2.5) * 4.0) *
+        cos(p.y * 5.0 + fbm(p.yx * 2.2) * 3.0)));
+      tone = 0.78 + 0.20 * macro + 0.06 * (pores - 0.5) - cracks * 0.08;
+      height = (pores - 0.5) * 0.0025 - cracks * 0.0012;
+      roughDelta = 0.05 + cracks * 0.12;
+    // 8: painted/coated surfaces with chips and a softly worn clear layer.
+    } else if (profile < 8.5) {
+      float chips = smoothstep(0.58, 0.80, fbm(p * (3.0 + variation * 3.0)));
+      float orangePeel = grain(p * 120.0);
+      tone = 0.95 + (macro - 0.5) * 0.10 - chips * 0.18 + (orangePeel - 0.5) * 0.025;
+      height = (orangePeel - 0.5) * 0.0012 - chips * 0.0018;
+      roughDelta = 0.02 + chips * 0.18;
+    // 10: living lawn surface — fine blade streaks, soft soil variation and a
+    // deliberately matte response so a selected slab can become a believable
+    // outdoor meadow base without looking like a flat green paint bucket.
+    } else if (profile < 10.5) {
+      float bladeBands = sin(p.x * (48.0 + variation * 34.0) + fbm(p * 2.3) * 4.0);
+      float blades = smoothstep(0.12, 0.88, bladeBands * 0.5 + 0.5);
+      float soil = fbm(p * (6.0 + variation * 4.0));
+      tone = 0.74 + 0.20 * blades + 0.10 * soil;
+      height = (blades - 0.5) * 0.0022 + (soil - 0.5) * 0.0012;
+      roughDelta = 0.04 + (1.0 - blades) * 0.04;
+    // 9: fine matte rubber micrograin.
+    } else {
+      float micro = grain(p * (240.0 + variation * 120.0));
+      tone = 0.88 + 0.10 * macro + 0.05 * (micro - 0.5);
+      height = (micro - 0.5) * 0.0015;
+      roughDelta = 0.06;
     }
-    float brush = grain(p * float2(320.0, 3.0));
-    return float2(0.92 + brush * 0.13, (brush - 0.5) * 0.00024);
+    return float4(tone, height, roughDelta, metalDelta);
   }
   void material(inout MaterialInputs material) {
     highp float3 p = getUserWorldPosition();
@@ -625,9 +979,17 @@ private const val PBR_SHADER = """
     highp float3 n = getWorldGeometricNormalVector();
     float3 w = pow(abs(n), float3(6.0));
     w /= max(w.x + w.y + w.z, 0.0001);
-    float2 pattern = surfacePattern(uvw.zy) * w.x
-                   + surfacePattern(uvw.xz) * w.y
-                   + surfacePattern(uvw.xy) * w.z;
+    float profile = materialParams.procedural.x;
+    if (profile < 0.5) {
+      profile = materialParams.pattern < 0.5 ? 7.0 :
+        (materialParams.pattern < 1.5 ? 1.0 :
+        (materialParams.pattern < 2.5 ? 2.0 :
+        (materialParams.pattern < 3.5 ? 6.0 : 3.0)));
+    }
+    float variation = clamp(materialParams.procedural.y, 0.05, 1.0);
+    float4 pattern = surfacePattern(uvw.zy, profile, variation) * w.x
+                   + surfacePattern(uvw.xz, profile, variation) * w.y
+                   + surfacePattern(uvw.xy, profile, variation) * w.z;
     highp float3 dx = dFdx(p);
     highp float3 dy = dFdy(p);
     highp float3 tx = cross(dy, n);
@@ -640,13 +1002,29 @@ private const val PBR_SHADER = """
     float3x3 frame = getWorldTangentFrame();
     material.normal = normalize(float3(-dot(gradient, frame[0]), -dot(gradient, frame[1]), 1.0));
     prepareMaterial(material);
-    material.baseColor = float4(materialParams.albedo * pattern.x, 1.0);
-    material.roughness = clamp(materialParams.roughness + materialParams.finish.z +
-      (1.0 - pattern.x) * 0.13, 0.05, 1.0);
-    material.metallic = materialParams.metallic;
+    float weather = fbm(uvw.xz * 0.55 + uvw.xy * 0.21 + variation * 5.0);
+    float cavity = 1.0 - smoothstep(0.38, 0.62, pattern.y * 35.0 + 0.5);
+    float wearMask = smoothstep(0.54, 0.82, weather) * materialParams.procedural.z;
+    float dirtMask = clamp((1.0 - weather) * materialParams.procedural.w +
+      cavity * materialParams.procedural.w * 0.35, 0.0, 1.0);
+    float tone = clamp(pattern.x * (1.0 - dirtMask * 0.22) + wearMask * 0.08, 0.16, 1.35);
+    material.baseColor = float4(materialParams.albedo * tone, materialParams.materialTuning.w);
+    material.ambientOcclusion = clamp(1.0 - dirtMask * 0.22 - cavity * 0.06, 0.52, 1.0);
+    material.roughness = clamp(materialParams.roughness + materialParams.finish.z + pattern.z +
+      (1.0 - pattern.x) * 0.13 + dirtMask * 0.16 - wearMask * 0.04, 0.05, 1.0);
+    material.metallic = clamp(materialParams.metallic + pattern.w + wearMask * 0.04, 0.0, 1.0);
     material.reflectance = materialParams.materialTuning.x;
     material.clearCoat = materialParams.materialTuning.y;
-    material.clearCoatRoughness = clamp(materialParams.roughness + 0.08, 0.05, 1.0);
+    material.clearCoatRoughness = clamp(materialParams.roughness + pattern.z + 0.08, 0.05, 1.0);
     material.emissive = float4(materialParams.albedo * materialParams.materialTuning.z, 0.0);
+    float previewEdge;
+    float preview = previewReveal(previewEdge);
+    material.baseColor = float4(
+      mix(materialParams.albedo * float3(0.18, 0.30, 0.28), material.baseColor.rgb, preview),
+      material.baseColor.a
+    );
+    material.roughness = mix(0.96, material.roughness, preview);
+    material.metallic *= preview;
+    material.emissive += float4(float3(0.02, 0.11, 0.09) * previewEdge, 0.0);
   }
 """

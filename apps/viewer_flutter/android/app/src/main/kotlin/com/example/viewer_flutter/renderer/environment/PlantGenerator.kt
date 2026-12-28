@@ -1,6 +1,7 @@
 package com.example.viewer_flutter.renderer.environment
 
 import kotlin.math.cos
+import kotlin.math.PI
 import kotlin.math.sin
 import kotlin.math.sqrt
 import kotlin.random.Random
@@ -12,7 +13,12 @@ internal enum class TreeFamily(val id: String) {
   PINE("pine"),
   CYPRESS("cypress"),
   BIRCH("birch"),
-  MAPLE("maple");
+  MAPLE("maple"),
+  SPRUCE("spruce"),
+  CEDAR("cedar"),
+  WILLOW("willow"),
+  ACACIA("acacia"),
+  PALM("palm");
 
   companion object {
     fun fromId(id: String?): TreeFamily =
@@ -26,6 +32,11 @@ internal enum class PlantForm(val family: TreeFamily) {
   CYPRESS(TreeFamily.CYPRESS),
   BIRCH(TreeFamily.BIRCH),
   MAPLE(TreeFamily.MAPLE),
+  SPRUCE(TreeFamily.SPRUCE),
+  CEDAR(TreeFamily.CEDAR),
+  WILLOW(TreeFamily.WILLOW),
+  ACACIA(TreeFamily.ACACIA),
+  PALM(TreeFamily.PALM),
   SHRUB(TreeFamily.MIXED),
 }
 
@@ -50,13 +61,21 @@ internal class PlantGenerator(
   val foliage = FoliageMeshAccumulator()
   private val random = Random(728 + form.ordinal * 97 + variant * 31)
   private val shrub = form == PlantForm.SHRUB
-  private val conifer = form == PlantForm.PINE || form == PlantForm.CYPRESS
+  private val conifer = form == PlantForm.PINE || form == PlantForm.CYPRESS ||
+    form == PlantForm.SPRUCE || form == PlantForm.CEDAR
   private val birch = form == PlantForm.BIRCH
   private val maple = form == PlantForm.MAPLE
+  private val willow = form == PlantForm.WILLOW
+  private val acacia = form == PlantForm.ACACIA
+  private val palm = form == PlantForm.PALM
   private val unit = when (form) {
     PlantForm.SHRUB -> .40f
     PlantForm.CYPRESS -> .70f
     PlantForm.BIRCH -> .88f
+    PlantForm.SPRUCE -> .94f
+    PlantForm.CEDAR -> 1.08f
+    PlantForm.WILLOW -> .96f
+    PlantForm.PALM -> 1.08f
     else -> 1f
   }
   private val barkColor = when (form) {
@@ -65,6 +84,11 @@ internal class PlantGenerator(
     PlantForm.CYPRESS -> Triple(.145f, .112f, .082f)
     PlantForm.BIRCH -> Triple(.720f, .705f, .675f)
     PlantForm.MAPLE -> Triple(.225f, .195f, .165f)
+    PlantForm.SPRUCE -> Triple(.145f, .092f, .050f)
+    PlantForm.CEDAR -> Triple(.205f, .135f, .075f)
+    PlantForm.WILLOW -> Triple(.265f, .205f, .125f)
+    PlantForm.ACACIA -> Triple(.185f, .112f, .052f)
+    PlantForm.PALM -> Triple(.310f, .185f, .082f)
     PlantForm.SHRUB -> Triple(.145f, .098f, .056f)
   }
 
@@ -81,6 +105,13 @@ internal class PlantGenerator(
   }
 
   fun generate() {
+    // Outer grove instances are already distance-culled by placement.  Keep their silhouette
+    // volumetric (crossed cards, not a single billboard) but reduce the prototype to ~30-45 tris
+    // so a 2,000-tree meadow remains viable on mobile GPUs.  Hero rows keep the full botanical mesh.
+    if (lowDetail) {
+      generateLowDetail()
+      return
+    }
     val count = when (form) {
       PlantForm.SHRUB -> 6 + (variant % 2)
       PlantForm.OAK -> 9 + (variant % 3)
@@ -88,6 +119,11 @@ internal class PlantGenerator(
       PlantForm.CYPRESS -> 12 + (variant % 2)
       PlantForm.BIRCH -> 11 + (variant % 2)
       PlantForm.MAPLE -> 11 + (variant % 3)
+      PlantForm.SPRUCE -> 14 + (variant % 3)
+      PlantForm.CEDAR -> 12 + (variant % 3)
+      PlantForm.WILLOW -> 10 + (variant % 3)
+      PlantForm.ACACIA -> 10 + (variant % 3)
+      PlantForm.PALM -> 9 + (variant % 2)
     }
     val swayPhase = variant * 1.85f
     val curveAmp = when (variant % 3) {
@@ -113,6 +149,11 @@ internal class PlantGenerator(
         PlantForm.CYPRESS -> .40f + t * (4.75f + variant * .22f)
         PlantForm.BIRCH -> 1.25f + t * (4.65f + variant * .24f)
         PlantForm.MAPLE -> 1.28f + t * (4.05f + variant * .20f)
+        PlantForm.SPRUCE -> .72f + t * (5.15f + variant * .26f)
+        PlantForm.CEDAR -> .90f + t * (5.35f + variant * .26f)
+        PlantForm.WILLOW -> 1.10f + t * (4.25f + variant * .22f)
+        PlantForm.ACACIA -> 1.20f + t * (4.15f + variant * .22f)
+        PlantForm.PALM -> .55f + t * (5.35f + variant * .30f)
       }
       if (!shrub) {
         val joint = Node(
@@ -122,7 +163,10 @@ internal class PlantGenerator(
         )
         val base = when {
           birch -> .115f
+          palm -> .19f
           conifer -> .145f
+          willow -> .16f
+          acacia -> .17f
           maple -> .185f
           else -> .22f
         }
@@ -143,25 +187,38 @@ internal class PlantGenerator(
         PlantForm.CYPRESS -> .36f * sin(t * 3.14f) + .08f
         PlantForm.BIRCH -> (0.98f * sqrt(1f - t * 0.80f) + 0.14f) * spreadBias
         PlantForm.MAPLE -> (1.18f * sin(0.28f + t * 2.55f) + 0.16f) * spreadBias
+        PlantForm.SPRUCE -> 1.28f * (1f - t * 0.88f) * spreadBias
+        PlantForm.CEDAR -> (1.12f * sqrt(1f - t * 0.78f) + .20f) * spreadBias
+        PlantForm.WILLOW -> (1.24f * sqrt(1f - t * 0.68f) + .20f) * spreadBias
+        PlantForm.ACACIA -> (1.14f * sqrt(1f - t * 0.82f) + .16f) * spreadBias
+        PlantForm.PALM -> if (t < .70f) .045f else .55f * spreadBias
       } * (.80f + random.nextFloat() * .38f)
 
       val rise = when {
         conifer -> .08f + (if (form == PlantForm.CYPRESS) .22f else random.nextFloat() * .06f)
         birch -> unit * (.48f + random.nextFloat() * .42f) * (1f - t * .32f)
+        willow -> unit * (.42f + random.nextFloat() * .44f) * (1f - t * .16f)
+        palm -> .04f + random.nextFloat() * .045f
         else -> unit * (.58f + random.nextFloat() * .58f)
       }
-      val elbow = trunk.grow(angle, reach * .54f, rise * .58f)
-      val droop = if (birch) -reach * .08f else rise * .42f
-      val tip = elbow.grow(angle + (.14f + variant * .05f), reach * .46f, droop)
-      val branchAnchor = if (shrub) trunk else trunk.grow(angle, -0.025f, -0.02f)
-      stem(branchAnchor, elbow, .068f * unit, .044f * unit, if (lowDetail) 3 else 4)
-      stem(elbow, tip, .044f * unit, .024f * unit, 3)
-      fork(tip, angle, if (conifer) reach * .38f + .16f else .62f * unit)
+      if (!palm || t > .70f) {
+        val elbow = trunk.grow(angle, reach * .54f, rise * .58f)
+        val droop = when {
+          birch -> -reach * .08f
+          willow -> -reach * (.12f + t * .10f)
+          else -> rise * .42f
+        }
+        val tip = elbow.grow(angle + (.14f + variant * .05f), reach * .46f, droop)
+        val branchAnchor = if (shrub) trunk else trunk.grow(angle, -0.025f, -0.02f)
+        stem(branchAnchor, elbow, .068f * unit, .044f * unit, if (lowDetail) 3 else 4)
+        stem(elbow, tip, .044f * unit, .024f * unit, 3)
+        fork(tip, angle, if (conifer) reach * .38f + .16f else if (palm) .72f * unit else .62f * unit)
+      }
     }
 
     // Secondary co-dominant leader fork on broadleaved variants 1 & 2 breaks single-axis symmetry.
     val forkOrigin = splitNode
-    if (forkOrigin != null && !conifer && !shrub) {
+    if (forkOrigin != null && !conifer && !shrub && !palm) {
       val forkAngle = swayPhase + 2.4f + variant * 1.1f
       var sec: Node = forkOrigin
       for (s in 0 until 4) {
@@ -180,18 +237,134 @@ internal class PlantGenerator(
     }
   }
 
+  private fun generateLowDetail() {
+    val height = when (form) {
+      PlantForm.PINE -> 5.70f
+      PlantForm.CYPRESS -> 5.35f
+      PlantForm.BIRCH -> 5.25f
+      PlantForm.SPRUCE -> 5.80f
+      PlantForm.CEDAR -> 6.00f
+      PlantForm.WILLOW -> 5.05f
+      PlantForm.ACACIA -> 4.95f
+      PlantForm.PALM -> 6.10f
+      else -> 5.15f
+    } * unit
+    val canopyWidth = when {
+      palm -> 1.25f * unit
+      form == PlantForm.CYPRESS -> .72f * unit
+      conifer -> 1.08f * unit
+      else -> 1.55f * unit
+    }
+    val trunkTop = Node(
+      (random.nextFloat() - .5f) * .10f * unit,
+      height * .72f,
+      (random.nextFloat() - .5f) * .10f * unit,
+    )
+    val crownTop = Node(trunkTop.x * .35f, height, trunkTop.z * .35f)
+    val trunkRadius = when {
+      palm -> .16f * unit
+      conifer -> .13f * unit
+      else -> .19f * unit
+    }
+    stem(Node(0f, 0f, 0f), trunkTop, trunkRadius, trunkRadius * .48f, 4)
+    stem(trunkTop, crownTop, trunkRadius * .48f, trunkRadius * .18f, 4)
+
+    val levels = when {
+      palm -> 1
+      conifer -> 3
+      else -> 2
+    }
+    val cards = if (palm) 6 else if (conifer) 3 else 4
+    repeat(levels) { level ->
+      val t = if (levels == 1) .78f else level.toFloat() / (levels - 1).toFloat()
+      val y = if (palm) height * .79f else height * (.46f + t * .25f)
+      val taper = if (conifer) 1f - t * .34f else .84f + t * .16f
+      val width = canopyWidth * taper
+      val cardHeight = if (palm) height * .34f else height * (if (conifer) .31f else .38f)
+      val lean = if (palm) height * .08f else height * (.018f + t * .035f)
+      repeat(cards) { card ->
+        val angle = card * (2f * PI.toFloat() / cards) + variant * .63f + level * .21f
+        val cx = sin(angle + 0.7f) * width * .08f
+        val cz = cos(angle + 0.7f) * width * .08f
+        lowDetailLeafCard(
+          cx = cx,
+          y = y,
+          cz = cz,
+          angle = angle,
+          width = width * (if (palm) .72f else .68f) * (.90f + random.nextFloat() * .18f),
+          height = cardHeight * (.90f + random.nextFloat() * .16f),
+          lean = lean * (.75f + random.nextFloat() * .45f),
+        )
+      }
+    }
+  }
+
+  private fun lowDetailLeafCard(
+    cx: Float,
+    y: Float,
+    cz: Float,
+    angle: Float,
+    width: Float,
+    height: Float,
+    lean: Float,
+  ) {
+    val palette = when (form) {
+      PlantForm.PINE -> Triple(.058f, .156f, .051f)
+      PlantForm.CYPRESS -> Triple(.048f, .142f, .056f)
+      PlantForm.BIRCH -> Triple(.152f, .308f, .052f)
+      PlantForm.MAPLE -> Triple(.134f, .276f, .042f)
+      PlantForm.OAK -> Triple(.118f, .262f, .045f)
+      PlantForm.SPRUCE -> Triple(.045f, .132f, .044f)
+      PlantForm.CEDAR -> Triple(.070f, .180f, .060f)
+      PlantForm.WILLOW -> Triple(.120f, .310f, .082f)
+      PlantForm.ACACIA -> Triple(.170f, .330f, .048f)
+      PlantForm.PALM -> Triple(.105f, .360f, .070f)
+      PlantForm.SHRUB -> Triple(.115f, .258f, .044f)
+    }
+    val shade = (.82f + random.nextFloat() * .30f) * (0.95f + variant * .045f)
+    val cr = palette.first * shade
+    val cg = palette.second * shade
+    val cb = palette.third * shade
+    val dx = cos(angle)
+    val dz = sin(angle)
+    val px = -dz
+    val pz = dx
+    val baseY = y - height * .42f
+    val topY = y + height * .54f
+    val leanX = dx * lean
+    val leanZ = dz * lean
+    val nx = dx
+    val nz = dz
+
+    fun vertex(x: Float, yy: Float, z: Float, weight: Float): Int = foliage.addVertex(
+      x, yy, z, nx, .82f, nz, 0f, 0f, cr, cg, cb, weight,
+    )
+    val bottom = vertex(cx, baseY, cz, .52f)
+    val left = vertex(cx + px * width, y, cz + pz * width, .76f)
+    val top = vertex(cx + leanX, topY, cz + leanZ, .98f)
+    val right = vertex(cx - px * width, y, cz - pz * width, .76f)
+    foliage.addTri(bottom, left, top)
+    foliage.addTri(bottom, top, right)
+  }
+
   private fun fork(base: Node, angle: Float, length: Float) {
-    val forks = if (lowDetail) 2 else if (conifer) 2 else 3
+    val forks = if (lowDetail) 2 else if (palm) 5 else if (conifer) 2 else 3
     repeat(forks) { i ->
       val a = angle + (i - (forks - 1) * .5f) * 1.05f + random.nextFloat() * .44f - .22f
       val rise = when {
         conifer -> .10f + random.nextFloat() * .20f
         birch -> length * (.02f + random.nextFloat() * .28f)
+        willow -> length * (-.12f + random.nextFloat() * .25f)
+        palm -> length * (.18f + random.nextFloat() * .26f)
         else -> length * (.18f + random.nextFloat() * .5f)
       }
       val tip = base.grow(a, length * (.66f + random.nextFloat() * .48f), rise)
       stem(base, tip, .020f * unit, .007f * unit, 3)
-      leafRosette(tip, a, if (conifer) .84f * unit else if (birch) .98f * unit else 1.12f * unit)
+      leafRosette(
+        tip,
+        a,
+        if (palm) 1.35f * unit else if (conifer) .84f * unit else if (birch) .98f * unit else 1.12f * unit,
+      )
     }
   }
 
@@ -207,6 +380,11 @@ internal class PlantGenerator(
       PlantForm.BIRCH -> Triple(.152f, .308f, .052f)
       PlantForm.MAPLE -> Triple(.134f, .276f, .042f)
       PlantForm.OAK -> Triple(.118f, .262f, .045f)
+      PlantForm.SPRUCE -> Triple(.045f, .132f, .044f)
+      PlantForm.CEDAR -> Triple(.070f, .180f, .060f)
+      PlantForm.WILLOW -> Triple(.120f, .310f, .082f)
+      PlantForm.ACACIA -> Triple(.170f, .330f, .048f)
+      PlantForm.PALM -> Triple(.105f, .360f, .070f)
       PlantForm.SHRUB -> Triple(.115f, .258f, .044f)
     }
     val red = baseR * shade
@@ -218,22 +396,30 @@ internal class PlantGenerator(
       lowDetail -> 4
       shrub -> 4
       conifer -> 5
-      else -> 6
+      palm -> 6
+      else -> 7
     }
     repeat(blades) { b ->
       val rot = baseAngle + b * (6.283185f / blades) + (random.nextFloat() - .5f) * .45f
-      val tiltUp = (.10f + random.nextFloat() * .32f) * size
+      val tiltUp = if (conifer || palm) {
+        (.10f + random.nextFloat() * .32f) * size
+      } else {
+        (-.03f + random.nextFloat() * .34f) * size
+      }
       val reach = (.10f + random.nextFloat() * .16f) * size
       val root = base.grow(rot, reach * 0.35f, (.04f + random.nextFloat() * .16f) * size)
-      val len = (.34f + random.nextFloat() * .20f) * size
+      val len = if (palm) (.52f + random.nextFloat() * .26f) * size
+      else (.34f + random.nextFloat() * .20f) * size
       val width = len * when {
+        palm -> .16f
         conifer -> .28f
-        birch -> .36f
-        else -> .46f
-      }
+        birch -> .34f
+        else -> .40f
+      } * (.82f + random.nextFloat() * .30f)
       val drop = (.04f + random.nextFloat() * .12f) * size
-      val mid = root.grow(rot, len * .52f, tiltUp * .65f + .08f * len)
-      val tip = root.grow(rot, len, tiltUp - drop)
+      val twist = (random.nextFloat() - .5f) * .22f
+      val mid = root.grow(rot + twist * .45f, len * .52f, tiltUp * .65f + .08f * len)
+      val tip = root.grow(rot + twist, len, tiltUp - drop)
       val nx = cos(rot) * .46f
       val nz = sin(rot) * .46f
       val light = (.80f + random.nextFloat() * .42f) * (0.85f + 0.15f * b / blades)

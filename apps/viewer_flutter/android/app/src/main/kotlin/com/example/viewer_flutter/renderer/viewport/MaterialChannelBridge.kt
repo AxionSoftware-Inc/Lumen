@@ -22,6 +22,8 @@ internal class MaterialChannelBridge(
     val touchController: VisualizationViewportTouchController
 
     fun applyMaterialChange(id: Int, preset: String?, finish: MaterialFinish? = null): Map<String, Any>?
+    fun previewMaterialChange(id: Int, preset: String?): Map<String, Any>?
+    fun cancelMaterialPreview()
     fun createCustomMaterial(
       name: String,
       swatch: Int,
@@ -30,6 +32,11 @@ internal class MaterialChannelBridge(
       reflectance: Float,
       clearCoat: Float,
       emission: Float,
+      pattern: Float,
+      profile: Float,
+      variation: Float,
+      wear: Float,
+      dirt: Float,
     ): Map<String, Any>?
   }
 
@@ -64,15 +71,45 @@ internal class MaterialChannelBridge(
           } else {
             result.success(host.createCustomMaterial(
               name, swatch, metallic, roughness, reflectance, clearCoat, emission,
+              call.argument<Number>("pattern")?.toFloat() ?: 0f,
+              call.argument<Number>("profile")?.toFloat() ?: 0f,
+              call.argument<Number>("variation")?.toFloat() ?: 0.5f,
+              call.argument<Number>("wear")?.toFloat() ?: 0.18f,
+              call.argument<Number>("dirt")?.toFloat() ?: 0.12f,
             ))
           }
         }
         "apply" -> {
           val id = call.argument<Int>("material")
           val settings = call.argument<Map<String, Number>>("finish")?.let {
-            MaterialFinish.from(it["scale"], it["relief"], it["roughness"])
+            MaterialFinish.from(it["scale"], it["relief"], it["roughness"], it["wear"], it["dirt"])
           }
           result.success(id?.let { host.applyMaterialChange(it, call.argument<String>("preset"), settings) })
+        }
+        "cancelPreview" -> {
+          host.cancelMaterialPreview()
+          result.success(null)
+        }
+        "preview" -> {
+          val preset = call.argument<String>("preset")
+          val x = call.argument<Double>("x")
+          val y = call.argument<Double>("y")
+          if (preset == null || x == null || y == null || !host.touchController.canDropMaterialPick() ||
+            x < 0 || x >= 1 || y < 0 || y >= 1 || !x.isFinite() || !y.isFinite()
+          ) {
+            host.cancelMaterialPreview()
+            result.success(null)
+          } else {
+            host.touchController.pickMaterial(
+              (x * host.viewportWidth).toInt(),
+              (y * host.viewportHeight).toInt(),
+              cancelled = { result.success(null) },
+            ) { selection ->
+              val id = selection?.get("id") as? Int
+              result.success(id?.let { host.previewMaterialChange(it, preset) }
+                ?: run { host.cancelMaterialPreview(); null })
+            }
+          }
         }
         "drop" -> {
           val preset = call.argument<String>("preset")

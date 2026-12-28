@@ -24,19 +24,26 @@ class ViewerProjectItem {
   final String? filePath;
   final LumenProject? project;
 
-  Map<String, Object> toCreationParams(ViewerAppSettings settings) =>
-      <String, Object>{
-        'scene': id,
-        'isExterior': isExterior,
-        'orbitMode': settings.orbitMode,
-        'orbitSensitivity': settings.orbitSensitivity,
-        'invertZoom': settings.invertZoom,
-        'invertHorizontalOrbit': settings.invertHorizontalOrbit,
-        'cameraFov': settings.cameraFov,
-        if (project != null) 'projectKey': project!.id,
-        if (assetPath != null) 'assetPath': assetPath!,
-        if (filePath != null) 'filePath': filePath!,
-      };
+  Map<String, Object> toCreationParams(ViewerAppSettings settings) {
+    final emptySandbox = project?.isEmpty == true;
+    return <String, Object>{
+      'scene': emptySandbox ? 'empty_site' : id,
+      // A new blank project is an exterior sandbox by design: it gives the
+      // user a real ground, meadow, and grove to tune before importing a model.
+      'isExterior': emptySandbox ? true : isExterior,
+      'orbitMode': settings.orbitMode,
+      'orbitSensitivity': settings.orbitSensitivity,
+      'invertZoom': settings.invertZoom,
+      'invertHorizontalOrbit': settings.invertHorizontalOrbit,
+      'cameraFov': settings.cameraFov,
+      if (project != null) 'projectKey': project!.id,
+      if (emptySandbox)
+        'assetPath': 'assets/visualization/empty_site.glb'
+      else if (assetPath != null)
+        'assetPath': assetPath!,
+      if (filePath != null) 'filePath': filePath!,
+    };
+  }
 }
 
 const List<ViewerProjectItem> bundledVisualizationProjects =

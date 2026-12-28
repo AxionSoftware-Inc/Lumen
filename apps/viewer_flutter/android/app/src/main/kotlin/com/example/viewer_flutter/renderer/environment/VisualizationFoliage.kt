@@ -3,6 +3,7 @@ package com.example.viewer_flutter.renderer.environment
 import android.util.Log
 import com.example.viewer_flutter.renderer.contracts.VisualizationCameraPose
 import com.example.viewer_flutter.renderer.materials.LumenMaterialCache
+import com.example.viewer_flutter.renderer.seasons.SeasonProfiles
 import com.google.android.filament.Box
 import com.google.android.filament.Engine
 import com.google.android.filament.EntityManager
@@ -39,6 +40,7 @@ internal class VisualizationFoliage(
 ) {
   private val entities = mutableListOf<Int>()
   private val treeEntities = mutableListOf<Int>()
+  private val paintedZoneEntities = mutableListOf<Int>()
   private data class RankedEntity(val entity: Int, val rank: Float)
   private val rankedTrees = mutableListOf<RankedEntity>()
   private val rankedShrubs = mutableListOf<RankedEntity>()
@@ -55,6 +57,7 @@ internal class VisualizationFoliage(
   private val instances = mutableListOf<MaterialInstance>()
   private var barkMaterialInst: MaterialInstance? = null
   private var leafMaterialInst: MaterialInstance? = null
+  private var lowLeafMaterialInst: MaterialInstance? = null
 
   private data class Geometry(val vb: VertexBuffer, val ib: IndexBuffer)
   private data class Model(val wood: Geometry, val leaves: Geometry, val bounds: Box)
@@ -81,6 +84,7 @@ internal class VisualizationFoliage(
 
   private lateinit var bark: MaterialInstance
   private lateinit var leaves: MaterialInstance
+  private lateinit var lowLeaves: MaterialInstance
 
   private fun prototype(form: PlantForm, variant: Int, lowDetail: Boolean): Model {
     val mesh = PlantGenerator(form, variant, lowDetail = lowDetail)
@@ -111,6 +115,7 @@ internal class VisualizationFoliage(
     castShadows: Boolean,
     densityRank: Float,
     isTree: Boolean,
+    lowDetail: Boolean = false,
   ) {
     val entity = EntityManager.get().create()
     entities.add(entity)
@@ -124,7 +129,7 @@ internal class VisualizationFoliage(
       .boundingBox(model.bounds)
       .geometry(0, RenderableManager.PrimitiveType.TRIANGLES, model.leaves.vb, model.leaves.ib)
       .geometry(1, RenderableManager.PrimitiveType.TRIANGLES, model.wood.vb, model.wood.ib)
-      .material(0, leaves)
+      .material(0, if (lowDetail) lowLeaves else leaves)
       .material(1, bark)
       .castShadows(castShadows)
       .receiveShadows(true)
@@ -169,6 +174,11 @@ internal class VisualizationFoliage(
       TreeFamily.CYPRESS -> PlantForm.CYPRESS
       TreeFamily.BIRCH -> PlantForm.BIRCH
       TreeFamily.MAPLE -> PlantForm.MAPLE
+      TreeFamily.SPRUCE -> PlantForm.SPRUCE
+      TreeFamily.CEDAR -> PlantForm.CEDAR
+      TreeFamily.WILLOW -> PlantForm.WILLOW
+      TreeFamily.ACACIA -> PlantForm.ACACIA
+      TreeFamily.PALM -> PlantForm.PALM
       TreeFamily.MIXED -> null
     }
     for (slot in treeSlots) {
@@ -187,6 +197,7 @@ internal class VisualizationFoliage(
         castShadows = slot.castShadows,
         densityRank = slot.densityRank,
         isTree = true,
+        lowDetail = slot.lowDetail,
       )
     }
   }
@@ -196,6 +207,7 @@ internal class VisualizationFoliage(
     camZ = pose.z.toFloat()
     barkMaterialInst?.setParameter("windExtra", groundY, 0f, 0f, 0f)
     leafMaterialInst?.setParameter("windExtra", groundY, 0f, 0f, 0f)
+    lowLeafMaterialInst?.setParameter("windExtra", groundY, 0f, 0f, 0f)
   }
 
   fun load(distantGarden: Boolean = false) {
@@ -243,8 +255,31 @@ internal class VisualizationFoliage(
       instances.add(it)
       leafMaterialInst = it
     }
+    val lowLeafMat = compileMaterial(
+      name = "LumenFoliageLeaves3D_LOD",
+      doubleSided = true,
+      shader = FoliageAtlasAndShaders.LEAF_LOD_SHADER,
+      vertexShader = FoliageAtlasAndShaders.LEAF_VERTEX_SHADER,
+    ) {
+      uniformParameter(MaterialBuilder.UniformType.FLOAT3, "seasonTint")
+      uniformParameter(MaterialBuilder.UniformType.FLOAT4, "seasonState")
+      uniformParameter(MaterialBuilder.UniformType.FLOAT, "windScale")
+      uniformParameter(MaterialBuilder.UniformType.FLOAT4, "windParams")
+      uniformParameter(MaterialBuilder.UniformType.FLOAT4, "windExtra")
+    }
+    val lowLeafInst = lowLeafMat.createInstance().apply {
+      setParameter("seasonTint", 1f, 1f, 1f)
+      setParameter("seasonState", 0f, 0f, 0f, 0f)
+      setParameter("windScale", 1f)
+      setParameter("windParams", 0.67f, 0.74f, 0.38f, 0f)
+      setParameter("windExtra", groundY, 0f, 0f, 0f)
+    }.also {
+      instances.add(it)
+      lowLeafMaterialInst = it
+    }
     bark = barkInst
     leaves = leafInst
+    lowLeaves = lowLeafInst
 
     models.clear()
     for (form in PlantForm.entries) {
@@ -271,11 +306,16 @@ internal class VisualizationFoliage(
     fun pickMixedForm(): PlantForm {
       val roll = rng.nextFloat()
       return when {
-        roll < .28f -> PlantForm.OAK
-        roll < .50f -> PlantForm.PINE
-        roll < .68f -> PlantForm.BIRCH
-        roll < .85f -> PlantForm.MAPLE
-        else -> PlantForm.CYPRESS
+        roll < .18f -> PlantForm.OAK
+        roll < .32f -> PlantForm.PINE
+        roll < .43f -> PlantForm.BIRCH
+        roll < .54f -> PlantForm.MAPLE
+        roll < .64f -> PlantForm.CYPRESS
+        roll < .74f -> PlantForm.SPRUCE
+        roll < .83f -> PlantForm.CEDAR
+        roll < .90f -> PlantForm.WILLOW
+        roll < .96f -> PlantForm.ACACIA
+        else -> PlantForm.PALM
       }
     }
 
@@ -430,6 +470,7 @@ internal class VisualizationFoliage(
   fun setWind(wind: WindController.Snapshot) {
     barkMaterialInst?.setParameter("windParams", wind.dirX, wind.dirZ, wind.effectiveStrength, wind.phase)
     leafMaterialInst?.setParameter("windParams", wind.dirX, wind.dirZ, wind.effectiveStrength, wind.phase)
+    lowLeafMaterialInst?.setParameter("windParams", wind.dirX, wind.dirZ, wind.effectiveStrength, wind.phase)
   }
 
   fun setTreeDensity(density: Float) {
@@ -455,7 +496,8 @@ internal class VisualizationFoliage(
   }
 
   /**
-   * Switches the active tree family ("mixed", "oak", "pine", "cypress", "birch", "maple")
+   * Switches the active tree family ("mixed", "oak", "pine", "cypress", "birch", "maple",
+   * "spruce", "cedar", "willow", "acacia", "palm")
    * instantaneously (~2-4ms) using already-compiled shared GPU species prototypes.
    */
   fun setTreeFamily(familyId: String?) {
@@ -472,6 +514,82 @@ internal class VisualizationFoliage(
     rankedTrees.clear()
     populateTreeEntities()
     syncVisibility()
+  }
+
+  /** Stamps a small, deterministic tree line along the user-painted meadow path. */
+  fun paintZoneTrees(points: List<Pair<Float, Float>>, width: Float, density: Float) {
+    clearPaintedZoneTrees()
+    if (points.isEmpty() || density <= 0.01f || models.isEmpty()) return
+    val rng = Random(9137 + points.size * 31)
+    val familyForm = when (activeFamily) {
+      TreeFamily.OAK -> PlantForm.OAK
+      TreeFamily.PINE -> PlantForm.PINE
+      TreeFamily.CYPRESS -> PlantForm.CYPRESS
+      TreeFamily.BIRCH -> PlantForm.BIRCH
+      TreeFamily.MAPLE -> PlantForm.MAPLE
+      TreeFamily.SPRUCE -> PlantForm.SPRUCE
+      TreeFamily.CEDAR -> PlantForm.CEDAR
+      TreeFamily.WILLOW -> PlantForm.WILLOW
+      TreeFamily.ACACIA -> PlantForm.ACACIA
+      TreeFamily.PALM -> PlantForm.PALM
+      TreeFamily.MIXED -> null
+    }
+    var emitted = 0
+    for ((index, point) in points.withIndex()) {
+      val candidates = (1 + (density * 3f).toInt()).coerceIn(1, 4)
+      repeat(candidates) {
+        if (emitted >= 96) return@repeat
+        val form = familyForm ?: when (rng.nextInt(10)) {
+          0 -> PlantForm.OAK
+          1 -> PlantForm.PINE
+          2 -> PlantForm.BIRCH
+          3 -> PlantForm.MAPLE
+          4 -> PlantForm.CYPRESS
+          5 -> PlantForm.SPRUCE
+          6 -> PlantForm.CEDAR
+          7 -> PlantForm.WILLOW
+          8 -> PlantForm.ACACIA
+          else -> PlantForm.PALM
+        }
+        val variant = rng.nextInt(PlantGenerator.VARIANTS_PER_TREE)
+        val angle = rng.nextFloat() * 2f * PI.toFloat()
+        val offset = (rng.nextFloat() - 0.5f) * width * 1.45f
+        val px = point.first + cos(angle) * offset
+        val pz = point.second + sin(angle) * offset
+        val scale = 0.72f + rng.nextFloat() * 0.48f
+        val model = models[ModelKey(form, variant, lowDetail = false)] ?: return@repeat
+        val before = entities.size
+        spawnInstance(
+          model = model, x = px, z = pz,
+          scaleX = scale * (0.86f + rng.nextFloat() * 0.28f),
+          scaleY = scale * (0.88f + rng.nextFloat() * 0.30f),
+          scaleZ = scale * (0.86f + rng.nextFloat() * 0.28f),
+          yaw = rng.nextFloat() * 2f * PI.toFloat(),
+          leanX = (rng.nextFloat() - 0.5f) * 0.045f,
+          leanZ = (rng.nextFloat() - 0.5f) * 0.045f,
+          castShadows = false,
+          densityRank = ((index + emitted) * 0.6180339f % 1f).coerceIn(0f, 1f),
+          isTree = true,
+        )
+        entities.getOrNull(before)?.let(paintedZoneEntities::add)
+        emitted++
+      }
+    }
+    syncVisibility()
+    Log.i("LumenSample", "Painted landscape tree zone: points=${points.size} trees=$emitted width=${"%.2f".format(width)}")
+  }
+
+  fun clearPaintedZoneTrees() {
+    if (paintedZoneEntities.isEmpty()) return
+    for (entity in paintedZoneEntities.toList()) {
+      scene.removeEntity(entity)
+      engine.destroyEntity(entity)
+      EntityManager.get().destroy(entity)
+      entities.remove(entity)
+      treeEntities.remove(entity)
+      rankedTrees.removeAll { it.entity == entity }
+    }
+    paintedZoneEntities.clear()
   }
 
   fun setVisible(visible: Boolean) {
@@ -498,23 +616,26 @@ internal class VisualizationFoliage(
     }
   }
 
-  @Suppress("UNUSED_PARAMETER")
+  /** Applies the shared seasonal botanical profile to every instanced tree variant. */
   fun updateLighting(season: String, altitude: Double, clouds: Float) {
-    val (r, g, b) = when (season) {
-      "spring" -> Triple(0.98f, 1.12f, 0.90f)
-      "autumn" -> Triple(1.24f, 0.92f, 0.64f)
-      "winter" -> Triple(0.84f, 0.92f, 1.02f)
-      else -> Triple(0.98f, 1.06f, 0.94f)
-    }
-    val (seasonId, frost) = when (season) {
-      "spring" -> 1f to 0f
-      "autumn" -> 2f to 0f
-      "winter" -> 3f to 0.78f
-      else -> 0f to 0f
-    }
-    leafMaterialInst?.setParameter("seasonTint", r, g, b)
-    leafMaterialInst?.setParameter("seasonState", seasonId, frost, 0f, 0f)
-    barkMaterialInst?.setParameter("barkSeason", frost, 0f, 0f, 0f)
+    val profile = SeasonProfiles.resolve(season)
+    leafMaterialInst?.setParameter("seasonTint", profile.leafTintR, profile.leafTintG, profile.leafTintB)
+    leafMaterialInst?.setParameter(
+      "seasonState",
+      profile.numericId,
+      profile.frost,
+      profile.leafDrop,
+      0f,
+    )
+    lowLeafMaterialInst?.setParameter("seasonTint", profile.leafTintR, profile.leafTintG, profile.leafTintB)
+    lowLeafMaterialInst?.setParameter(
+      "seasonState",
+      profile.numericId,
+      profile.frost,
+      profile.leafDrop,
+      0f,
+    )
+    barkMaterialInst?.setParameter("barkSeason", profile.frost, profile.leafDrop, 0f, 0f)
   }
 
   fun destroy() {

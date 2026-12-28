@@ -40,6 +40,7 @@ flutter:
   assets:
     - assets/visualization/lumen_pavilion.jpg
     - assets/visualization/interyer1.lumenpkg
+    - assets/visualization/empty_site.glb
     - assets/visualization/interior3.glb
     - assets/visualization/modern_house.glb
     - assets/visualization/mossgate_lightweight.glb

@@ -41,7 +41,9 @@ internal fun buildViewportChannelBridge(
   camera: Camera,
   view: View,
   onApplyMaterialChange: (Int, String?, MaterialFinish?) -> Map<String, Any>?,
-  onCreateCustomMaterial: (String, Int, Float, Float, Float, Float, Float) -> Map<String, Any>?,
+  onPreviewMaterialChange: (Int, String?) -> Map<String, Any>?,
+  onCancelMaterialPreview: () -> Unit,
+  onCreateCustomMaterial: (String, Int, Float, Float, Float, Float, Float, Float, Float, Float, Float, Float) -> Map<String, Any>?,
   onSetHdri: (String) -> Boolean,
   onApplyModelTransform: (Float, Float, Float, Float) -> Unit,
   onSetModelTransform: (Float, Float, Float, Float, Boolean) -> Map<String, Any>,
@@ -76,6 +78,18 @@ internal fun buildViewportChannelBridge(
       environmentCoordinator.configureBackgroundCity(heightScale, roadsEnabled, streetLightIntensity)
     }
     override fun setLightPlaceMode(category: String?, browseMode: Boolean) = onSetLightPlaceMode(category, browseMode)
+    override fun setLandscapeZoneMode(mode: String?, width: Float?, grassDensity: Float?, treeDensity: Float?) {
+      // Landscape painting is exterior-only; the touch flag is still reset by
+      // the channel so switching tools can never leave a hidden draw mode armed.
+      cameraRig().control.landscapePathMode = mode != null
+      environmentCoordinator.exteriorEnvironment?.setLandscapeZoneMode(mode, width, grassDensity, treeDensity)
+      frameScheduler.requestRender()
+    }
+    override fun clearLandscapeZone() {
+      cameraRig().control.landscapePathMode = false
+      environmentCoordinator.exteriorEnvironment?.clearLandscapeZone()
+      frameScheduler.requestRender()
+    }
     override fun addInteriorLightAtCamera(category: String): Map<String, Any?> {
       val pose = cameraRig().currentPose()
       val ceilingY = lightingDirector().resolvedInteriorCeilingY
@@ -101,6 +115,9 @@ internal fun buildViewportChannelBridge(
     override val touchController: VisualizationViewportTouchController get() = touchController()
     override fun applyMaterialChange(id: Int, preset: String?, finish: MaterialFinish?): Map<String, Any>? =
       onApplyMaterialChange(id, preset, finish)
+    override fun previewMaterialChange(id: Int, preset: String?): Map<String, Any>? =
+      onPreviewMaterialChange(id, preset)
+    override fun cancelMaterialPreview() = onCancelMaterialPreview()
     override fun createCustomMaterial(
       name: String,
       swatch: Int,
@@ -109,8 +126,14 @@ internal fun buildViewportChannelBridge(
       reflectance: Float,
       clearCoat: Float,
       emission: Float,
+      pattern: Float,
+      profile: Float,
+      variation: Float,
+      wear: Float,
+      dirt: Float,
     ): Map<String, Any>? = onCreateCustomMaterial(
       name, swatch, metallic, roughness, reflectance, clearCoat, emission,
+      pattern, profile, variation, wear, dirt,
     )
   }
 
