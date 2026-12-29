@@ -25,6 +25,7 @@ internal object VisualizationInteriorIbl {
     wallRgb: FloatArray? = null,
     backdrop: String = "garden",
     portals: List<WindowPortal> = emptyList(),
+    preset: String = "daylight",
   ): Texture {
     val size = 64
     val levels = 7 // 64 -> 32 -> 16 -> 8 -> 4 -> 2 -> 1
@@ -77,25 +78,25 @@ internal object VisualizationInteriorIbl {
           var r: Float
           var g: Float
           var b: Float
-          // High-contrast architectural reflection cubemap: calm walls/ceiling keep dark stone,
-          // wood, and black-gold marble deep and rich while HDR window panels cast crisp reflections.
+          // High-contrast architectural reflection cubemap: calm walls and rich dark floors
+          // keep stone, brass, wood, and charcoal furniture crisp while luminous HDR windows reflect cleanly.
           when {
             y > 0.25f -> {
               val t = ((y - 0.25f) / 0.75f).coerceIn(0f, 1f)
-              r = 0.68f + t * 0.18f
-              g = 0.68f + t * 0.18f
-              b = 0.70f + t * 0.19f
+              r = 0.78f + t * 0.22f
+              g = 0.79f + t * 0.23f
+              b = 0.82f + t * 0.24f
             }
             y < -0.18f -> {
               val t = ((-0.18f - y) / 0.82f).coerceIn(0f, 1f)
-              r = flR * 0.78f * (1.0f - t * 0.20f)
-              g = flG * 0.78f * (1.0f - t * 0.20f)
-              b = flB * 0.78f * (1.0f - t * 0.20f)
+              r = flR * 0.42f * (1.0f - t * 0.24f)
+              g = flG * 0.42f * (1.0f - t * 0.24f)
+              b = flB * 0.42f * (1.0f - t * 0.24f)
             }
             else -> {
               val sideVar = 0.90f + 0.10f * cos(sDot * 4f)
               val backBoost = 0.45f + 0.55f * ((wDot + 1f) * 0.5f)
-              val shade = (0.54f + 0.32f * backBoost) * sideVar
+              val shade = (0.34f + 0.26f * backBoost) * sideVar
               r = shade * (0.55f + 0.45f * wlR)
               g = shade * (0.55f + 0.45f * wlG)
               b = shade * (0.55f + 0.45f * wlB)
@@ -118,10 +119,10 @@ internal object VisualizationInteriorIbl {
                 val mullion = if (abs(pRight) < 0.025f) 0.32f else 1f
                 val glow = horizFade * vertEdge * mullion
                 val skyGrad = ((y + 0.18f) / (topY + 0.18f)).coerceIn(0f, 1f)
-                val visGain = 0.55f + 0.45f * p.skyVisibility
-                r += glow * (3.4f + 0.75f * skyGrad) * visGain * bdR
-                g += glow * (3.5f + 0.80f * skyGrad) * visGain * bdG
-                b += glow * (3.7f + 0.95f * skyGrad) * visGain * bdB
+                val visGain = 0.58f + 0.42f * p.skyVisibility
+                r += glow * (4.4f + 0.90f * skyGrad) * visGain * bdR
+                g += glow * (4.5f + 0.95f * skyGrad) * visGain * bdG
+                b += glow * (4.7f + 1.05f * skyGrad) * visGain * bdB
               }
             }
           } else if (wDot > 0.45f && y in -0.18f..0.64f && abs(sDot) < 0.78f) {
@@ -130,19 +131,19 @@ internal object VisualizationInteriorIbl {
             val mullion = if (abs(sDot) < 0.035f || abs(abs(sDot) - 0.42f) < 0.03f) 0.30f else 1f
             val glow = horizFade * vertEdge * mullion
             val skyGrad = ((y + 0.18f) / 0.82f).coerceIn(0f, 1f)
-            r += glow * (3.2f + 0.75f * skyGrad) * bdR
-            g += glow * (3.3f + 0.80f * skyGrad) * bdG
-            b += glow * (3.5f + 0.90f * skyGrad) * bdB
+            r += glow * (4.2f + 0.90f * skyGrad) * bdR
+            g += glow * (4.3f + 0.95f * skyGrad) * bdG
+            b += glow * (4.5f + 1.05f * skyGrad) * bdB
           }
 
           if (hasSkylight && y > 0.72f) {
             val skyPatch = ((y - 0.72f) / 0.18f).coerceIn(0f, 1f)
-            r += skyPatch * 3.1f * bdR
-            g += skyPatch * 3.2f * bdG
-            b += skyPatch * 3.5f * bdB
+            r += skyPatch * 3.8f * bdR
+            g += skyPatch * 3.9f * bdG
+            b += skyPatch * 4.1f * bdB
           }
 
-          if (y > 0.65f) {
+          if ((preset == "evening" || preset == "night") && y > 0.65f) {
             val spotA = (1f - (abs(sDot - 0.28f) * 4.2f)).coerceIn(0f, 1f) * (1f - (abs(wDot) * 3.5f)).coerceIn(0f, 1f)
             val spotB = (1f - (abs(sDot + 0.28f) * 4.2f)).coerceIn(0f, 1f) * (1f - (abs(wDot) * 3.5f)).coerceIn(0f, 1f)
             val warm = spotA + spotB

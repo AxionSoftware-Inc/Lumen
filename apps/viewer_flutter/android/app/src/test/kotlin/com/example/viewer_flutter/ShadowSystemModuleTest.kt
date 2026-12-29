@@ -1,10 +1,12 @@
 package com.example.viewer_flutter
 
 import com.example.viewer_flutter.renderer.contracts.ShadowContracts
+import com.example.viewer_flutter.renderer.shadows.ShadowCasterLodPolicy
 import com.example.viewer_flutter.renderer.shadows.ShadowProxyOptimizer
 import com.example.viewer_flutter.renderer.shadows.ShadowSystemModule
 import com.example.viewer_flutter.renderer.shadows.ShadowSystemModule.RealtimeShadowCaster
 import com.example.viewer_flutter.renderer.shadows.ShadowSystemModule.ShadowSceneContext
+import com.google.android.filament.Box
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -39,6 +41,16 @@ class ShadowSystemModuleTest {
     assertTrue(settledInterior.useDpcf)
     assertEquals(0.92f, settledInterior.penumbraScale, 1e-5f)
 
+    val sunlessPortal = ShadowSystemModule.resolveSoftShadowSpec(
+      contactHardening = true,
+      isExterior = false,
+      studioQuality = 0,
+      motionTier = false,
+      sunlessPortal = true,
+    )
+    assertTrue(sunlessPortal.useDpcf)
+    assertTrue(sunlessPortal.penumbraScale > settledInterior.penumbraScale)
+
     val studioInterior = ShadowSystemModule.resolveSoftShadowSpec(
       contactHardening = true,
       isExterior = false,
@@ -55,13 +67,15 @@ class ShadowSystemModuleTest {
       isExterior = false,
       baseSceneDistance = 5.0,
       motion = false,
-      resolution = 512,
-      cascades = 1,
+      resolution = 1024,
+      cascades = 2,
     )
     assertTrue(interiorSun.stable)
-    assertEquals(512, interiorSun.mapSize)
-    assertEquals(16.0f, interiorSun.shadowFar, 1e-5f)
-    assertEquals(0.16f, interiorSun.normalBias, 1e-5f)
+    assertEquals(1024, interiorSun.mapSize)
+    assertEquals(2, interiorSun.cascades)
+    assertEquals(12.5f, interiorSun.shadowFar, 1e-5f)
+    assertTrue("Interior sun normalBias must stay tight (${interiorSun.normalBias})", interiorSun.normalBias <= 0.035f)
+    assertTrue("Interior sun bulbRadius must cast crisp mullion/furniture shadows (${interiorSun.shadowBulbRadius})", interiorSun.shadowBulbRadius <= 0.04f)
 
     val exteriorSun = ShadowSystemModule.resolveSunShadowSpec(
       isExterior = true,
@@ -78,10 +92,10 @@ class ShadowSystemModuleTest {
     val windowSpec = ShadowSystemModule.resolveWindowPortalShadowSpec(clampedHoriz = 9.0f)
     assertTrue(windowSpec.stable)
     assertEquals(1024, windowSpec.mapSize)
-    assertEquals(18.0f, windowSpec.shadowFarHint, 1e-5f)
-    assertEquals(0.20f, windowSpec.shadowNearHint, 1e-5f)
-    assertTrue(windowSpec.normalBias <= 0.010f)
-    assertTrue(windowSpec.shadowBulbRadius <= 0.045f)
+    assertEquals(21.6f, windowSpec.shadowFarHint, 1e-5f)
+    assertEquals(0.35f, windowSpec.shadowNearHint, 1e-5f)
+    assertTrue(windowSpec.normalBias <= 0.015f)
+    assertTrue("Overcast sky portal must cast soft area penumbra (${windowSpec.shadowBulbRadius})", windowSpec.shadowBulbRadius >= 0.16f)
   }
 
   @Test
@@ -137,7 +151,7 @@ class ShadowSystemModuleTest {
       studioQuality = 0,
     )
     assertTrue(interiorDrag.enabled)
-    assertEquals(4, interiorDrag.sampleCount)
+    assertEquals(5, interiorDrag.sampleCount)
 
     val interiorSettled = ShadowSystemModule.resolveSsctSpec(
       aoEnabled = true,
@@ -147,7 +161,7 @@ class ShadowSystemModuleTest {
       studioQuality = 0,
     )
     assertTrue(interiorSettled.enabled)
-    assertEquals(4, interiorSettled.sampleCount)
+    assertEquals(5, interiorSettled.sampleCount)
   }
 
   @Test
@@ -342,6 +356,38 @@ class ShadowSystemModuleTest {
     assertEquals(RealtimeShadowCaster.WINDOW_PORTAL, enclosedWindowlessDay.primaryCaster)
     assertTrue(enclosedWindowlessDay.windowSpotCastShadows)
 
+    // Covered balcony/terrace glazing with open horizon (~0.34f skyVis) still allows direct SUN
+    // when low/mid solar angles physically reach interior surfels, while walled-in 0.20f stays shut.
+    val coveredTerraceSunlit = ShadowSystemModule.resolveShadowPlan(
+      ShadowSceneContext(
+        isExterior = false,
+        preset = "daylight",
+        altitudeDegrees = 20.0,
+        cloudCover = 0.2f,
+        hasPortals = true,
+        primaryPortalSkyVis = 0.34f,
+        maxPortalSunDot = 0.85f,
+        sunReachesInterior = true,
+      ),
+    )
+    assertEquals(RealtimeShadowCaster.SUN, coveredTerraceSunlit.primaryCaster)
+    assertTrue(coveredTerraceSunlit.sunCastShadows)
+
+    val walledInBlocked = ShadowSystemModule.resolveShadowPlan(
+      ShadowSceneContext(
+        isExterior = false,
+        preset = "daylight",
+        altitudeDegrees = 20.0,
+        cloudCover = 0.2f,
+        hasPortals = true,
+        primaryPortalSkyVis = 0.20f,
+        maxPortalSunDot = 0.85f,
+        sunReachesInterior = true,
+      ),
+    )
+    assertEquals(RealtimeShadowCaster.WINDOW_PORTAL, walledInBlocked.primaryCaster)
+    assertFalse(walledInBlocked.sunCastShadows)
+
     // Interior SSCT contact shadows must have visible contact range & intensity during viewport daylight.
     val ssct = ShadowSystemModule.resolveSsctSpec(
       aoEnabled = true,
@@ -353,5 +399,19 @@ class ShadowSystemModuleTest {
     assertTrue(ssct.enabled)
     assertTrue("Interior SSCT intensity should clearly ground furniture", ssct.intensity >= 0.35f)
     assertTrue("Interior SSCT contact distance should cover table/floor contact", ssct.contactDistanceMax >= 0.14f)
+
+    // Distant exterior photo-backdrop scenery (>12m beyond room envelope) must not block interior sunbeams,
+    // while terrace walls and balcony slabs inside/adjacent to the room envelope remain active casters.
+    val env = Box(-0.55f, 2.89f, -0.31f, 8.61f, 1.69f, 3.71f)
+    assertTrue(
+      ShadowCasterLodPolicy.isDetachedExteriorBackdrop(
+        minX = -46.5f, maxX = -44.2f, minZ = -13.6f, maxZ = 9.0f, envelope = env,
+      ),
+    )
+    assertFalse(
+      ShadowCasterLodPolicy.isDetachedExteriorBackdrop(
+        minX = -9.2f, maxX = 8.1f, minZ = -4.0f, maxZ = 3.4f, envelope = env,
+      ),
+    )
   }
 }

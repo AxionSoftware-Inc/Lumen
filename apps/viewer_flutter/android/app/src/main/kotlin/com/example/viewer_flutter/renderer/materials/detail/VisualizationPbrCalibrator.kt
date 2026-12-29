@@ -105,7 +105,9 @@ internal class VisualizationPbrCalibrator(private val engine: Engine) {
         val matTokens = wordRegex.findAll(lower).map { it.value }.toSet()
         val tokens = matTokens + entityTokens
         if (tokens.any { it in glassOrLampWords }) continue
-        val isMatteArch = tokens.any { it in matteArchWords }
+        val isBackdropPhoto = lower.contains("istock") || lower.contains("shutter") ||
+          tokens.any { it in setOf("istock", "shutter", "backdrop", "background", "house", "skyline") }
+        val isMatteArch = tokens.any { it in matteArchWords } || isBackdropPhoto
         val isStoneFinish = tokens.any { it in setOf("marble", "granite", "ceramic", "porcelain", "tile", "terrazzo", "slate", "marmar") }
         val isWood = tokens.any { it in woodArchWords } && !isStoneFinish && !isMatteArch
         val hasMetalToken = tokens.any { it in setOf("metal", "steel", "chrome", "brass", "gold", "copper", "iron", "alum", "alumin", "foil") } &&
@@ -121,14 +123,17 @@ internal class VisualizationPbrCalibrator(private val engine: Engine) {
         val effectiveMatteArch = isMatteArch || isNeutralPlaster
         val isDielectricByName = effectiveMatteArch || isWood || isStoneFinish || tokens.any { it in dielectricFinishWords }
         // In glTF 2.0, omitted metallicFactor defaults to 1.0 in Filament gltfio. Reset to 0.0 for all
-        // non-metal materials whose metallicFactor was omitted (e.g. wood, marble, plastic, chair/fabric frames).
+        // non-metal materials whose metallicFactor was omitted (e.g. wood, marble, plastic, chair/fabric frames)
+        // as well as photo-billboard backdrops mistakenly exported with partial metallic reflectivity.
         val fixOmittedNonMetal = source.metallicOmitted && !hasMetalToken &&
           (!source.hasMetallicRoughnessMap || isWood || effectiveMatteArch || isStoneFinish)
+        val fixBogusPartialMetallic = !hasMetalToken && source.explicitMetallic &&
+          (isBackdropPhoto || (!source.hasMetallicRoughnessMap && isDielectricByName))
         val falseMetallicFixed = if (mat.hasParameter("metallicFactor") && !hasMetalToken && (
             isNeutralPlaster ||
               fixOmittedNonMetal ||
-              ((isWood || effectiveMatteArch || isStoneFinish) && source.explicitMetallic) ||
-              (source.explicitMetallic && isDielectricByName && !source.hasMetallicRoughnessMap)
+              fixBogusPartialMetallic ||
+              ((isWood || effectiveMatteArch || isStoneFinish) && source.explicitMetallic)
             )
         ) {
           inst.setParameter("metallicFactor", 0f)
@@ -142,8 +147,8 @@ internal class VisualizationPbrCalibrator(private val engine: Engine) {
         var modified = false
 
         // 1. Physical Albedo Clamping (only for untextured materials; leave authored color textures untouched)
-        if (mat.hasParameter("baseColorFactor") && !source.hasColorMap) {
-          val minAlbedo = if (treatAsMetallic) 0.16f else 0.045f
+        if (mat.hasParameter("baseColorFactor") && !source.hasColorMap && !isBackdropPhoto) {
+          val minAlbedo = if (treatAsMetallic) 0.16f else 0.032f
           val maxAlbedo = if (treatAsMetallic) 0.92f else 0.90f
           val r = source.baseColorR.coerceIn(minAlbedo, maxAlbedo)
           val g = source.baseColorG.coerceIn(minAlbedo, maxAlbedo)
@@ -225,13 +230,13 @@ internal class VisualizationPbrCalibrator(private val engine: Engine) {
         }
 
         // 3. Eliminate grazing plastic glare on matte rugs/fabrics/walls while keeping natural
-        //    dielectric Fresnel reflections on wood floors and marble/stone countertops.
+        //    dielectric Fresnel reflections on wood floors, stone countertops, and satin dark furniture.
         if (!isExterior && !treatAsMetallic && identity !in skipRoughnessMapFor) {
           val targetRefl = when {
             effectiveMatteArch -> 0.18f
-            isWood -> 0.48f
-            isStoneFinish -> 0.50f
-            else -> 0.40f
+            isWood -> 0.46f
+            isStoneFinish -> 0.52f
+            else -> 0.42f
           }
           if (mat.hasParameter("reflectance")) {
             inst.setParameter("reflectance", targetRefl)

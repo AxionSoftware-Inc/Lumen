@@ -136,7 +136,7 @@ internal class InteriorGiSolver {
           val crz = ux * vy - uy * vx
           val len = sqrt(crx * crx + cry * cry + crz * crz)
           if (!len.isFinite() || len < 1e-5f) return@forEachShadowTriangle
-          if (distSq > maxDistSq) {
+          if (distSq > maxDistSq || my < floorY - 0.12f || my > ceilingY + 0.12f) {
             transport.addBlockerOnly(wax, way, waz, ux, uy, uz, vx, vy, vz, crx / len, cry / len, crz / len, len)
             return@forEachShadowTriangle
           }
@@ -369,7 +369,7 @@ internal class InteriorGiSolver {
     for (p in transport.patches) {
       val cosine = p.nx * sx + p.ny * sy + p.nz * sz
       if (cosine <= 0.08f) continue
-      if (portals.any { it.skyVisibility >= 0.35f && transport.sunVisible(p, sx, sy, sz, it) }) {
+      if (portals.any { it.skyVisibility >= (if (it.isGlazedWindow) 0.26f else 0.38f) && transport.sunVisible(p, sx, sy, sz, it) }) {
         lit++
       }
     }

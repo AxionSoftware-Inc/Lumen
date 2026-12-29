@@ -210,6 +210,7 @@ internal class InteriorGiCoordinator(
         wallRgb = wallRgb,
         backdrop = backdrop,
         portals = portals,
+        preset = preset,
       )
     }.onSuccess { cubemap ->
       onCubemapBuilt(cubemap)

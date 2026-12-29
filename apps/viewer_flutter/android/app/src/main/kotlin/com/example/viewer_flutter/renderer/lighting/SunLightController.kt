@@ -49,7 +49,7 @@ internal class SunLightController(
     direction = floatArrayOf(-0.42f, -0.78f, -0.46f)
 
     val settledRes = 1024
-    val settledCascades = if (isExterior) 2 else 1
+    val settledCascades = 2
     buildSunEntity(sun, buildShadowOptions(baseSceneDistance, motion = false, resolution = settledRes, cascades = settledCascades))
 
     val studioRes = if (isExterior) 2048 else 1536
@@ -106,7 +106,7 @@ internal class SunLightController(
     val dynamicAngularRadius = if (isExterior) {
       (baseAngularRadius + cloudCover * 3.2f).coerceIn(2.0f, 10.0f)
     } else {
-      (baseAngularRadius + 3.4f + cloudCover * 3.5f).coerceIn(6.5f, 11.5f)
+      (baseAngularRadius * 0.56f + cloudCover * 2.8f).coerceIn(1.2f, 5.8f)
     }
     lastSunR = sunR
     lastSunG = sunG

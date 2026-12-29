@@ -83,16 +83,16 @@ internal class VisualizationPostProcessing(
         .build(engine)
     } else {
       val warmth = when {
-        preset == "golden" -> 0.035f
+        preset == "golden" -> 0.030f
         dusk -> -0.025f
-        preset == "studio" -> -0.005f
-        else -> 0.005f
+        preset == "studio" -> -0.024f
+        else -> -0.016f
       }
-      val shadowGamma = when (preset) {
-        "night" -> 0.88f
-        "evening" -> 0.91f
-        "golden" -> 0.95f
-        else -> 0.96f
+      val shadowGamma = when {
+        preset == "night" -> 0.90f
+        preset == "evening" -> 0.93f
+        preset == "golden" -> 0.97f
+        else -> 1.02f
       }
       val look = when (preset) {
         "golden" -> ToneMapper.Agx.AgxLook.GOLDEN
@@ -113,9 +113,9 @@ internal class VisualizationPostProcessing(
         )
         .curves(FloatArray(3) { shadowGamma }, FloatArray(3) { 0.18f }, FloatArray(3) { 1.0f })
         .whiteBalance(wbTemp * 0.35f + warmth, wbTint * 0.35f)
-        .contrast(1.10f + (seasonContrast - 1.0f) * 0.18f - if (dusk) 0.04f else 0.0f)
-        .vibrance(1.06f)
-        .saturation(1.03f + (seasonSaturation - 1.0f) * 0.20f - if (dusk) 0.04f else 0.0f)
+        .contrast(1.17f + (seasonContrast - 1.0f) * 0.18f - if (dusk) 0.04f else 0.0f)
+        .vibrance(1.07f)
+        .saturation(1.02f + (seasonSaturation - 1.0f) * 0.20f - if (dusk) 0.04f else 0.0f)
         .build(engine)
     }
 
@@ -158,18 +158,18 @@ internal class VisualizationPostProcessing(
         threshold = true
         blendMode = View.BloomOptions.BlendMode.ADD
         val activeGlow = lowSun || fixtureGlow > 0.08f
-        val baseStrength = if (!activeGlow) 0.065f else if (hasFixtures) 0.11f else 0.075f
-        strength = (baseStrength + 0.09f * fixtureGlow.coerceIn(0f, 1.4f)).coerceIn(0.055f, 0.24f)
+        val baseStrength = if (!activeGlow) 0.055f else if (hasFixtures) 0.10f else 0.070f
+        strength = (baseStrength + 0.09f * fixtureGlow.coerceIn(0f, 1.4f)).coerceIn(0.050f, 0.22f)
         resolution = if (studioExport) 384 else 256
         levels = if (studioExport) 5 else 4
-        highlight = 14f
+        highlight = 22f
         quality = if (studioExport) View.QualityLevel.HIGH else View.QualityLevel.LOW
-        lensFlare = enabled && lowSun
+        lensFlare = false
         starburst = false
         ghostCount = 2
         ghostSpacing = 0.55f
-        ghostThreshold = 4.5f
-        haloThreshold = if (activeGlow) 2.8f else 2.2f
+        ghostThreshold = 5.5f
+        haloThreshold = if (activeGlow) 3.4f else 3.2f
         haloRadius = 0.24f
         haloThickness = 0.06f
         chromaticAberration = 0.0008f

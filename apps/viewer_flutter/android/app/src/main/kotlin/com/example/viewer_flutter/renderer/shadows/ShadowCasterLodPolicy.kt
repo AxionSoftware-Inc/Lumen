@@ -16,6 +16,22 @@ internal object ShadowCasterLodPolicy {
     val minorCaster: Boolean,
   )
 
+  fun isDetachedExteriorBackdrop(
+    minX: Float,
+    maxX: Float,
+    minZ: Float,
+    maxZ: Float,
+    envelope: Box,
+    margin: Float = 12.0f,
+  ): Boolean {
+    val bx = envelope.halfExtent[0] + margin
+    val bz = envelope.halfExtent[2] + margin
+    return maxX < envelope.center[0] - bx ||
+      minX > envelope.center[0] + bx ||
+      maxZ < envelope.center[2] - bz ||
+      minZ > envelope.center[2] + bz
+  }
+
   fun applyToRenderable(
     engine: Engine,
     entity: Int,
@@ -27,6 +43,8 @@ internal object ShadowCasterLodPolicy {
     exteriorMinorCutoff: Float = 0.35f,
     scratchBox: Box,
     scratchWorld: FloatArray,
+    interiorEnvelope: Box? = null,
+    backdropMargin: Float = 12.0f,
   ): Decision {
     val manager = engine.renderableManager
     if (glazingOnly || passWindowLight) {
@@ -53,6 +71,34 @@ internal object ShadowCasterLodPolicy {
       maxOf(scratchBox.halfExtent[0] * sx, scratchBox.halfExtent[1] * sy, scratchBox.halfExtent[2] * sz) * 2f
     } else {
       maxOf(scratchBox.halfExtent[0], scratchBox.halfExtent[1], scratchBox.halfExtent[2]) * 2f
+    }
+    if (!isExterior && interiorEnvelope != null) {
+      val c = scratchBox.center
+      val h = scratchBox.halfExtent
+      var wMinX = Float.POSITIVE_INFINITY
+      var wMaxX = Float.NEGATIVE_INFINITY
+      var wMinZ = Float.POSITIVE_INFINITY
+      var wMaxZ = Float.NEGATIVE_INFINITY
+      if (tInst != 0) {
+        for (sx in -1..1 step 2) for (sy in -1..1 step 2) for (sz in -1..1 step 2) {
+          val px = c[0] + h[0] * sx
+          val py = c[1] + h[1] * sy
+          val pz = c[2] + h[2] * sz
+          val wx = scratchWorld[0] * px + scratchWorld[4] * py + scratchWorld[8] * pz + scratchWorld[12]
+          val wz = scratchWorld[2] * px + scratchWorld[6] * py + scratchWorld[10] * pz + scratchWorld[14]
+          if (wx < wMinX) wMinX = wx
+          if (wx > wMaxX) wMaxX = wx
+          if (wz < wMinZ) wMinZ = wz
+          if (wz > wMaxZ) wMaxZ = wz
+        }
+      } else {
+        wMinX = c[0] - h[0]; wMaxX = c[0] + h[0]
+        wMinZ = c[2] - h[2]; wMaxZ = c[2] + h[2]
+      }
+      if (isDetachedExteriorBackdrop(wMinX, wMaxX, wMinZ, wMaxZ, interiorEnvelope, backdropMargin)) {
+        manager.setCastShadows(instance, false)
+        return Decision(transparentSkipped = true, majorCaster = false, minorCaster = false)
+      }
     }
     return if (maxDim > 0f && maxDim < cutoff) {
       manager.setCastShadows(instance, false)

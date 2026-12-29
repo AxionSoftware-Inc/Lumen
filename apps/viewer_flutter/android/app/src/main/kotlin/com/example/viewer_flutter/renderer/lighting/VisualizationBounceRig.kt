@@ -91,7 +91,16 @@ internal class VisualizationBounceRig(
       intensity = 2400f * refD2,
       falloff = (span * 2.4f).coerceAtLeast(5.2f),
     )
-    wallBounce = 0
+    wallBounce = createBouncePoint(
+      x = center[0],
+      y = center[1] + half[1] * 0.10f,
+      z = center[2],
+      r = 1.0f,
+      g = 0.94f,
+      b = 0.88f,
+      intensity = 0f,
+      falloff = (span * 2.5f).coerceAtLeast(5.4f),
+    )
 
     // 2. Window Area Portal Array (up to 3 spatially distinct openings for cross-room daylight)
     if (portals.isNotEmpty()) {
@@ -117,9 +126,7 @@ internal class VisualizationBounceRig(
       if (selected.isEmpty()) selected.add(ranked.first())
       val rawWeights = selected.mapIndexed { idx, p ->
         val base = (p.area * (0.35f + 0.65f * p.skyVisibility)).coerceAtLeast(0.4f)
-        // Primary portal already has shadowed InteriorLightRig beams; keep its shadowless duplicate restrained
-        // so cross-room portals fill corners without washing out primary shadows.
-        if (idx == 0 && selected.size > 1) base * 0.28f else base
+        if (idx == 0 && selected.size > 1) base * 0.68f else base
       }
       val weightSum = rawWeights.sum().coerceAtLeast(0.01f)
       for (i in selected.indices) {
@@ -141,15 +148,17 @@ internal class VisualizationBounceRig(
         } else {
           val aimLen = sqrt(
             portal.inwardNormal[0] * portal.inwardNormal[0] +
-              0.22f * 0.22f +
+              0.14f * 0.14f +
               portal.inwardNormal[2] * portal.inwardNormal[2],
           ).coerceAtLeast(0.001f)
           ax = portal.inwardNormal[0] / aimLen
-          ay = -0.22f / aimLen
+          ay = -0.14f / aimLen
           az = portal.inwardNormal[2] / aimLen
-          py = portal.center[1] + portal.height * 0.08f
-          px = portal.center[0] + portal.inwardNormal[0] * 0.20f
-          pz = portal.center[2] + portal.inwardNormal[2] * 0.20f
+          // Place the diffuse portal emitter 1.15m outside the window plane so interior floors
+          // near glass doors never develop an inverse-square lamp hotspot.
+          py = portal.center[1] + portal.height * 0.12f
+          px = portal.center[0] - portal.inwardNormal[0] * 1.15f
+          pz = portal.center[2] - portal.inwardNormal[2] * 1.15f
         }
         val spot = createPortalSpot(
           x = px, y = py, z = pz,
@@ -263,7 +272,7 @@ internal class VisualizationBounceRig(
     val daylight = ((altitudeDegrees + 4.0) / 28.0).coerceIn(0.0, 1.0).toFloat()
     val apertureFactor = sqrt(effectivePortalArea / (roomFootprint * 0.25f).coerceAtLeast(1.5f))
       .coerceIn(0.75f, 1.55f)
-    val portalSunAtten = 1.0f - 0.35f * sunCoverage.coerceIn(0f, 1f)
+    val portalSunAtten = 1.0f - 0.54f * sunCoverage.coerceIn(0f, 1f)
 
     // 2700K–3000K warm architectural tungsten tint
     val warmR = 1.0f
@@ -272,22 +281,36 @@ internal class VisualizationBounceRig(
     val fixDiv = if (fixturePools.isNotEmpty()) sqrt(fixturePools.size.toFloat()) else 1f
     val poolScale = if (hasDedicatedFixtureRig) 0f else 1f
     val gi = lastGiSolution
-    val cRgb = gi?.deepFillRgb ?: floatArrayOf(1.0f, 0.92f, 0.84f)
-    val fRgb = gi?.floorBleedRgb ?: floatArrayOf(1.0f, 0.90f, 0.78f)
+    val cRgb = gi?.deepFillRgb ?: floatArrayOf(1.0f, 0.96f, 0.92f)
+    val fRgb = gi?.floorBleedRgb ?: floatArrayOf(1.0f, 0.94f, 0.86f)
+    val wRgb = gi?.wallBleedRgb ?: floatArrayOf(0.98f, 0.97f, 0.95f)
     val deepPower = (gi?.deepFillPower ?: 1.0f).coerceIn(0.65f, 1.65f)
     val floorPower = (gi?.floorBleedPower ?: 1.0f).coerceIn(0.65f, 1.65f)
+    val wallPower = (gi?.wallBleedPower ?: 1.0f).coerceIn(0.65f, 1.65f)
+    val sunCov = sunCoverage.coerceIn(0f, 1f)
+    // Neutralize excess brown wood/wall tint during overcast daylight so white ceilings & plaster stay airy white,
+    // while allowing full chromatic GI bleeding when warm sunlight rays strike surfaces directly.
+    fun softDayTint(src: FloatArray, mixWhite: Float): FloatArray = floatArrayOf(
+      src[0] + (1.0f - src[0]) * mixWhite,
+      src[1] + (0.99f - src[1]) * mixWhite,
+      src[2] + (0.98f - src[2]) * mixWhite,
+    )
+    val cDay = softDayTint(cRgb, 0.62f * (1f - sunCov))
+    val fDay = softDayTint(fRgb, 0.52f * (1f - sunCov))
 
     when (preset) {
       "golden" -> {
-        setLight(lm, centerBounce, cRgb[0], cRgb[1] * 0.90f, cRgb[2] * 0.76f, 340f * d2 * apertureFactor * deepPower * u)
-        setLight(lm, floorBounce, fRgb[0], fRgb[1] * 0.88f, fRgb[2] * 0.72f, 400f * d2 * apertureFactor * floorPower * u)
-        setPortals(lm, 1.0f, 0.84f, 0.62f, 9500f * d2 * apertureFactor * portalSunAtten * u)
+        setLight(lm, centerBounce, cDay[0], cDay[1] * 0.94f, cDay[2] * 0.84f, (680f + 850f * sunCov) * d2 * apertureFactor * deepPower * u)
+        setLight(lm, floorBounce, fDay[0], fDay[1] * 0.92f, fDay[2] * (0.82f - 0.14f * sunCov), (520f + 2250f * sunCov) * d2 * apertureFactor * floorPower * u)
+        setLight(lm, wallBounce, wRgb[0], wRgb[1] * 0.88f, wRgb[2] * 0.74f, (if (sunCov > 0.08f) 1150f * sunCov else 0f) * d2 * apertureFactor * wallPower * u)
+        setPortals(lm, 0.98f - 0.22f * sunCov, 0.92f - 0.12f * sunCov, 0.82f + 0.14f * sunCov, 15500f * d2 * apertureFactor * portalSunAtten * u)
         for (f in fixturePools) setLight(lm, f, warmR, warmG, warmB, (80f * d2 * scale * poolScale * u) / fixDiv)
       }
       "studio" -> {
-        setLight(lm, centerBounce, 0.99f, 0.99f, 1.0f, 380f * d2 * apertureFactor * deepPower * u)
-        setLight(lm, floorBounce, fRgb[0], fRgb[1], fRgb[2], 440f * d2 * apertureFactor * floorPower * u)
-        setPortals(lm, 0.96f, 0.98f, 1.0f, 11500f * d2 * apertureFactor * portalSunAtten * u)
+        setLight(lm, centerBounce, 0.99f, 0.99f, 1.0f, (880f + 420f * sunCov) * d2 * apertureFactor * deepPower * u)
+        setLight(lm, floorBounce, fDay[0], fDay[1], fDay[2], (640f + 1350f * sunCov) * d2 * apertureFactor * floorPower * u)
+        setLight(lm, wallBounce, wRgb[0], wRgb[1], wRgb[2], (if (sunCov > 0.08f) 780f * sunCov else 0f) * d2 * apertureFactor * wallPower * u)
+        setPortals(lm, 0.95f - 0.11f * sunCov, 0.97f - 0.03f * sunCov, 1.0f, 19500f * d2 * apertureFactor * portalSunAtten * u)
         for (f in fixturePools) setLight(lm, f, warmR, warmG, warmB, (80f * d2 * scale * poolScale * u) / fixDiv)
       }
       "evening" -> {
@@ -295,6 +318,7 @@ internal class VisualizationBounceRig(
         val floorScale = if (hasDedicatedFixtureRig) 0.14f else 1.0f
         setLight(lm, centerBounce, cRgb[0] * warmR, cRgb[1] * warmG, cRgb[2] * warmB, 3800f * d2 * scale * centerScale * u)
         setLight(lm, floorBounce, fRgb[0], fRgb[1] * 0.90f, fRgb[2] * 0.78f, 1800f * d2 * scale * floorScale * u)
+        setLight(lm, wallBounce, wRgb[0], wRgb[1], wRgb[2], 0f)
         setPortals(lm, 0.42f, 0.62f, 1.0f, (if (hasDedicatedFixtureRig) 7000f else 14000f) * d2 * u)
         for (f in fixturePools) setLight(lm, f, warmR, warmG * 0.95f, warmB * 0.88f, (19000f * d2 * scale * poolScale * u) / fixDiv)
       }
@@ -303,14 +327,16 @@ internal class VisualizationBounceRig(
         val floorScale = if (hasDedicatedFixtureRig) 0.13f else 1.0f
         setLight(lm, centerBounce, cRgb[0] * warmR, cRgb[1] * warmG, cRgb[2] * warmB, 3400f * d2 * scale * centerScale * u)
         setLight(lm, floorBounce, fRgb[0], fRgb[1] * 0.86f, fRgb[2] * 0.74f, 1400f * d2 * scale * floorScale * u)
+        setLight(lm, wallBounce, wRgb[0], wRgb[1], wRgb[2], 0f)
         setPortals(lm, 0.28f, 0.48f, 0.96f, (if (hasDedicatedFixtureRig) 2500f else 5500f) * d2 * u)
         for (f in fixturePools) setLight(lm, f, warmR, warmG * 0.92f, warmB * 0.80f, (23000f * d2 * scale * poolScale * u) / fixDiv)
       }
       else -> {
-        val dayGain = (0.78f + 0.35f * daylight) * apertureFactor * u
-        setLight(lm, centerBounce, cRgb[0], cRgb[1], cRgb[2], 350f * d2 * dayGain * deepPower)
-        setLight(lm, floorBounce, fRgb[0], fRgb[1], fRgb[2], 410f * d2 * dayGain * floorPower)
-        setPortals(lm, 0.92f, 0.96f, 1.0f, 10500f * d2 * (0.76f + 0.34f * daylight) * apertureFactor * portalSunAtten * u)
+        val dayGain = (0.82f + 0.30f * daylight) * apertureFactor * u
+        setLight(lm, centerBounce, cDay[0], cDay[1], cDay[2], (820f + 620f * sunCov) * d2 * dayGain * deepPower)
+        setLight(lm, floorBounce, fDay[0], fDay[1], fDay[2], (580f + 2000f * sunCov) * d2 * dayGain * floorPower)
+        setLight(lm, wallBounce, wRgb[0], wRgb[1], wRgb[2], (if (sunCov > 0.08f) 980f * sunCov else 0f) * d2 * dayGain * wallPower)
+        setPortals(lm, 0.94f - 0.16f * sunCov, 0.97f - 0.05f * sunCov, 1.0f, 18500f * d2 * (0.80f + 0.30f * daylight) * apertureFactor * portalSunAtten * u)
         for (f in fixturePools) setLight(lm, f, warmR, warmG, warmB, (80f * d2 * scale * poolScale * u) / fixDiv)
       }
     }

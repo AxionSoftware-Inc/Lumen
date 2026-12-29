@@ -138,6 +138,11 @@ internal class TexturedGltfAsset private constructor(
       var minorCasters = 0
       val casterWorld = FloatArray(16)
       val casterBox = Box()
+      val interiorEnvelope = if (!isExterior) {
+        InteriorRoomBoundsAnalyzer.computeRoomBounds(engine, this, asset.boundingBox).envelopeBounds
+      } else {
+        null
+      }
       val officeExterior = isExterior && asset.boundingBox.halfExtent[1] >= 12f &&
         (streamingChunks.isEmpty() || asset.boundingBox.halfExtent[1] >= 40f)
       val shadowCasters = mutableSetOf<Int>()
@@ -146,7 +151,6 @@ internal class TexturedGltfAsset private constructor(
       asset.renderableEntities.forEach { entity ->
         val instance = manager.getInstance(entity)
         if (instance != 0 && manager.getPrimitiveCount(instance) > 0) {
-          if (manager.isShadowCaster(instance)) shadowCasters.add(entity)
           val names = List(manager.getPrimitiveCount(instance)) {
             manager.getMaterialInstanceAt(instance, it).name.orEmpty()
           }
@@ -199,7 +203,8 @@ internal class TexturedGltfAsset private constructor(
           // Transparent glazing (and multi-primitive interior windows containing glass) should let sunlight
           // stream into the room instead of acting as a solid black shadow wall.
           val passWindowLight = !isExterior && hasAnyGlazing &&
-            (entityLower.contains("window") || entityLower.contains("oyna") || entityLower.contains("glaz"))
+            (entityLower.contains("window") || entityLower.contains("oyna") || entityLower.contains("glaz") ||
+              entityLower.contains("vitraj") || entityLower.contains("okno"))
           val shadowDecision = ShadowCasterLodPolicy.applyToRenderable(
             engine = engine,
             entity = entity,
@@ -211,7 +216,11 @@ internal class TexturedGltfAsset private constructor(
             exteriorMinorCutoff = 0.22f,
             scratchBox = casterBox,
             scratchWorld = casterWorld,
+            interiorEnvelope = interiorEnvelope,
           )
+          // Record shadowCasters AFTER LOD/window-glazing/backdrop policy so material restore
+          // or editing on shared materials (like Marble window sills) never re-blocks window light.
+          if (manager.isShadowCaster(instance)) shadowCasters.add(entity)
           if (shadowDecision.transparentSkipped) transparentCasters++
           if (shadowDecision.majorCaster) majorCasters++
           if (shadowDecision.minorCaster) minorCasters++

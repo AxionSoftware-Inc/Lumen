@@ -48,11 +48,12 @@ internal object AtmosphereFogController {
     preset: String = "daylight",
     altitudeDegrees: Double = 28.0,
     interiorBlend: Float = if (isExterior) 0f else 1f,
+    sunlightAdaptation: Float = 1.0f,
   ) {
     val evMult = Math.pow(2.0, exposureBias).toFloat().coerceIn(0.25f, 4.0f)
     val blendT = UniversalLightingBlend.smoothstep(interiorBlend)
     val expScale = 1.0f + (interiorExposureScale(preset, altitudeDegrees) - 1.0f) * blendT
-    val sensitivity = baseSensitivity * evMult * expScale
+    val sensitivity = baseSensitivity * evMult * expScale * sunlightAdaptation.coerceIn(0.65f, 1.15f)
     camera.setExposure(16f, 1f / 125f, sensitivity)
     val fogVis = (1.0f - blendT).coerceIn(0f, 1f)
     view.fogOptions = View.FogOptions().apply {
@@ -125,19 +126,18 @@ internal object AtmosphereFogController {
     val allowSsr = enabled && !lightingPreview && (!isExterior || studioExport || isCity || hasAnimatedWater)
     view.screenSpaceReflectionsOptions = View.ScreenSpaceReflectionsOptions().apply {
       this.enabled = allowSsr
-      bias = if (isExterior) 0.04f else 0.025f
+      bias = if (isExterior) 0.04f else 0.032f
       maxDistance = when {
         isCity -> (baseSceneDistance * .12).coerceIn(70.0, 260.0).toFloat()
         studioExport || hasAnimatedWater -> 12f
         isExterior -> 5.5f
-        else -> 3.8f
+        else -> 3.4f
       }
       stride = when {
         studioExport -> 1.0f
-        isExterior -> 2.0f
-        else -> 3.0f
+        else -> 2.0f
       }
-      thickness = if (isCity) 1.2f else if (isExterior) 0.14f else 0.16f
+      thickness = if (isCity) 1.2f else if (isExterior) 0.14f else 0.08f
     }
   }
 }

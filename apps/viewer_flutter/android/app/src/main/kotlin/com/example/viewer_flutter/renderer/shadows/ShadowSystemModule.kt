@@ -35,6 +35,11 @@ internal class ShadowSystemModule(
 ) {
   private val shadowCache = VisualizationShadowCache(engine, scene, onCacheReady)
   private var lastViewShadowKey: String = ""
+  private var lastPrimaryCaster: RealtimeShadowCaster = RealtimeShadowCaster.NONE
+
+  fun setPrimaryCaster(caster: RealtimeShadowCaster) {
+    lastPrimaryCaster = caster
+  }
 
   fun applyViewSoftShadows(
     view: View,
@@ -44,7 +49,8 @@ internal class ShadowSystemModule(
     motionTier: Boolean = false,
   ) {
     val effectiveMotion = isExterior && motionTier
-    val shadowKey = "$isExterior|$contactHardening|$studioQuality|$effectiveMotion"
+    val isSunlessInterior = !isExterior && lastPrimaryCaster != RealtimeShadowCaster.SUN
+    val shadowKey = "$isExterior|$isSunlessInterior|$contactHardening|$studioQuality|$effectiveMotion"
     if (shadowKey == lastViewShadowKey) return
     lastViewShadowKey = shadowKey
     val spec = resolveSoftShadowSpec(
@@ -52,6 +58,7 @@ internal class ShadowSystemModule(
       isExterior = isExterior,
       studioQuality = studioQuality,
       motionTier = motionTier,
+      sunlessPortal = isSunlessInterior,
     )
     if (!spec.useDpcf) {
       view.setShadowType(View.ShadowType.PCF)
@@ -288,7 +295,7 @@ internal class ShadowSystemModule(
         } else {
           ctx.maxPortalSunDot > enterThreshold
         }
-        val skyAllows = ctx.primaryPortalSkyVis >= 0.45f
+        val skyAllows = ctx.primaryPortalSkyVis >= 0.26f
         sunEnters = isDayLike && isSunAboveHorizon && !isCloudBlocked && portalDotAllows && skyAllows && ctx.sunReachesInterior
         directScale = if (sunEnters) {
           ((ctx.maxPortalSunDot - exitThreshold) / 0.16f).coerceIn(0.05f, 1.0f)
@@ -315,12 +322,17 @@ internal class ShadowSystemModule(
       isExterior: Boolean,
       studioQuality: Int,
       motionTier: Boolean,
+      sunlessPortal: Boolean = false,
     ): SoftShadowSpec {
       if (studioQuality >= 2) {
         return SoftShadowSpec(
           useDpcf = true,
-          penumbraScale = 1.45f,
-          penumbraRatioScale = if (isExterior) 2.25f else 2.65f,
+          penumbraScale = if (sunlessPortal) 1.75f else 1.45f,
+          penumbraRatioScale = when {
+            isExterior -> 2.25f
+            sunlessPortal -> 3.15f
+            else -> 2.65f
+          },
         )
       }
       // Keep DPCF continuous in interiors during orbit/walk motion so shadows never snap
@@ -330,8 +342,16 @@ internal class ShadowSystemModule(
       }
       return SoftShadowSpec(
         useDpcf = true,
-        penumbraScale = if (isExterior) 1.05f else 0.92f,
-        penumbraRatioScale = if (isExterior) 1.85f else 2.05f,
+        penumbraScale = when {
+          isExterior -> 1.05f
+          sunlessPortal -> 1.38f
+          else -> 0.92f
+        },
+        penumbraRatioScale = when {
+          isExterior -> 1.85f
+          sunlessPortal -> 2.75f
+          else -> 2.05f
+        },
       )
     }
 
@@ -359,29 +379,29 @@ internal class ShadowSystemModule(
           (baseSceneDistance * factor).coerceIn(minDist, maxDist).toFloat()
         }
       } else {
-        (baseSceneDistance * 3.2).coerceIn(14.0, 22.0).toFloat()
+        (baseSceneDistance * 2.5).coerceIn(11.0, 16.5).toFloat()
       }
       val splits = when {
-        cascades >= 3 -> floatArrayOf(0.26f, 0.60f)
-        cascades == 2 -> floatArrayOf(0.32f)
+        cascades >= 3 -> if (isExterior) floatArrayOf(0.26f, 0.60f) else floatArrayOf(0.20f, 0.54f)
+        cascades == 2 -> if (isExterior) floatArrayOf(0.32f) else floatArrayOf(0.24f)
         else -> floatArrayOf(0.5f)
       }
       val normalBias = if (isExterior) {
         if (enclosedRoom) 0.18f else (0.95 + baseSceneDistance * 0.003).coerceIn(0.95, 1.85).toFloat()
       } else if (studioExport) {
-        0.22f
+        0.024f
       } else {
-        0.16f
+        0.020f
       }
       val constantBias = if (isExterior) {
         if (enclosedRoom) 0.00022f else (baseSceneDistance * 0.000018).coerceIn(0.00065, 0.0036).toFloat()
       } else {
-        0.00018f
+        0.000032f
       }
       val bulbRadius = if (studioExport) {
-        if (isExterior) 0.10f else 0.14f
+        if (isExterior) 0.10f else 0.032f
       } else {
-        if (isExterior) 0.11f else 0.13f
+        if (isExterior) 0.11f else 0.026f
       }
       val blurWidth = if (studioExport) {
         if (isExterior) 3.4f else 3.5f
@@ -431,11 +451,11 @@ internal class ShadowSystemModule(
       mapSize = 1024,
       cascades = 1,
       stable = true,
-      shadowNearHint = 0.20f,
-      shadowFarHint = max(clampedHoriz * 2.0f, 13.5f),
-      normalBias = 0.007f,
-      constantBias = 0.000018f,
-      shadowBulbRadius = 0.036f,
+      shadowNearHint = 0.35f,
+      shadowFarHint = max(clampedHoriz * 2.4f, 16.0f),
+      normalBias = 0.011f,
+      constantBias = 0.000022f,
+      shadowBulbRadius = 0.17f,
     )
 
     fun buildWindowSecondaryShadowOptions(clampedHoriz: Float): LightManager.ShadowOptions =
@@ -564,32 +584,32 @@ internal class ShadowSystemModule(
       // Keep interior SSCT continuously active on the steady half-res GTAO pass so orbiting
       // never triggers an SSAO shader-variant recompile or post-orbit contact-shadow pop.
       enabled = aoEnabled && !isExterior,
-      lightConeRad = if (isExterior) 0.42f else 0.56f,
+      lightConeRad = if (isExterior) 0.42f else 0.80f,
       intensity = when {
         isExterior -> 0.28f
-        studioQuality >= 2 -> 0.46f
-        else -> 0.38f
+        studioQuality >= 2 -> 0.56f
+        else -> 0.50f
       },
       shadowDistance = when {
         isExterior -> (sceneDistance * 0.05).coerceIn(0.25, 4.0).toFloat()
-        studioQuality >= 2 -> 0.68f
-        else -> 0.54f
+        studioQuality >= 2 -> 0.82f
+        else -> 0.68f
       },
       contactDistanceMax = when {
         isExterior -> (sceneDistance * 0.015).coerceIn(0.08, 1.5).toFloat()
-        studioQuality >= 2 -> 0.18f
-        else -> 0.15f
+        studioQuality >= 2 -> 0.24f
+        else -> 0.20f
       },
-      depthBias = if (isExterior) (sceneDistance * 0.00028).coerceIn(0.01, 0.055).toFloat() else 0.010f,
-      depthSlopeBias = if (isExterior) 0.02f else 0.018f,
+      depthBias = if (isExterior) (sceneDistance * 0.00028).coerceIn(0.01, 0.055).toFloat() else 0.009f,
+      depthSlopeBias = if (isExterior) 0.02f else 0.016f,
       sampleCount = when {
         isExterior -> 4
         studioQuality >= 2 -> 8
         studioQuality == 1 -> 6
-        else -> 4
+        else -> 5
       },
       rayCount = if (!isExterior && studioQuality >= 2) 2 else 1,
-      minUpComponent = if (isExterior) 0.05f else 0.40f,
+      minUpComponent = if (isExterior) 0.05f else 0.56f,
     )
 
     fun applySsctOptions(
