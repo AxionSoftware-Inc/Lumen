@@ -545,7 +545,7 @@ class InteriorLightSystemTest {
     val dayOpenScale = SceneLightingDirector.resolveInteriorEnvironmentScale("daylight", openDualGlazing, 30f)
     val daySmallScale = SceneLightingDirector.resolveInteriorEnvironmentScale("daylight", smallWindow, 30f)
     val nightOpenScale = SceneLightingDirector.resolveInteriorEnvironmentScale("night", openDualGlazing, 30f)
-    assertTrue("Large dual glazing daylight IBL should scale well above 0.045 ($dayOpenScale)", dayOpenScale >= 0.125f)
+    assertTrue("Large dual glazing daylight IBL should scale well above 0.045 ($dayOpenScale)", dayOpenScale >= 0.110f)
     assertTrue("Open glazing must receive more daylight IBL than small slit", dayOpenScale > daySmallScale + 0.025f)
     assertTrue("Night preset must stay much dimmer than daylight", nightOpenScale < 0.075f)
 

@@ -249,7 +249,7 @@ internal class SceneLightingDirector(
     } else {
       (half[1] * 0.25f).coerceIn(0.24f, 0.40f)
     }
-    aoIntensity = if (isExterior) 0.76f else 0.64f
+    aoIntensity = if (isExterior) 0.76f else 0.72f
     globalIllumination.applyGtao(
       view = view,
       enabled = true,
@@ -263,7 +263,7 @@ internal class SceneLightingDirector(
 
   private fun effectiveAoIntensity(): Float =
     if (!isExterior && activeShadowCaster != ShadowSystemModule.RealtimeShadowCaster.SUN) {
-      (aoIntensity * 1.15f).coerceAtMost(0.78f)
+      (aoIntensity * 1.16f).coerceAtMost(0.84f)
     } else {
       aoIntensity
     }
@@ -288,7 +288,17 @@ internal class SceneLightingDirector(
       altitude = 38.0,
       preset = "day",
     )
-    interiorLightRig.install(pCenter, pHalf, interiorFloorY, interiorCeilingY, windowAngle, portals)
+    interiorLightRig.install(
+      center = pCenter,
+      half = pHalf,
+      floorY = interiorFloorY,
+      ceilingYBound = interiorCeilingY,
+      windowAngle = windowAngle,
+      portals = portals,
+      occupiedCenter = center,
+      occupiedHalf = half,
+      asset = asset,
+    )
     artificialLights.configureRoom(pCenter, pHalf, interiorFloorY, interiorCeilingY)
     bounceRig.install(
       center = pCenter,
@@ -482,7 +492,8 @@ internal class SceneLightingDirector(
     lastCachePolicy = shadowPlan.cachePolicy
     val summary = "ext=$isExterior preset=$preset caster=${shadowPlan.primaryCaster} " +
       "sunShadow=${shadowPlan.sunCastShadows} winShadow=${shadowPlan.windowSpotCastShadows} " +
-      "sunDirect=${"%.2f".format(shadowPlan.sunInteriorDirectScale)} cacheDir=${"%.2f".format(shadowPlan.cachePolicy.directionalMidWeight)}"
+      "sunDirect=${"%.2f".format(shadowPlan.sunInteriorDirectScale)} cacheDir=${"%.2f".format(shadowPlan.cachePolicy.directionalMidWeight)} " +
+      "ibl=${iblIntensity.toInt()} envS=${"%.3f".format(environmentScale)}"
     if (casterChanged || (!interactive && summary != lastLoggedShadowSummary)) {
       lastLoggedShadowSummary = summary
       Log.i("LumenSample", "ShadowPlan: $summary")
@@ -505,7 +516,7 @@ internal class SceneLightingDirector(
       val nightWithFixtures = preset == "night" && hasFixtures
       interiorLightRig.setWindowShadowEnabled(
         enabled = shadowPlan.windowSpotCastShadows && !nightWithFixtures,
-        secondaryEnabled = shadowPlan.windowSpotCastShadows && !nightWithFixtures,
+        secondaryEnabled = false,
       )
       interiorLightRig.updateMood(
         preset = preset,
@@ -644,7 +655,17 @@ internal class SceneLightingDirector(
       // always discovered alongside glazed windows (preventing backlit exterior courtyards).
       val windowAngle = InteriorRoomBoundsAnalyzer.computeWindowAngle(engine, asset, env.center)
       val portals = interiorGi.detectPortals(asset, env.center, env.halfExtent, windowAngle, interiorFloorY, interiorCeilingY)
-      interiorLightRig.install(env.center, env.halfExtent, interiorFloorY, interiorCeilingY, windowAngle, portals)
+      interiorLightRig.install(
+        center = env.center,
+        half = env.halfExtent,
+        floorY = interiorFloorY,
+        ceilingYBound = interiorCeilingY,
+        windowAngle = windowAngle,
+        portals = portals,
+        occupiedCenter = bounds.center,
+        occupiedHalf = bounds.halfExtent,
+        asset = asset,
+      )
       artificialLights.configureRoom(env.center, env.halfExtent, interiorFloorY, interiorCeilingY)
       artificialLights.loadImportedAndRestoreUser(importedInteriorLights, asset.interiorFixturePositions)
       publishInteriorLightsSnapshot()
@@ -1118,8 +1139,8 @@ internal class SceneLightingDirector(
       return when (preset) {
         "night" -> 0.045f + 0.030f * openRatio
         "evening" -> 0.055f + 0.045f * openRatio
-        "golden" -> 0.080f + 0.065f * openRatio
-        else -> 0.088f + 0.095f * openRatio
+        "golden" -> 0.062f + 0.058f * openRatio
+        else -> 0.068f + 0.088f * openRatio
       }
     }
   }

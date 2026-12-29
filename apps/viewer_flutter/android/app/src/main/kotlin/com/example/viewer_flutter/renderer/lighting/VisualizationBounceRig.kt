@@ -279,15 +279,15 @@ internal class VisualizationBounceRig(
 
     when (preset) {
       "golden" -> {
-        setLight(lm, centerBounce, cRgb[0], cRgb[1] * 0.90f, cRgb[2] * 0.76f, 520f * d2 * apertureFactor * deepPower * u)
-        setLight(lm, floorBounce, fRgb[0], fRgb[1] * 0.88f, fRgb[2] * 0.72f, 640f * d2 * apertureFactor * floorPower * u)
-        setPortals(lm, 1.0f, 0.84f, 0.62f, 40000f * d2 * apertureFactor * portalSunAtten * u)
+        setLight(lm, centerBounce, cRgb[0], cRgb[1] * 0.90f, cRgb[2] * 0.76f, 340f * d2 * apertureFactor * deepPower * u)
+        setLight(lm, floorBounce, fRgb[0], fRgb[1] * 0.88f, fRgb[2] * 0.72f, 400f * d2 * apertureFactor * floorPower * u)
+        setPortals(lm, 1.0f, 0.84f, 0.62f, 9500f * d2 * apertureFactor * portalSunAtten * u)
         for (f in fixturePools) setLight(lm, f, warmR, warmG, warmB, (80f * d2 * scale * poolScale * u) / fixDiv)
       }
       "studio" -> {
-        setLight(lm, centerBounce, 0.99f, 0.99f, 1.0f, 620f * d2 * apertureFactor * deepPower * u)
-        setLight(lm, floorBounce, fRgb[0], fRgb[1], fRgb[2], 740f * d2 * apertureFactor * floorPower * u)
-        setPortals(lm, 0.96f, 0.98f, 1.0f, 58000f * d2 * apertureFactor * portalSunAtten * u)
+        setLight(lm, centerBounce, 0.99f, 0.99f, 1.0f, 380f * d2 * apertureFactor * deepPower * u)
+        setLight(lm, floorBounce, fRgb[0], fRgb[1], fRgb[2], 440f * d2 * apertureFactor * floorPower * u)
+        setPortals(lm, 0.96f, 0.98f, 1.0f, 11500f * d2 * apertureFactor * portalSunAtten * u)
         for (f in fixturePools) setLight(lm, f, warmR, warmG, warmB, (80f * d2 * scale * poolScale * u) / fixDiv)
       }
       "evening" -> {
@@ -308,9 +308,9 @@ internal class VisualizationBounceRig(
       }
       else -> {
         val dayGain = (0.78f + 0.35f * daylight) * apertureFactor * u
-        setLight(lm, centerBounce, cRgb[0], cRgb[1], cRgb[2], 580f * d2 * dayGain * deepPower)
-        setLight(lm, floorBounce, fRgb[0], fRgb[1], fRgb[2], 700f * d2 * dayGain * floorPower)
-        setPortals(lm, 0.92f, 0.96f, 1.0f, 54000f * d2 * (0.76f + 0.34f * daylight) * apertureFactor * portalSunAtten * u)
+        setLight(lm, centerBounce, cRgb[0], cRgb[1], cRgb[2], 350f * d2 * dayGain * deepPower)
+        setLight(lm, floorBounce, fRgb[0], fRgb[1], fRgb[2], 410f * d2 * dayGain * floorPower)
+        setPortals(lm, 0.92f, 0.96f, 1.0f, 10500f * d2 * (0.76f + 0.34f * daylight) * apertureFactor * portalSunAtten * u)
         for (f in fixturePools) setLight(lm, f, warmR, warmG, warmB, (80f * d2 * scale * poolScale * u) / fixDiv)
       }
     }

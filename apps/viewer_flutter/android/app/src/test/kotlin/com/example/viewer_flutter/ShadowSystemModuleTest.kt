@@ -79,7 +79,9 @@ class ShadowSystemModuleTest {
     assertTrue(windowSpec.stable)
     assertEquals(1024, windowSpec.mapSize)
     assertEquals(18.0f, windowSpec.shadowFarHint, 1e-5f)
-    assertTrue(windowSpec.normalBias <= 0.05f)
+    assertEquals(0.20f, windowSpec.shadowNearHint, 1e-5f)
+    assertTrue(windowSpec.normalBias <= 0.010f)
+    assertTrue(windowSpec.shadowBulbRadius <= 0.045f)
   }
 
   @Test

@@ -776,13 +776,9 @@ internal class InteriorArtificialLightSystem(
         val autoGain = when (currentPreset) {
           "night" -> if (shadowlessLight) 0.14f else 1.75f
           "evening" -> if (shadowlessLight) 0.18f else 1.35f
-          "golden" -> if (allowShadowlessDaylight) 0.32f else 0.0f
-          "studio" -> if (allowShadowlessDaylight) 0.18f else 0.0f
-          else -> if (allowShadowlessDaylight) {
-            if (!currentSunEnters) 0.42f else 0.16f
-          } else {
-            0.0f
-          }
+          "golden" -> if (allowShadowlessDaylight) 0.24f else 0.0f
+          "studio" -> 0.0f
+          else -> 0.0f
         }
         // User-added and library lamps remain visibly active in auto mode unless starved of shadows.
         val floorForAdded = if ((entry.source == "user" || entry.source == "library") && (actuallyCastsShadows || !wantsSpot)) 0.50f else 0f

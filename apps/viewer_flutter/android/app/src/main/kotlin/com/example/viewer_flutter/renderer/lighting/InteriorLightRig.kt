@@ -2,13 +2,17 @@ package com.example.viewer_flutter.renderer.lighting
 
 import android.util.Log
 import com.example.viewer_flutter.renderer.contracts.WindowPortal
+import com.example.viewer_flutter.renderer.geometry.TexturedGltfAsset
 import com.example.viewer_flutter.renderer.shadows.ShadowSystemModule
+import com.google.android.filament.Box
 import com.google.android.filament.Engine
 import com.google.android.filament.EntityManager
 import com.google.android.filament.LightManager
+import com.google.android.filament.Material
 import com.google.android.filament.Scene
 import kotlin.math.cos
 import kotlin.math.max
+import kotlin.math.min
 import kotlin.math.sin
 import kotlin.math.sqrt
 
@@ -74,21 +78,28 @@ internal class InteriorLightRig(
     ceilingYBound: Float,
     windowAngle: Double,
     portals: List<WindowPortal> = emptyList(),
+    occupiedCenter: FloatArray = center,
+    occupiedHalf: FloatArray = half,
+    asset: TexturedGltfAsset? = null,
   ) {
     destroy()
     installedPortals = portals
-    val roomHeight = (ceilingYBound - floorY).coerceAtLeast(half[1] * 2.0f).coerceAtLeast(2.2f)
-    val refDist = kotlin.math.min(roomHeight * 0.5f, 1.85f).coerceAtLeast(1.0f)
+    val occupiedCeilingY = min(ceilingYBound, occupiedCenter[1] + occupiedHalf[1]).coerceAtLeast(floorY + 2.2f)
+    val roomHeight = (occupiedCeilingY - floorY).coerceAtLeast(occupiedHalf[1] * 2.0f).coerceAtLeast(2.2f)
+    val refDist = min(roomHeight * 0.5f, 1.85f).coerceAtLeast(1.0f)
     val maxHoriz = max(half[0], half[2]).coerceAtLeast(1.0f)
     roomMaxHoriz = maxHoriz
-    installedRoomFootprint = (half[0] * 2.0f * half[2] * 2.0f).coerceAtLeast(6.0f)
+    installedRoomFootprint = min(
+      half[0] * 2.0f * half[2] * 2.0f,
+      (occupiedHalf[0] * 2.0f * occupiedHalf[2] * 2.0f) * 1.45f,
+    ).coerceAtLeast(6.0f)
     totalEffectivePortalArea = portals
       .sumOf { (it.area * (0.35f + 0.65f * it.skyVisibility)).toDouble() }
       .toFloat()
       .coerceAtLeast(if (portals.isEmpty()) 4.5f else 1.5f)
-    roomCenterPos = center.clone()
+    roomCenterPos = occupiedCenter.clone()
     roomFloorPosY = floorY
-    val ceilingY = floorY + kotlin.math.min(roomHeight * 0.66f, 3.05f)
+    val ceilingY = floorY + min(roomHeight * 0.66f, 2.85f)
 
     // Prefer a glazed, open-sky wall portal near the active floor band over far Pass-B envelope gaps.
     val roomMidY = floorY + roomHeight * 0.5f
@@ -136,19 +147,30 @@ internal class InteriorLightRig(
       portalHalfSpan = ((primaryPortal?.width ?: (maxHoriz * 0.9f)) * 0.42f).coerceIn(0.6f, 2.6f)
       val inwardX = primaryPortal?.inwardNormal?.get(0) ?: -winDirX
       val inwardZ = primaryPortal?.inwardNormal?.get(2) ?: -winDirZ
-      val rawSpotX = originX + inwardX * 0.62f
-      val rawSpotZ = originZ + inwardZ * 0.62f
+      val rawSpotX = originX + inwardX * 0.92f
+      val rawSpotZ = originZ + inwardZ * 0.92f
       val insetX = kotlin.math.min(half[0] * 0.10f, 0.22f)
       val insetZ = kotlin.math.min(half[2] * 0.10f, 0.22f)
       spotX = rawSpotX.coerceIn(center[0] - (half[0] - insetX).coerceAtLeast(0.4f), center[0] + (half[0] - insetX).coerceAtLeast(0.4f))
       spotZ = rawSpotZ.coerceIn(center[2] - (half[2] - insetZ).coerceAtLeast(0.4f), center[2] + (half[2] - insetZ).coerceAtLeast(0.4f))
-      spotY = (floorY + kotlin.math.min(roomHeight * 0.82f, 3.10f)).coerceAtMost(ceilingYBound - 0.28f)
-      portalMinY = (floorY + kotlin.math.min(roomHeight * 0.62f, 2.15f)).coerceAtMost(spotY)
-      portalMaxY = (ceilingYBound - 0.18f).coerceAtLeast(spotY)
+      val localCeiling = if (asset != null) findLocalCeilingY(asset, spotX, spotZ, floorY, ceilingYBound) else occupiedCeilingY
+      val safeCeilingY = min(occupiedCeilingY, localCeiling).coerceAtLeast(floorY + 2.05f)
+      val safeHeight = (safeCeilingY - floorY).coerceAtLeast(2.05f)
+      val portalMaxClamp = if (primaryPortal != null) {
+        (primaryPortal.center[1] + primaryPortal.height * 0.18f).coerceAtMost(safeCeilingY - 0.36f)
+      } else {
+        safeCeilingY - 0.36f
+      }
+      // Keep windowSpot strictly below any dropped ceiling slab/soffit so opaque ceilings never block shadows.
+      spotY = (floorY + min(safeHeight * 0.70f, 2.35f)).coerceAtMost(portalMaxClamp).coerceAtLeast(floorY + 1.85f)
+      portalMinY = (floorY + min(safeHeight * 0.52f, 1.85f)).coerceAtMost(spotY)
+      portalMaxY = (safeCeilingY - 0.32f).coerceAtLeast(spotY)
+      val aimX = occupiedCenter[0] * 0.65f + center[0] * 0.35f
+      val aimZ = occupiedCenter[2] * 0.65f + center[2] * 0.35f
       val toFloor = normalize3(
-        center[0] - spotX,
+        aimX - spotX,
         (floorY + 0.12f) - spotY,
-        center[2] - spotZ,
+        aimZ - spotZ,
       )
       val blendedY = (toFloor[1] * 0.76f - 0.56f * 0.24f).coerceIn(-0.66f, -0.48f)
       winAim = normalize3(
@@ -162,16 +184,15 @@ internal class InteriorLightRig(
     primaryShadowDir = winAim
 
     val clampedHoriz = maxHoriz.coerceAtMost(9.0f)
-    val falloffDist = max(clampedHoriz * 3.2f, 24.0f)
+    val falloffDist = max(clampedHoriz * 2.4f, 18.0f)
     val windowShadow = ShadowSystemModule.buildWindowPortalShadowOptions(clampedHoriz)
-    val penumbraWingShadow = ShadowSystemModule.buildWindowSecondaryShadowOptions(clampedHoriz)
     val spotEntity = EntityManager.get().create()
     LightManager.Builder(LightManager.Type.FOCUSED_SPOT)
       .color(0.97f, 0.99f, 1.0f)
       .intensity(245000f * d2)
-      .position(spotX - sideX * 0.18f, spotY, spotZ - sideZ * 0.18f)
+      .position(spotX, spotY, spotZ)
       .direction(winAim[0], winAim[1], winAim[2])
-      .spotLightCone(0.88f, 1.24f)
+      .spotLightCone(0.54f, 0.96f)
       .falloff(falloffDist)
       .castShadows(true)
       .shadowOptions(windowShadow)
@@ -182,8 +203,8 @@ internal class InteriorLightRig(
     windowSpot = spotEntity
     windowShadowEnabled = true
 
-    // Twin lateral wing emitter along the window aperture casting a slightly offset secondary
-    // shadow so every object gets a natural dark umbra center with soft lighter penumbra wings.
+    // Secondary wing emitter kept off by default during directional window casting so the single
+    // 1024px DPCF caster produces clean, distance-softened furniture & stool umbras without washout.
     val wingShift = (portalHalfSpan * 0.24f).coerceIn(0.28f, 0.46f)
     fixedSecondPortal = false
     val s2x = spotX + sideX * wingShift
@@ -191,23 +212,21 @@ internal class InteriorLightRig(
     val spot2Entity = EntityManager.get().create()
     LightManager.Builder(LightManager.Type.FOCUSED_SPOT)
       .color(0.96f, 0.98f, 1.0f)
-      .intensity(115000f * d2)
+      .intensity(0f)
       .position(s2x, spotY, s2z)
       .direction(winAim[0], winAim[1], winAim[2])
-      .spotLightCone(0.90f, 1.26f)
+      .spotLightCone(0.60f, 1.04f)
       .falloff(falloffDist)
-      .castShadows(true)
-      .shadowOptions(penumbraWingShadow)
+      .castShadows(false)
       .build(engine, spot2Entity)
-    scene.addEntity(spot2Entity)
-    attachedLights.add(spot2Entity)
     lights.add(spot2Entity)
     windowSpot2 = spot2Entity
+    secondaryWindowShadowEnabled = false
 
     Log.i(
       "LumenSample",
       "InteriorLightRig installed: spot=[$spotX, $spotY, $spotZ] " +
-        "aim=[${winAim[0]}, ${winAim[1]}, ${winAim[2]}] falloff=$falloffDist d2=$d2 skyVis=${primaryPortal?.skyVisibility ?: 1f}",
+        "aim=[${winAim[0]}, ${winAim[1]}, ${winAim[2]}] falloff=$falloffDist d2=$d2 maxY=$portalMaxY skyVis=${primaryPortal?.skyVisibility ?: 1f}",
     )
 
     // Broad upper-room window bounce fill (keeps window-side ceilings/walls airy while decaying with depth).
@@ -219,7 +238,7 @@ internal class InteriorLightRig(
     val keyEntity = EntityManager.get().create()
     LightManager.Builder(LightManager.Type.FOCUSED_SPOT)
       .color(0.98f, 0.98f, 1.0f)
-      .intensity(7500f * d2)
+      .intensity(3200f * d2)
       .position(
         center[0] + (winDirX * 0.36f + sideX * 0.16f) * half[0],
         ceilingY,
@@ -324,7 +343,7 @@ internal class InteriorLightRig(
     val sideZ = winDirX
 
     val lateralNudge = (dx * sideX + dz * sideZ).coerceIn(-0.85f, 0.85f)
-    val lateralSlide = -lateralNudge * (portalHalfSpan * 0.45f)
+    val lateralSlide = -lateralNudge * (portalHalfSpan * 0.30f)
     val altNorm = ((-dy) - 0.18f).coerceIn(0f, 0.72f) / 0.72f
     val dynY = if (primaryIsSkylight) {
       baseSpotPos[1]
@@ -336,19 +355,19 @@ internal class InteriorLightRig(
 
     val winAim = if (primaryIsSkylight) {
       normalize3(
-        -winDirX * 0.14f + sideX * (0.36f * lateralNudge),
+        -winDirX * 0.14f + sideX * (0.32f * lateralNudge),
         dy.coerceIn(-0.98f, -0.76f),
-        -winDirZ * 0.14f + sideZ * (0.36f * lateralNudge),
+        -winDirZ * 0.14f + sideZ * (0.32f * lateralNudge),
       )
     } else {
       normalize3(
-        -winDirX * 0.76f + sideX * (0.52f * lateralNudge),
-        dy.coerceIn(-0.74f, -0.36f),
-        -winDirZ * 0.76f + sideZ * (0.52f * lateralNudge),
+        -winDirX * 0.78f + sideX * (0.34f * lateralNudge),
+        dy.coerceIn(-0.68f, -0.38f),
+        -winDirZ * 0.78f + sideZ * (0.34f * lateralNudge),
       )
     }
 
-    val halfWing = (portalHalfSpan * 0.24f).coerceIn(0.28f, 0.46f)
+    val halfWing = (portalHalfSpan * 0.14f).coerceIn(0.16f, 0.24f)
     fun setWindow(
       r: Float,
       g: Float,
@@ -360,15 +379,17 @@ internal class InteriorLightRig(
       wingG: Float = g * 0.96f,
       wingB: Float = (b * 1.04f).coerceAtMost(1.0f),
     ) {
-      // Split primary window flux 68/34 across twin offset emitters with subtle sky-cooler outer
-      // penumbra wing so central umbra stays dark while outer edges fade with natural color temp.
-      val mainShare = if (spreadScale > 0.2f) 0.68f else 0.96f
-      val wingShare = if (spreadScale > 0.2f) 0.34f else spreadScale
+      // Direct all primary window energy through the crisp 1024px DPCF caster so thin chair and
+      // barstool legs cast unified dark umbras with distance-dependent softening and no ghost fill.
+      val mainShare = 1.0f
+      val wingShare = 0.0f
+      val p1x = dynCenterX
+      val p1z = dynCenterZ
       if (windowSpot != 0) {
         val mainIntensity = intensity * mainShare
         syncLightPresence(windowSpot, mainIntensity > 0.01f)
         val instance = lm.getInstance(windowSpot)
-        lm.setPosition(instance, dynCenterX - sideX * halfWing * 0.4f, dynY, dynCenterZ - sideZ * halfWing * 0.4f)
+        lm.setPosition(instance, p1x, dynY, p1z)
         lm.setDirection(instance, aim[0], aim[1], aim[2])
         lm.setColor(instance, r, g, b)
         lm.setIntensity(instance, mainIntensity)
@@ -377,18 +398,19 @@ internal class InteriorLightRig(
         val wingIntensity = intensity * wingShare
         syncLightPresence(windowSpot2, wingIntensity > 0.01f)
         val instance2 = lm.getInstance(windowSpot2)
-        val p2x = dynCenterX + sideX * halfWing * 0.6f
-        val p2z = dynCenterZ + sideZ * halfWing * 0.6f
-        lm.setPosition(instance2, p2x, dynY, p2z)
-        // Converge wing aim gently toward the room center so both shadows track together without splitting.
-        val aim2 = normalize3(
-          (roomCenterPos[0] - p2x) * 0.14f + aim[0] * 0.86f,
-          aim[1],
-          (roomCenterPos[2] - p2z) * 0.14f + aim[2] * 0.86f,
-        )
-        lm.setDirection(instance2, aim2[0], aim2[1], aim2[2])
-        lm.setColor(instance2, wingR, wingG, wingB)
-        lm.setIntensity(instance2, wingIntensity)
+        if (instance2 != 0 && wingIntensity > 0.01f) {
+          val p2x = dynCenterX + sideX * halfWing * 0.6f
+          val p2z = dynCenterZ + sideZ * halfWing * 0.6f
+          lm.setPosition(instance2, p2x, dynY, p2z)
+          val aim2 = normalize3(
+            (roomCenterPos[0] - p2x) * 0.14f + aim[0] * 0.86f,
+            aim[1],
+            (roomCenterPos[2] - p2z) * 0.14f + aim[2] * 0.86f,
+          )
+          lm.setDirection(instance2, aim2[0], aim2[1], aim2[2])
+          lm.setColor(instance2, wingR, wingG, wingB)
+          lm.setIntensity(instance2, wingIntensity)
+        }
       }
     }
     val keyInst = if (keySpot != 0) lm.getInstance(keySpot) else 0
@@ -423,13 +445,13 @@ internal class InteriorLightRig(
       if (keyInst != 0) {
         lm.setDirection(keyInst, keyAim[0], keyAim[1], keyAim[2])
         lm.setColor(keyInst, r, g, b)
-        val kInt = 14000f * d2 * scale
+        val kInt = 3200f * d2 * scale
         lm.setIntensity(keyInst, kInt)
         syncLightPresence(keySpot, kInt > 0.01f)
       }
       if (ceilInst != 0) {
         lm.setColor(ceilInst, r, g, b)
-        val cInt = 950f * d2 * scale
+        val cInt = 420f * d2 * scale
         lm.setIntensity(ceilInst, cInt)
         syncLightPresence(ceilingLight, cInt > 0.01f)
       }
@@ -437,7 +459,7 @@ internal class InteriorLightRig(
 
     when (preset) {
       "golden" -> {
-        val baseWin = 420000f + (160000f - 420000f) * sunCov
+        val baseWin = 440000f + (180000f - 440000f) * sunCov
         val winIntensity = baseWin * d2 * skyGain.coerceAtLeast(0.68f) * hemiBoost * apertureFactor
         // Golden amber sun beam mixed with cool twilight-blue sky wing for authentic sunset shadow edges.
         setWindow(
@@ -445,7 +467,7 @@ internal class InteriorLightRig(
           winIntensity, winAim,
           wingR = 0.74f, wingG = 0.80f, wingB = 1.0f,
         )
-        applyDaylightBounceFill(1.0f, 0.84f, 0.64f, skyGain.coerceAtLeast(0.68f) * apertureFactor * 0.88f)
+        applyDaylightBounceFill(1.0f, 0.84f, 0.64f, skyGain.coerceAtLeast(0.68f) * apertureFactor * 0.82f)
       }
       "evening" -> {
         // Blue Hour cool twilight portal contrasting against warm 2700-2900K room lamps.
@@ -496,26 +518,26 @@ internal class InteriorLightRig(
         }
       }
       "studio" -> {
-        val baseWin = 490000f + (190000f - 490000f) * sunCov
+        val baseWin = 520000f + (200000f - 520000f) * sunCov
         val winIntensity = baseWin * d2 * apertureFactor
         setWindow(
           0.97f, 0.99f, 1.0f,
           winIntensity, winAim,
           wingR = 0.90f, wingG = 0.94f, wingB = 1.0f,
         )
-        applyDaylightBounceFill(0.98f, 0.99f, 1.0f, apertureFactor)
+        applyDaylightBounceFill(0.98f, 0.99f, 1.0f, apertureFactor * 0.85f)
       }
       else -> {
-        val baseWin = 520000f + (190000f - 520000f) * sunCov
+        val baseWin = 540000f + (210000f - 540000f) * sunCov
         val winIntensity = baseWin * d2 * skyGain.coerceAtLeast(0.75f) *
           hemiBoost.coerceAtLeast(0.88f) * apertureFactor
-        // Neutral-warm daylight beam paired with subtle azure sky penumbra wing.
+        // Neutral-warm daylight beam paired with crisp 1024px window shadows.
         setWindow(
           0.98f, 0.97f, 0.95f,
           winIntensity, winAim,
           wingR = 0.84f, wingG = 0.93f, wingB = 1.0f,
         )
-        applyDaylightBounceFill(0.98f, 0.99f, 1.0f, skyGain.coerceAtLeast(0.75f) * apertureFactor)
+        applyDaylightBounceFill(0.98f, 0.99f, 1.0f, skyGain.coerceAtLeast(0.75f) * apertureFactor * 0.85f)
       }
     }
   }
@@ -541,6 +563,70 @@ internal class InteriorLightRig(
     windowSpot2 = 0
     keySpot = 0
     ceilingLight = 0
+  }
+
+  private fun findLocalCeilingY(
+    asset: TexturedGltfAsset,
+    spotX: Float,
+    spotZ: Float,
+    floorY: Float,
+    maxCeilingY: Float,
+  ): Float {
+    val rm = engine.renderableManager
+    val tm = engine.transformManager
+    val localBox = Box()
+    val xf = FloatArray(16)
+    var bestCeilY = maxCeilingY
+    for (entity in asset.renderableEntities) {
+      val inst = rm.getInstance(entity)
+      if (inst == 0 || rm.getPrimitiveCount(inst) == 0) continue
+      val eName = asset.nameOf(entity).lowercase()
+      if (eName.contains("glass") || eName.contains("glaz") || eName.contains("oyna") ||
+        eName.contains("window") || eName.contains("curtain") || eName.contains("tulle")
+      ) continue
+      var anyOpaque = false
+      for (p in 0 until rm.getPrimitiveCount(inst)) {
+        if (rm.getMaterialInstanceAt(inst, p).material.blendingMode == Material.BlendingMode.OPAQUE) {
+          anyOpaque = true
+          break
+        }
+      }
+      if (!anyOpaque) continue
+      rm.getAxisAlignedBoundingBox(inst, localBox)
+      val c = localBox.center
+      val h = localBox.halfExtent
+      val ti = tm.getInstance(entity)
+      var mnX = Float.POSITIVE_INFINITY; var mnY = Float.POSITIVE_INFINITY; var mnZ = Float.POSITIVE_INFINITY
+      var mxX = Float.NEGATIVE_INFINITY; var mxZ = Float.NEGATIVE_INFINITY
+      if (ti != 0) {
+        tm.getWorldTransform(ti, xf)
+        for (sx in -1..1 step 2) for (sy in -1..1 step 2) for (sz in -1..1 step 2) {
+          val px = c[0] + h[0] * sx; val py = c[1] + h[1] * sy; val pz = c[2] + h[2] * sz
+          val wx = xf[0] * px + xf[4] * py + xf[8] * pz + xf[12]
+          val wy = xf[1] * px + xf[5] * py + xf[9] * pz + xf[13]
+          val wz = xf[2] * px + xf[6] * py + xf[10] * pz + xf[14]
+          if (wx < mnX) mnX = wx
+          if (wx > mxX) mxX = wx
+          if (wy < mnY) mnY = wy
+          if (wz < mnZ) mnZ = wz
+          if (wz > mxZ) mxZ = wz
+        }
+      } else {
+        mnX = c[0] - h[0]; mxX = c[0] + h[0]
+        mnY = c[1] - h[1]
+        mnZ = c[2] - h[2]; mxZ = c[2] + h[2]
+      }
+      val spanX = mxX - mnX
+      val spanZ = mxZ - mnZ
+      if (spanX >= 0.45f && spanZ >= 0.45f && max(spanX, spanZ) >= 1.2f &&
+        spotX in (mnX - 0.35f)..(mxX + 0.35f) &&
+        spotZ in (mnZ - 0.35f)..(mxZ + 0.35f) &&
+        mnY in (floorY + 2.20f)..bestCeilY
+      ) {
+        bestCeilY = mnY
+      }
+    }
+    return bestCeilY
   }
 
   private fun normalize3(x: Float, y: Float, z: Float): FloatArray {

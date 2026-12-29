@@ -331,7 +331,7 @@ internal class ShadowSystemModule(
       return SoftShadowSpec(
         useDpcf = true,
         penumbraScale = if (isExterior) 1.05f else 0.92f,
-        penumbraRatioScale = if (isExterior) 1.85f else 2.60f,
+        penumbraRatioScale = if (isExterior) 1.85f else 2.05f,
       )
     }
 
@@ -431,11 +431,11 @@ internal class ShadowSystemModule(
       mapSize = 1024,
       cascades = 1,
       stable = true,
-      shadowNearHint = 0.28f,
+      shadowNearHint = 0.20f,
       shadowFarHint = max(clampedHoriz * 2.0f, 13.5f),
-      normalBias = 0.015f,
-      constantBias = 0.00004f,
-      shadowBulbRadius = 0.14f,
+      normalBias = 0.007f,
+      constantBias = 0.000018f,
+      shadowBulbRadius = 0.036f,
     )
 
     fun buildWindowSecondaryShadowOptions(clampedHoriz: Float): LightManager.ShadowOptions =
@@ -443,11 +443,11 @@ internal class ShadowSystemModule(
         mapSize = 512
         shadowCascades = 1
         stable = true
-        shadowNearHint = 0.28f
+        shadowNearHint = 0.20f
         shadowFarHint = max(clampedHoriz * 2.0f, 13.5f)
-        normalBias = 0.016f
-        constantBias = 0.00005f
-        shadowBulbRadius = 0.18f
+        normalBias = 0.008f
+        constantBias = 0.000022f
+        shadowBulbRadius = 0.056f
         screenSpaceContactShadows = false
         elvsm = false
         blurWidth = 0f

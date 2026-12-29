@@ -137,12 +137,10 @@ class VisualizationMaterialPanel extends StatefulWidget {
 
 class _VisualizationMaterialPanelState
     extends State<VisualizationMaterialPanel> {
-  final TextEditingController _searchController = TextEditingController();
   late final ValueNotifier<String?> _selectedPresetNotifier =
       ValueNotifier<String?>(widget.selection?.preset);
-  String _query = '';
-  String _category = 'Hammasi';
   String _tab = 'catalog';
+  String _category = 'Hammasi';
 
   static const _categoryItems = <({String label, IconData icon})>[
     (label: 'Hammasi', icon: Icons.apps_rounded),
@@ -203,52 +201,97 @@ class _VisualizationMaterialPanelState
   @override
   void dispose() {
     _selectedPresetNotifier.dispose();
-    _searchController.dispose();
     super.dispose();
   }
 
   List<VisualizationMaterialPreset> _filteredPresets() {
-    final result = <VisualizationMaterialPreset>[];
-    for (final preset in widget.presets) {
-      final inCategory = _category == 'Hammasi' ||
-          preset.category == _category ||
-          (_category == 'Mening' && preset.group == 'Mening materiallarim');
-      if (!inCategory) continue;
-      if (_query.isNotEmpty) {
-        final q = _query;
-        final matches = preset.title.toLowerCase().contains(q) ||
-            preset.group.toLowerCase().contains(q) ||
-            preset.id.toLowerCase().contains(q);
-        if (!matches) continue;
-      }
-      result.add(preset);
-    }
-    return result;
+    if (_category == 'Hammasi') return widget.presets;
+    return widget.presets
+        .where((preset) => preset.category == _category)
+        .toList(growable: false);
+  }
+
+  Widget _buildCategoryBar() {
+    return SizedBox(
+      height: 34,
+      child: ListView.separated(
+        scrollDirection: Axis.horizontal,
+        physics: const BouncingScrollPhysics(),
+        itemCount: _categoryItems.length,
+        separatorBuilder: (_, __) => const SizedBox(width: 7),
+        itemBuilder: (context, index) {
+          final item = _categoryItems[index];
+          final active = _category == item.label;
+          return Material(
+            color: active ? ViewportStyle.accent : ViewportStyle.surface,
+            borderRadius: BorderRadius.circular(17),
+            child: InkWell(
+              onTap: () => setState(() => _category = item.label),
+              borderRadius: BorderRadius.circular(17),
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 12),
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(17),
+                  border: Border.all(
+                    color: active ? ViewportStyle.accent : ViewportStyle.border,
+                  ),
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(
+                      item.icon,
+                      size: 14,
+                      color: active ? ViewportStyle.ink : ViewportStyle.text,
+                    ),
+                    const SizedBox(width: 5),
+                    Text(
+                      item.label,
+                      style: TextStyle(
+                        color: active ? ViewportStyle.ink : ViewportStyle.text,
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          );
+        },
+      ),
+    );
   }
 
   @override
   Widget build(BuildContext context) {
     final selected = widget.selection;
     final finish = selected?.finish;
-    final activeTab = finish != null && _tab == 'settings' ? 'settings' : 'catalog';
+    final activeTab =
+        finish != null && _tab == 'settings' ? 'settings' : 'catalog';
     final items = activeTab == 'catalog'
         ? _filteredPresets()
         : const <VisualizationMaterialPreset>[];
 
     return LayoutBuilder(
       builder: (context, constraints) {
-        final maxH = constraints.hasBoundedHeight ? constraints.maxHeight : 560.0;
+        final maxH =
+            constraints.hasBoundedHeight ? constraints.maxHeight : 560.0;
         return ViewportPanel(
-          width: 316,
+          width: 404,
           child: ConstrainedBox(
             constraints: BoxConstraints(maxHeight: maxH),
             child: Column(
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                _buildHeader(selected, finish, activeTab),
-                const Divider(height: 1),
-                if (activeTab == 'settings' && selected != null && finish != null)
+                if (finish != null) ...[
+                  _buildHeader(selected, finish, activeTab),
+                  const Divider(height: 1),
+                ],
+                if (activeTab == 'settings' &&
+                    selected != null &&
+                    finish != null)
                   Flexible(
                     child: SingleChildScrollView(
                       padding: const EdgeInsets.fromLTRB(12, 10, 12, 12),
@@ -275,6 +318,41 @@ class _VisualizationMaterialPanelState
     Map<String, double>? finish,
     String activeTab,
   ) {
+    if (activeTab == 'catalog') {
+      return Padding(
+        padding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            if (finish != null)
+              ViewportSegmentedControl(
+                items: const [
+                  ('catalog', 'Katalog'),
+                  ('settings', 'Sozlamalar')
+                ],
+                selected: activeTab,
+                onSelected: (v) => setState(() => _tab = v),
+              ),
+            if (widget.applying)
+              const Padding(
+                padding: EdgeInsets.only(top: 6),
+                child: LinearProgressIndicator(minHeight: 2),
+              ),
+            if (widget.error != null)
+              Padding(
+                padding: const EdgeInsets.only(top: 6),
+                child: Text(
+                  widget.error!,
+                  style: const TextStyle(
+                    color: Color(0xFFFFCBAE),
+                    fontSize: 11.5,
+                  ),
+                ),
+              ),
+          ],
+        ),
+      );
+    }
     return Padding(
       padding: const EdgeInsets.fromLTRB(12, 10, 12, 8),
       child: Column(
@@ -323,8 +401,7 @@ class _VisualizationMaterialPanelState
               decoration: BoxDecoration(
                 color: ViewportStyle.surface,
                 borderRadius: BorderRadius.circular(9),
-                border: Border.all(
-                    color: ViewportStyle.accent.withAlpha(110)),
+                border: Border.all(color: ViewportStyle.accent.withAlpha(110)),
               ),
               child: Row(
                 children: [
@@ -476,8 +553,8 @@ class _VisualizationMaterialPanelState
                     decoration: BoxDecoration(
                       color: ViewportStyle.accent.withAlpha(24),
                       borderRadius: BorderRadius.circular(9),
-                      border:
-                          Border.all(color: ViewportStyle.accent.withAlpha(120)),
+                      border: Border.all(
+                          color: ViewportStyle.accent.withAlpha(120)),
                     ),
                     child: Row(
                       children: [
@@ -544,81 +621,24 @@ class _VisualizationMaterialPanelState
   ) {
     return [
       Padding(
-        padding: const EdgeInsets.fromLTRB(12, 8, 12, 6),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            TextField(
-              controller: _searchController,
-              onChanged: (value) =>
-                  setState(() => _query = value.trim().toLowerCase()),
-              style: const TextStyle(color: Colors.white, fontSize: 12.5),
-              decoration: InputDecoration(
-                isDense: true,
-                contentPadding:
-                    const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-                hintText: 'Material qidirish...',
-                hintStyle:
-                    const TextStyle(color: ViewportStyle.muted, fontSize: 12),
-                prefixIcon: const Icon(Icons.search_rounded,
-                    size: 18, color: ViewportStyle.muted),
-                prefixIconConstraints:
-                    const BoxConstraints(minWidth: 34, minHeight: 34),
-                suffixIcon: _query.isEmpty
-                    ? null
-                    : IconButton(
-                        icon: const Icon(Icons.close_rounded,
-                            size: 16, color: ViewportStyle.muted),
-                        padding: EdgeInsets.zero,
-                        constraints:
-                            const BoxConstraints(minWidth: 30, minHeight: 30),
-                        onPressed: () {
-                          _searchController.clear();
-                          setState(() => _query = '');
-                        },
-                      ),
-              ),
-            ),
-            const SizedBox(height: 8),
-            _CategoryBar(
-              items: _categoryItems,
-              selected: _category,
-              onSelected: (value) => setState(() => _category = value),
-            ),
-            if (selected == null)
-              const Padding(
-                padding: EdgeInsets.only(top: 6),
-                child: Text(
-                  'Yuzani bosing yoki kartani ushlab modelga sudrang',
-                  style: TextStyle(color: ViewportStyle.muted, fontSize: 11),
-                ),
-              ),
-          ],
-        ),
+        padding: const EdgeInsets.fromLTRB(14, 10, 14, 0),
+        child: _buildCategoryBar(),
       ),
       if (items.isEmpty)
-        const Padding(
-          padding: EdgeInsets.fromLTRB(12, 12, 12, 18),
-          child: Text(
-            'Material topilmadi',
-            textAlign: TextAlign.center,
-            style: TextStyle(color: ViewportStyle.muted, fontSize: 12.5),
-          ),
-        )
+        const SizedBox.shrink()
       else
         Flexible(
           child: RepaintBoundary(
             child: GridView.builder(
               shrinkWrap: items.length <= 4,
-              padding: const EdgeInsets.fromLTRB(12, 2, 12, 12),
-              keyboardDismissBehavior:
-                  ScrollViewKeyboardDismissBehavior.onDrag,
+              padding: const EdgeInsets.fromLTRB(14, 14, 14, 16),
+              keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
               itemCount: items.length,
               gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
                 crossAxisCount: 2,
-                crossAxisSpacing: 8,
-                mainAxisSpacing: 8,
-                childAspectRatio: 1.03,
+                crossAxisSpacing: 12,
+                mainAxisSpacing: 12,
+                childAspectRatio: .94,
               ),
               itemBuilder: (context, index) =>
                   _draggable(items[index], selected),
@@ -704,70 +724,6 @@ class _VisualizationMaterialPanelState
           selected: (selectedId ?? selected?.preset) == preset.id,
           onTap: () => _selectPreset(preset),
         ),
-      ),
-    );
-  }
-}
-
-class _CategoryBar extends StatelessWidget {
-  const _CategoryBar({
-    required this.items,
-    required this.selected,
-    required this.onSelected,
-  });
-
-  final List<({String label, IconData icon})> items;
-  final String selected;
-  final ValueChanged<String>? onSelected;
-
-  @override
-  Widget build(BuildContext context) {
-    return SizedBox(
-      height: 30,
-      child: ListView.separated(
-        scrollDirection: Axis.horizontal,
-        itemCount: items.length,
-        separatorBuilder: (_, __) => const SizedBox(width: 6),
-        itemBuilder: (context, index) {
-          final item = items[index];
-          final active = selected == item.label;
-          return Material(
-            color: active ? ViewportStyle.accent : ViewportStyle.surface,
-            borderRadius: BorderRadius.circular(15),
-            child: InkWell(
-              onTap: onSelected == null ? null : () => onSelected!(item.label),
-              borderRadius: BorderRadius.circular(15),
-              child: Container(
-                padding: const EdgeInsets.symmetric(horizontal: 10),
-                decoration: BoxDecoration(
-                  borderRadius: BorderRadius.circular(15),
-                  border: Border.all(
-                    color: active ? ViewportStyle.accent : ViewportStyle.border,
-                  ),
-                ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Icon(
-                      item.icon,
-                      size: 13.5,
-                      color: active ? ViewportStyle.ink : ViewportStyle.text,
-                    ),
-                    const SizedBox(width: 5),
-                    Text(
-                      item.label,
-                      style: TextStyle(
-                        color: active ? ViewportStyle.ink : ViewportStyle.text,
-                        fontSize: 11,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          );
-        },
       ),
     );
   }
@@ -1115,53 +1071,137 @@ class _DragFeedbackCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final preview = preset.preview;
-    return DefaultTextStyle(
-      style: const TextStyle(decoration: TextDecoration.none),
-      child: Container(
-        width: 116,
-        height: 102,
-        clipBehavior: Clip.antiAlias,
-        decoration: BoxDecoration(
-          color: const Color(0xEC121723),
-          borderRadius: BorderRadius.circular(11),
-          border: Border.all(color: ViewportStyle.accent, width: 1.6),
-        ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Expanded(
-              child: preview == null
-                  ? ColoredBox(color: preset.color)
-                  : Image.asset(
-                      preview,
-                      fit: BoxFit.cover,
-                      cacheWidth: 220,
-                      gaplessPlayback: true,
-                      filterQuality: FilterQuality.low,
-                      excludeFromSemantics: true,
-                      errorBuilder: (_, __, ___) =>
-                          ColoredBox(color: preset.color),
-                    ),
-            ),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(7, 5, 7, 5),
-              child: Text(
-                preset.title,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: const TextStyle(
-                  color: Colors.white,
-                  fontSize: 11.5,
-                  fontWeight: FontWeight.w700,
-                ),
-              ),
-            ),
-          ],
-        ),
+    return SizedBox(
+      width: 136,
+      height: 136,
+      child: _SphereMaterialPreview(
+        preset: preset,
+        borderColor: ViewportStyle.accent,
       ),
     );
   }
+}
+
+class _SphereMaterialPreview extends StatelessWidget {
+  const _SphereMaterialPreview({
+    required this.preset,
+    this.borderColor,
+  });
+
+  final VisualizationMaterialPreset preset;
+  final Color? borderColor;
+
+  Widget _surface() {
+    final preview = preset.preview;
+    if (preview == null && preset.procedural) {
+      return CustomPaint(
+        painter: _MaterialPreviewPainter(
+          color: preset.color,
+          category: preset.category,
+          seed: preset.id.hashCode,
+        ),
+      );
+    }
+    if (preview == null) return ColoredBox(color: preset.color);
+    return Image.asset(
+      preview,
+      fit: BoxFit.cover,
+      cacheWidth: 420,
+      filterQuality: FilterQuality.medium,
+      excludeFromSemantics: true,
+      errorBuilder: (_, __, ___) => ColoredBox(color: preset.color),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return DecoratedBox(
+      decoration: const BoxDecoration(
+        color: Color(0xFF111720),
+        gradient: RadialGradient(
+          center: Alignment(-.25, -.35),
+          radius: 1.05,
+          colors: [Color(0xFF293342), Color(0xFF111720)],
+        ),
+      ),
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final diameter =
+              math.min(constraints.maxWidth, constraints.maxHeight) * .72;
+          return Stack(
+            fit: StackFit.expand,
+            children: [
+              const CustomPaint(painter: _SphereBackdropPainter()),
+              Center(
+                child: Container(
+                  width: diameter,
+                  height: diameter,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    border: Border.all(
+                      color: borderColor ?? Colors.white.withAlpha(18),
+                      width: borderColor == null ? 1 : 1.5,
+                    ),
+                    boxShadow: const [
+                      BoxShadow(
+                        color: Color(0xAA000000),
+                        blurRadius: 14,
+                        spreadRadius: 1,
+                        offset: Offset(0, 9),
+                      ),
+                    ],
+                  ),
+                  child: ClipOval(
+                    child: Stack(
+                      fit: StackFit.expand,
+                      children: [
+                        _surface(),
+                        DecoratedBox(
+                          decoration: BoxDecoration(
+                            gradient: RadialGradient(
+                              center: const Alignment(-.38, -.48),
+                              radius: .92,
+                              colors: [
+                                Colors.white.withAlpha(72),
+                                Colors.white.withAlpha(14),
+                                Colors.transparent,
+                                Colors.black.withAlpha(132),
+                              ],
+                              stops: const [0, .17, .54, 1],
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+  }
+}
+
+class _SphereBackdropPainter extends CustomPainter {
+  const _SphereBackdropPainter();
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final shadow = Paint()..color = Colors.black.withAlpha(90);
+    canvas.drawOval(
+      Rect.fromCenter(
+        center: Offset(size.width / 2, size.height * .79),
+        width: size.width * .42,
+        height: size.height * .07,
+      ),
+      shadow,
+    );
+  }
+
+  @override
+  bool shouldRepaint(covariant _SphereBackdropPainter oldDelegate) => false;
 }
 
 class _MaterialTile extends StatelessWidget {
@@ -1177,156 +1217,64 @@ class _MaterialTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final preview = preset.preview;
-    return AnimatedContainer(
-      duration: const Duration(milliseconds: 130),
-      curve: Curves.easeOutCubic,
-      decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(11),
-        boxShadow: selected
-            ? [
-                BoxShadow(
-                  color: ViewportStyle.accent.withAlpha(88),
-                  blurRadius: 11,
-                  spreadRadius: 0.5,
-                ),
-              ]
-            : null,
-      ),
-      child: Material(
-        color: selected
-            ? ViewportStyle.accent.withAlpha(36)
-            : ViewportStyle.surface,
-        clipBehavior: Clip.antiAlias,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(11),
-          side: BorderSide(
-            color: selected ? ViewportStyle.accent : ViewportStyle.border,
-            width: selected ? 1.8 : 1,
-          ),
-        ),
-        child: InkWell(
-          onTap: onTap,
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Expanded(
-                child: RepaintBoundary(
-                  child: Stack(
-                    fit: StackFit.expand,
-                    children: [
-                      preview == null && preset.procedural
-                          ? CustomPaint(
-                              isComplex: false,
-                              willChange: false,
-                              painter: _MaterialPreviewPainter(
-                                color: preset.color,
-                                category: preset.category,
-                                seed: preset.id.hashCode,
-                              ),
-                              child: const SizedBox.expand(),
-                            )
-                          : preview == null
-                              ? ColoredBox(color: preset.color)
-                              : Image.asset(
-                                  preview,
-                                  fit: BoxFit.cover,
-                                  cacheWidth: 260,
-                                  filterQuality: FilterQuality.low,
-                                  excludeFromSemantics: true,
-                                  errorBuilder: (_, __, ___) =>
-                                      ColoredBox(color: preset.color),
-                                ),
-                      if (selected)
-                        Positioned(
-                          top: 6,
-                          right: 6,
-                          child: Container(
-                            width: 21,
-                            height: 21,
-                            decoration: const BoxDecoration(
-                              color: ViewportStyle.accent,
-                              shape: BoxShape.circle,
-                            ),
-                            child: const Icon(
-                              Icons.check_rounded,
-                              size: 14,
-                              color: ViewportStyle.ink,
-                            ),
-                          ),
-                        )
-                      else if (preset.group == 'Mening materiallarim')
-                        const Positioned(
-                          top: 6,
-                          right: 6,
-                          child: _MapBadge('Mening'),
-                        ),
-                    ],
+    return Semantics(
+      container: true,
+      label: preset.title,
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 130),
+        curve: Curves.easeOutCubic,
+        decoration: BoxDecoration(
+          color: const Color(0xFF111720),
+          borderRadius: BorderRadius.circular(16),
+          boxShadow: selected
+              ? [
+                  BoxShadow(
+                    color: ViewportStyle.accent.withAlpha(100),
+                    blurRadius: 16,
+                    spreadRadius: 1,
                   ),
-                ),
-              ),
-              Padding(
-                padding: const EdgeInsets.fromLTRB(8, 6, 8, 7),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(
-                      preset.title,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        color: selected ? ViewportStyle.accentGlow : Colors.white,
-                        fontSize: 12,
-                        fontWeight: selected ? FontWeight.w700 : FontWeight.w600,
-                        height: 1.15,
-                      ),
-                    ),
-                    const SizedBox(height: 2),
-                    Text(
-                      selected ? 'Tanlangan' : preset.category,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        color: selected
-                            ? ViewportStyle.accent
-                            : ViewportStyle.muted,
-                        fontSize: 10,
-                        fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
-                        height: 1.1,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          ),
+                ]
+              : null,
         ),
-      ),
-    );
-  }
-}
-
-class _MapBadge extends StatelessWidget {
-  const _MapBadge(this.label);
-
-  final String label;
-
-  @override
-  Widget build(BuildContext context) {
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        color: const Color(0xCC10252A),
-        borderRadius: BorderRadius.circular(5),
-      ),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 2),
-        child: Text(
-          label,
-          style: const TextStyle(
-            color: Color(0xff9cefd9),
-            fontSize: 8.5,
-            fontWeight: FontWeight.w700,
+        child: Material(
+          color: Colors.transparent,
+          clipBehavior: Clip.antiAlias,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(16),
+            side: BorderSide(
+              color: selected ? ViewportStyle.accent : ViewportStyle.border,
+              width: selected ? 2 : 1,
+            ),
+          ),
+          child: InkWell(
+            onTap: onTap,
+            child: Stack(
+              fit: StackFit.expand,
+              children: [
+                _SphereMaterialPreview(
+                  preset: preset,
+                  borderColor: selected ? ViewportStyle.accent : null,
+                ),
+                if (selected)
+                  Positioned(
+                    top: 10,
+                    right: 10,
+                    child: Container(
+                      width: 28,
+                      height: 28,
+                      decoration: const BoxDecoration(
+                        color: ViewportStyle.accent,
+                        shape: BoxShape.circle,
+                      ),
+                      child: const Icon(
+                        Icons.check_rounded,
+                        size: 18,
+                        color: ViewportStyle.ink,
+                      ),
+                    ),
+                  ),
+              ],
+            ),
           ),
         ),
       ),
@@ -1375,8 +1323,8 @@ class _MaterialPreviewPainter extends CustomPainter {
         final offset = (seed % 7) * 2.0;
         for (var i = 0; i < 4; i++) {
           final x = size.width * (.16 + i * .22) + (offset % 6);
-          canvas.drawLine(
-              Offset(x, 0), Offset(x - 4, size.height), i.isEven ? detail : dark);
+          canvas.drawLine(Offset(x, 0), Offset(x - 4, size.height),
+              i.isEven ? detail : dark);
         }
       case 'Tosh':
       case 'Beton':
@@ -1384,7 +1332,8 @@ class _MaterialPreviewPainter extends CustomPainter {
         for (var i = 0; i < 5; i++) {
           final cx = (.15 + r.nextDouble() * .7) * size.width;
           final cy = (.2 + r.nextDouble() * .6) * size.height;
-          canvas.drawCircle(Offset(cx, cy), 3.2 + i * 1.1, i.isEven ? detail : dark);
+          canvas.drawCircle(
+              Offset(cx, cy), 3.2 + i * 1.1, i.isEven ? detail : dark);
         }
       case 'Metall':
       case 'Plastik':

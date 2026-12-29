@@ -252,8 +252,8 @@ internal class VisualizationGlobalIllumination(
     // walls & lower hemisphere carry warm floor/wall GI bounce inside shadows.
     val shScale = when {
       isExterior -> 1.0f
-      preset == "daylight" || preset == "studio" -> 1.04f
-      preset == "golden" -> 0.92f
+      preset == "daylight" || preset == "studio" -> 0.90f
+      preset == "golden" -> 0.84f
       preset == "evening" -> 0.80f
       else -> 0.78f
     }
