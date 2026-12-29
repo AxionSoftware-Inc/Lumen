@@ -6,6 +6,9 @@ import android.os.Looper
 import android.util.Log
 import com.example.viewer_flutter.renderer.city.VisualizationBackgroundCity
 import com.example.viewer_flutter.renderer.contracts.InteriorLightSpec
+import com.example.viewer_flutter.renderer.contracts.InteriorProfileRequest
+import com.example.viewer_flutter.renderer.contracts.ResolvedInteriorLightingFrame
+import com.example.viewer_flutter.renderer.contracts.ShadowEngineApi
 import com.example.viewer_flutter.renderer.contracts.VisualizationCameraPose
 import com.example.viewer_flutter.renderer.contracts.WindowPortal
 import com.example.viewer_flutter.renderer.environment.VisualizationEnvironment
@@ -68,6 +71,7 @@ internal class SceneLightingDirector(
   private val bounceRig = VisualizationBounceRig(engine, scene)
   private val postProcessing = VisualizationPostProcessing(engine, view)
   private val shadowModule = ShadowSystemModule(engine, scene, requestRender)
+  private val shadowApi: ShadowEngineApi = shadowModule
   private val interiorLightRig = InteriorLightRig(engine, scene)
   private val interiorGi = InteriorGiCoordinator(engine, globalIllumination, bounceRig, shadowModule)
   private var importedInteriorLights: List<InteriorLightSpec> = emptyList()
@@ -261,12 +265,10 @@ internal class SceneLightingDirector(
     )
   }
 
+  private var profileAoIntensity: Float = 0.78f
+
   private fun effectiveAoIntensity(): Float =
-    if (!isExterior && activeShadowCaster != ShadowSystemModule.RealtimeShadowCaster.SUN) {
-      1.24f
-    } else {
-      aoIntensity
-    }
+    if (!isExterior) profileAoIntensity else aoIntensity
 
   fun setupInteriorLighting(
     asset: TexturedGltfAsset,
@@ -470,7 +472,7 @@ internal class SceneLightingDirector(
       }
       sunReachesInteriorNow = true
     }
-    val shadowPlan = ShadowSystemModule.resolveShadowPlan(
+    val shadowPlan = shadowApi.resolvePlan(
       ShadowSystemModule.ShadowSceneContext(
         isExterior = isExterior,
         preset = preset,
@@ -489,32 +491,52 @@ internal class SceneLightingDirector(
     )
     val casterChanged = activeShadowCaster != shadowPlan.primaryCaster
     activeShadowCaster = shadowPlan.primaryCaster
-    shadowModule.setPrimaryCaster(activeShadowCaster)
+    shadowApi.notifyPrimaryCaster(activeShadowCaster)
     if (casterChanged && !isExterior) {
-      shadowModule.applyViewSoftShadows(
+      shadowApi.syncViewSoftShadows(
         view = view,
-        contactHardening = true,
         isExterior = false,
         studioQuality = studioExportQuality,
         motionTier = isInteractingOrPresenting() && studioExportQuality == 0,
       )
     }
     lastCachePolicy = shadowPlan.cachePolicy
-    val activeSunCov = if (!isExterior && shadowPlan.sunCastShadows) {
-      interiorSunCoverage * shadowPlan.sunInteriorDirectScale
+    val resolvedInterior: ResolvedInteriorLightingFrame?
+    val effectiveIblIntensity: Float
+    val sunlightAdaptation: Float
+    if (isExterior) {
+      resolvedInterior = null
+      effectiveIblIntensity = iblIntensity
+      sunlightAdaptation = 1.0f
     } else {
-      0f
+      val hasFixtures = artificialLights.hasActiveFixtures
+      val req = InteriorProfileRequest(
+        preset = preset,
+        altitudeDegrees = altitude,
+        cloudCover = cloudCover,
+        outdoorLight = outdoorLight,
+        rawIbl = rawIbl,
+        hdriExposure = hdriExposure,
+        sunIntensity = sunIntensity,
+        sunRgb = floatArrayOf(sunR, sunG, sunB),
+        sunDir = floatArrayOf(dx, dy, dz),
+        portals = interiorGi.portals,
+        roomFootprintArea = envFootprint,
+        shadowPlan = shadowPlan,
+        sunCoverage = interiorSunCoverage,
+        hasDedicatedFixtureRig = hasFixtures,
+        lampIntensity = buildingLighting.intensity,
+        lampWarmth = buildingLighting.warmth,
+      )
+      resolvedInterior = InteriorLightingProfiles.resolve(req)
+      effectiveIblIntensity = resolvedInterior.effectiveIblIntensity
+      sunlightAdaptation = resolvedInterior.sunlightAdaptation
+      profileAoIntensity = resolvedInterior.aoIntensity
     }
-    val sunAdaptMix = if (!isExterior && shadowPlan.sunCastShadows) {
-      (shadowPlan.sunInteriorDirectScale * (0.28f + 0.72f * interiorSunCoverage.coerceIn(0f, 1f))).coerceIn(0f, 1f)
-    } else {
-      0f
-    }
-    val effectiveIblIntensity = iblIntensity * (1.0f - 0.58f * sunAdaptMix)
-    val summary = "ext=$isExterior preset=$preset caster=${shadowPlan.primaryCaster} " +
+    val summary = "ext=$isExterior regime=${resolvedInterior?.regime ?: "EXT"} preset=$preset caster=${shadowPlan.primaryCaster} " +
       "sunShadow=${shadowPlan.sunCastShadows} winShadow=${shadowPlan.windowSpotCastShadows} " +
-      "sunDirect=${"%.2f".format(shadowPlan.sunInteriorDirectScale)} cacheDir=${"%.2f".format(shadowPlan.cachePolicy.directionalMidWeight)} " +
-      "ibl=${effectiveIblIntensity.toInt()} envS=${"%.3f".format(environmentScale)}"
+      "sunDirect=${"%.2f".format(shadowPlan.sunInteriorDirectScale)} cache=${shadowPlan.cachePolicy.enabled} " +
+      "ibl=${effectiveIblIntensity.toInt()} envS=${"%.3f".format(resolvedInterior?.environmentScale ?: environmentScale)}"
     if (casterChanged || (!interactive && summary != lastLoggedShadowSummary)) {
       lastLoggedShadowSummary = summary
       Log.i("LumenSample", "ShadowPlan: $summary")
@@ -523,9 +545,18 @@ internal class SceneLightingDirector(
     sunController.setShadowsEnabled(shadowPlan.sunCastShadows)
     if (isExterior) {
       sunController.update(dx, dy, dz, sunR, sunG, sunB, sunIntensity, cloudCover, state.baseAngularRadius, directIntensityScale = 1.0f)
+      bounceRig.updateMood(
+        preset = preset,
+        altitudeDegrees = altitude,
+        lampIntensity = buildingLighting.intensity,
+        lampWarmth = buildingLighting.warmth,
+        hasDedicatedFixtureRig = false,
+        sunCoverage = interiorSunCoverage,
+        universalStrength = universalParams.bounceStrength,
+      )
     } else {
+      val frame = resolvedInterior!!
       val direct = 1f - 0.94f * cloudCover * cloudCover
-      val skyGain = (0.06f + 0.94f * outdoorLight) * (1f - 0.22f * cloudCover)
       artificialLights.updateMood(
         preset = preset,
         fixtureGlow = fixtureGlow,
@@ -533,75 +564,35 @@ internal class SceneLightingDirector(
         lampWarmth = buildingLighting.warmth,
         sunEntersPortal = shadowPlan.sunCastShadows,
       )
-      val hasFixtures = artificialLights.hasActiveFixtures
-      val nightWithFixtures = preset == "night" && hasFixtures
+      val nightWithFixtures = preset == "night" && artificialLights.hasActiveFixtures
       interiorLightRig.setWindowShadowEnabled(
         enabled = shadowPlan.windowSpotCastShadows && !nightWithFixtures,
         secondaryEnabled = false,
       )
-      interiorLightRig.updateMood(
-        preset = preset,
-        dx = dx,
-        dy = dy,
-        dz = dz,
-        skyGain = skyGain,
-        lampScale = buildingLighting.intensity,
-        lampWarmth = buildingLighting.warmth,
-        sunEntersPortal = shadowPlan.sunCastShadows,
-        hasDedicatedFixtureRig = hasFixtures,
-        sunCoverage = activeSunCov,
-      )
+      interiorLightRig.applyCommand(frame.windowPortalCommand, dx, dy, dz)
+      bounceRig.applyCommand(frame.bounceCommand)
       val nextSig =
         artificialLights.activeFixturePositions.size * 31 + artificialLights.activeShadowCasterCount
       if (!interactive && nextSig != lastPublishedLightSignature) {
         publishInteriorLightsSnapshot()
       }
-      val sinAlt = sin(Math.toRadians(altitude.coerceIn(5.0, 78.0))).toFloat().coerceAtLeast(0.14f)
-      val lowAngleComp = (0.50f / sinAlt).coerceIn(1.0f, 2.40f)
-      val interiorSunBoost = if (shadowPlan.sunCastShadows) {
-        when (preset) {
-          "golden" -> 2.35f * lowAngleComp
-          "studio" -> 1.85f * (1.0f + (lowAngleComp - 1.0f) * 0.65f)
-          else -> 2.05f * lowAngleComp
-        }
-      } else {
-        1.0f
-      }
-      val directSunTintMix = if (preset == "golden" && shadowPlan.sunCastShadows) {
-        (shadowPlan.sunInteriorDirectScale * 0.55f).coerceIn(0f, 0.55f)
-      } else {
-        0f
-      }
-      val intSunR = sunR + (1.0f - sunR) * directSunTintMix
-      val intSunG = sunG + (0.70f - sunG) * directSunTintMix
-      val intSunB = sunB + (0.38f - sunB) * directSunTintMix
-      val effectiveDirectScale = shadowPlan.sunInteriorDirectScale * interiorSunBoost
       sunController.update(
         dx = dx,
         dy = dy,
         dz = dz,
-        sunR = intSunR,
-        sunG = intSunG,
-        sunB = intSunB,
+        sunR = frame.sunColorR,
+        sunG = frame.sunColorG,
+        sunB = frame.sunColorB,
         sunIntensity = sunIntensity,
         cloudCover = cloudCover,
         baseAngularRadius = state.baseAngularRadius,
-        directIntensityScale = effectiveDirectScale,
+        directIntensityScale = frame.sunDirectScale,
       )
-      lastSunRgb = floatArrayOf(intSunR, intSunG, intSunB)
-      lastSunStrength = (sunIntensity * direct * effectiveDirectScale / 110000f).coerceIn(0f, 3.8f)
+      lastSunRgb = floatArrayOf(frame.sunColorR, frame.sunColorG, frame.sunColorB)
+      lastSunStrength = (sunIntensity * direct * frame.sunDirectScale / 110000f).coerceIn(0f, 3.8f)
       lastSkyStrength = (0.25f + 0.75f * outdoorLight) * (1f - 0.18f * cloudCover)
       sample?.setLampIntensity(buildingLighting.intensity)
     }
-    bounceRig.updateMood(
-      preset = preset,
-      altitudeDegrees = altitude,
-      lampIntensity = buildingLighting.intensity,
-      lampWarmth = buildingLighting.warmth,
-      hasDedicatedFixtureRig = !isExterior && artificialLights.hasActiveFixtures,
-      sunCoverage = activeSunCov,
-      universalStrength = universalParams.bounceStrength,
-    )
     val baseSceneDistance = baseSceneDistanceProvider()
     val effectiveAo = if (isExterior) universalParams.aoIntensity else effectiveAoIntensity()
     if (interactive && !shOrGradingChanged) {
@@ -672,7 +663,7 @@ internal class SceneLightingDirector(
       preset = preset,
       altitudeDegrees = altitude,
       interiorBlend = if (isExterior) smoothInteriorBlend else 1.0f,
-      sunlightAdaptation = 1.0f - 0.22f * sunAdaptMix,
+      sunlightAdaptation = sunlightAdaptation,
     )
     exteriorEnv?.updateAtmosphere(
       altitude, cloudCover.toDouble(), skyHaze.toDouble(), preset == "golden", lightingPreview,
@@ -1169,21 +1160,6 @@ internal class SceneLightingDirector(
       preset: String,
       portals: List<WindowPortal>,
       roomFootprintArea: Float = 24f,
-    ): Float {
-      val openRatio = if (portals.isEmpty()) {
-        0.25f
-      } else {
-        val effectiveArea = portals
-          .sumOf { (it.area * (0.35f + 0.65f * it.skyVisibility)).toDouble() }
-          .toFloat()
-        (effectiveArea / roomFootprintArea.coerceAtLeast(6f)).coerceIn(0.08f, 0.85f)
-      }
-      return when (preset) {
-        "night" -> 0.040f + 0.028f * openRatio
-        "evening" -> 0.068f + 0.062f * openRatio
-        "golden" -> 0.145f + 0.165f * openRatio
-        else -> 0.170f + 0.210f * openRatio
-      }
-    }
+    ): Float = InteriorLightingProfiles.resolveEnvironmentScale(preset, portals, roomFootprintArea)
   }
 }

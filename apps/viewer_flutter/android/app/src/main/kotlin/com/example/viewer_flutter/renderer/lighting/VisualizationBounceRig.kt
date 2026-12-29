@@ -1,5 +1,6 @@
 package com.example.viewer_flutter.renderer.lighting
 
+import com.example.viewer_flutter.renderer.contracts.BounceRigCommand
 import com.example.viewer_flutter.renderer.contracts.WindowPortal
 import com.google.android.filament.Engine
 import com.google.android.filament.EntityManager
@@ -46,6 +47,7 @@ internal class VisualizationBounceRig(
   private var lastHasDedicatedFixtureRig: Boolean = false
   private var lastSunCoverage: Float = 0.0f
   private var lastUniversalStrength: Float = 1.0f
+  private var lastCommand: BounceRigCommand? = null
 
   val isInstalled: Boolean
     get() = entities.isNotEmpty()
@@ -235,7 +237,7 @@ internal class VisualizationBounceRig(
         lm.setPosition(inst, solution.deepFillPos[0], solution.deepFillPos[1], solution.deepFillPos[2])
       }
     }
-    updateMood(
+    lastCommand?.let(::applyCommand) ?: updateMood(
       preset = preset,
       altitudeDegrees = altitudeDegrees,
       lampIntensity = lastLampIntensity,
@@ -244,6 +246,65 @@ internal class VisualizationBounceRig(
       sunCoverage = lastSunCoverage,
       universalStrength = lastUniversalStrength,
     )
+  }
+
+  /** Applies an immutable [BounceRigCommand] from an isolated lighting regime solver. */
+  fun applyCommand(cmd: BounceRigCommand) {
+    lastCommand = cmd
+    if (!isInstalled) return
+    val lm = engine.lightManager
+    val d2 = refD2
+    val u = lastUniversalStrength
+    val apertureFactor = sqrt(effectivePortalArea / (roomFootprint * 0.25f).coerceAtLeast(1.5f))
+      .coerceIn(0.75f, 1.55f)
+    val fixDiv = if (fixturePools.isNotEmpty()) sqrt(fixturePools.size.toFloat()) else 1f
+    val gi = lastGiSolution
+    val cRgb = gi?.deepFillRgb ?: floatArrayOf(1.0f, 0.96f, 0.92f)
+    val fRgb = gi?.floorBleedRgb ?: floatArrayOf(1.0f, 0.94f, 0.86f)
+    val wRgb = gi?.wallBleedRgb ?: floatArrayOf(0.98f, 0.97f, 0.95f)
+    val deepPower = (gi?.deepFillPower ?: 1.0f).coerceIn(0.65f, 1.65f)
+    val floorPower = (gi?.floorBleedPower ?: 1.0f).coerceIn(0.65f, 1.65f)
+    val wallPower = (gi?.wallBleedPower ?: 1.0f).coerceIn(0.65f, 1.65f)
+    val mixW = cmd.neutralMixWithWhite.coerceIn(0f, 1f)
+    fun blendWhite(src: FloatArray): FloatArray = floatArrayOf(
+      src[0] + (1.0f - src[0]) * mixW,
+      src[1] + (0.99f - src[1]) * mixW,
+      src[2] + (0.98f - src[2]) * mixW,
+    )
+    val cMixed = blendWhite(cRgb)
+    val fMixed = blendWhite(fRgb)
+    setLight(
+      lm,
+      centerBounce,
+      cMixed[0] * cmd.centerColorScaleR,
+      cMixed[1] * cmd.centerColorScaleG,
+      cMixed[2] * cmd.centerColorScaleB,
+      cmd.centerIntensity * d2 * apertureFactor * deepPower * u,
+    )
+    setLight(
+      lm,
+      floorBounce,
+      fMixed[0] * cmd.floorColorScaleR,
+      fMixed[1] * cmd.floorColorScaleG,
+      fMixed[2] * cmd.floorColorScaleB,
+      cmd.floorIntensity * d2 * apertureFactor * floorPower * u,
+    )
+    setLight(
+      lm,
+      wallBounce,
+      wRgb[0],
+      wRgb[1],
+      wRgb[2],
+      cmd.wallIntensity * d2 * apertureFactor * wallPower * u,
+    )
+    setPortals(lm, cmd.portalColorR, cmd.portalColorG, cmd.portalColorB, cmd.portalTotalIntensity * d2 * apertureFactor * u)
+    val w = lastLampWarmth.coerceIn(0f, 1f)
+    val warmR = 1.0f
+    val warmG = 0.86f - 0.16f * w
+    val warmB = 0.66f - 0.32f * w
+    for (f in fixturePools) {
+      setLight(lm, f, warmR, warmG, warmB, (cmd.fixturePoolIntensity * d2 * u) / fixDiv)
+    }
   }
 
   /** Adapts warm fixtures, window portal emitters, and GI bounce to the active lighting mood. */
@@ -258,6 +319,7 @@ internal class VisualizationBounceRig(
   ) {
     lastPreset = preset
     lastAltitudeDegrees = altitudeDegrees
+    lastCommand = null
     lastLampIntensity = lampIntensity
     lastLampWarmth = lampWarmth
     lastHasDedicatedFixtureRig = hasDedicatedFixtureRig
@@ -501,5 +563,6 @@ internal class VisualizationBounceRig(
     wallBounce = 0
     centerBounce = 0
     lastGiSolution = null
+    lastCommand = null
   }
 }

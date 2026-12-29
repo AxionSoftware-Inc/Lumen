@@ -93,9 +93,9 @@ class ShadowSystemModuleTest {
     assertTrue(windowSpec.stable)
     assertEquals(1024, windowSpec.mapSize)
     assertEquals(21.6f, windowSpec.shadowFarHint, 1e-5f)
-    assertEquals(0.35f, windowSpec.shadowNearHint, 1e-5f)
+    assertEquals(0.25f, windowSpec.shadowNearHint, 1e-5f)
     assertTrue(windowSpec.normalBias <= 0.015f)
-    assertTrue("Overcast sky portal must cast soft area penumbra (${windowSpec.shadowBulbRadius})", windowSpec.shadowBulbRadius >= 0.16f)
+    assertTrue("Overcast sky portal must cast soft area penumbra (${windowSpec.shadowBulbRadius})", windowSpec.shadowBulbRadius in 0.045f..0.080f)
   }
 
   @Test
@@ -240,7 +240,7 @@ class ShadowSystemModuleTest {
     assertFalse(intSunlit.cachePolicy.enabled)
 
     // Shaded interior: WINDOW_PORTAL casts shadows, SUN shadow & direct intensity are 0 (zero light leak),
-    // and 2D baked black floor decal cache stays disabled so all shadows are real 3D geometry shadows.
+    // and 3D ambient/contact cache softens under-furniture occlusion with zero 2D directional decals.
     val intShaded = ShadowSystemModule.resolveShadowPlan(
       ShadowSceneContext(
         isExterior = false, preset = "daylight", altitudeDegrees = 28.0,
@@ -251,7 +251,11 @@ class ShadowSystemModuleTest {
     assertFalse(intShaded.sunCastShadows)
     assertTrue(intShaded.windowSpotCastShadows)
     assertEquals(0.0f, intShaded.sunInteriorDirectScale, 1e-5f)
-    assertFalse(intShaded.cachePolicy.enabled)
+    assertTrue("Sunless interior enables soft 3D under-furniture ambient cushion", intShaded.cachePolicy.enabled)
+    assertEquals(0.0f, intShaded.cachePolicy.directionalMidWeight, 1e-5f)
+    assertEquals(0.0f, intShaded.cachePolicy.directionalFarWeight, 1e-5f)
+    assertTrue(intShaded.cachePolicy.ambientWeight > 0.3f)
+    assertTrue(intShaded.cachePolicy.contactWeight > 0.25f)
 
     // Evening / Night interior always uses WINDOW_PORTAL with zero direct sun leak.
     for (preset in listOf("evening", "night")) {

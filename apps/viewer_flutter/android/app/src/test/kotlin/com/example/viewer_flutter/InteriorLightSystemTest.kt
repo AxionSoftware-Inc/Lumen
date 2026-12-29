@@ -2,11 +2,14 @@ package com.example.viewer_flutter
 
 import com.example.viewer_flutter.renderer.binary.GlbBinaryPacker
 import com.example.viewer_flutter.renderer.contracts.InteriorLightSpec
+import com.example.viewer_flutter.renderer.contracts.InteriorLightingRegime
+import com.example.viewer_flutter.renderer.contracts.InteriorProfileRequest
 import com.example.viewer_flutter.renderer.contracts.WindowPortal
 import com.example.viewer_flutter.renderer.lighting.AtmosphereFogController
 import com.example.viewer_flutter.renderer.lighting.InteriorArtificialLightSystem
 import com.example.viewer_flutter.renderer.lighting.InteriorGiSolver
 import com.example.viewer_flutter.renderer.lighting.InteriorLightShadowPlanner
+import com.example.viewer_flutter.renderer.lighting.InteriorLightingProfiles
 import com.example.viewer_flutter.renderer.lighting.InteriorWindowPortalDetector
 import com.example.viewer_flutter.renderer.lighting.SceneLightingDirector
 import com.example.viewer_flutter.renderer.lighting.UniversalLightingBlend
@@ -666,5 +669,134 @@ class InteriorLightSystemTest {
       roomHeight = 3.38f,
     )
     assertTrue("Primary portal must select real glazed terrace door instead of back unglazed gap", picked === glazedTerraceDoor)
+  }
+
+  @Test
+  fun isolatedLightingProfilesPreventCrossRegimeRegressions() {
+    val portals = listOf(
+      WindowPortal(
+        center = floatArrayOf(-5.4f, 2.7f, -1.5f),
+        inwardNormal = floatArrayOf(0.89f, 0f, 0.47f),
+        tangentRight = floatArrayOf(-0.47f, 0f, 0.89f),
+        width = 4.0f,
+        height = 3.0f,
+        area = 12.0f,
+        skyVisibility = 0.35f,
+        isGlazedWindow = true,
+      ),
+    )
+    val sunPlan = ShadowSystemModule.resolveShadowPlan(
+      ShadowSystemModule.ShadowSceneContext(
+        isExterior = false,
+        preset = "daylight",
+        altitudeDegrees = 14.0,
+        cloudCover = 0.1f,
+        hasPortals = true,
+        primaryPortalSkyVis = 0.35f,
+        maxPortalSunDot = 0.90f,
+        sunReachesInterior = true,
+      ),
+    )
+    val sunlessPlan = ShadowSystemModule.resolveShadowPlan(
+      ShadowSystemModule.ShadowSceneContext(
+        isExterior = false,
+        preset = "daylight",
+        altitudeDegrees = 46.0,
+        cloudCover = 0.3f,
+        hasPortals = true,
+        primaryPortalSkyVis = 0.35f,
+        maxPortalSunDot = 0.90f,
+        sunReachesInterior = false,
+      ),
+    )
+    val nightPlan = ShadowSystemModule.resolveShadowPlan(
+      ShadowSystemModule.ShadowSceneContext(
+        isExterior = false,
+        preset = "night",
+        altitudeDegrees = -8.0,
+        cloudCover = 0.1f,
+        hasPortals = true,
+        primaryPortalSkyVis = 0.35f,
+        maxPortalSunDot = 0.50f,
+        sunReachesInterior = false,
+      ),
+    )
+
+    val sunlit = InteriorLightingProfiles.resolve(
+      InteriorProfileRequest(
+        preset = "daylight",
+        altitudeDegrees = 14.0,
+        cloudCover = 0.1f,
+        outdoorLight = 0.92f,
+        rawIbl = 35000f,
+        hdriExposure = 1.0f,
+        sunIntensity = 110000f,
+        sunRgb = floatArrayOf(1.0f, 0.96f, 0.90f),
+        sunDir = floatArrayOf(0.95f, -0.24f, 0.18f),
+        portals = portals,
+        roomFootprintArea = 30f,
+        shadowPlan = sunPlan,
+        sunCoverage = 0.45f,
+        hasDedicatedFixtureRig = false,
+        lampIntensity = 1.0f,
+        lampWarmth = 0.72f,
+      ),
+    )
+    val sunless = InteriorLightingProfiles.resolve(
+      InteriorProfileRequest(
+        preset = "daylight",
+        altitudeDegrees = 46.0,
+        cloudCover = 0.3f,
+        outdoorLight = 1.0f,
+        rawIbl = 35000f,
+        hdriExposure = 1.0f,
+        sunIntensity = 110000f,
+        sunRgb = floatArrayOf(1.0f, 0.96f, 0.90f),
+        sunDir = floatArrayOf(0.56f, -0.71f, 0.39f),
+        portals = portals,
+        roomFootprintArea = 30f,
+        shadowPlan = sunlessPlan,
+        sunCoverage = 0.0f,
+        hasDedicatedFixtureRig = false,
+        lampIntensity = 1.0f,
+        lampWarmth = 0.72f,
+      ),
+    )
+    val night = InteriorLightingProfiles.resolve(
+      InteriorProfileRequest(
+        preset = "night",
+        altitudeDegrees = -8.0,
+        cloudCover = 0.1f,
+        outdoorLight = 0.05f,
+        rawIbl = 14000f,
+        hdriExposure = 1.0f,
+        sunIntensity = 0f,
+        sunRgb = floatArrayOf(0.5f, 0.6f, 1.0f),
+        sunDir = floatArrayOf(0.0f, 0.14f, 0.98f),
+        portals = portals,
+        roomFootprintArea = 30f,
+        shadowPlan = nightPlan,
+        sunCoverage = 0.0f,
+        hasDedicatedFixtureRig = true,
+        lampIntensity = 1.0f,
+        lampWarmth = 0.72f,
+      ),
+    )
+
+    assertEquals(InteriorLightingRegime.SUNLIT, sunlit.regime)
+    assertTrue(sunlit.sunDirectScale > 1.5f)
+    assertTrue(sunlit.windowPortalCommand.sunEntersPortal)
+    assertTrue(sunlit.sunlightAdaptation < 1.0f)
+
+    assertEquals(InteriorLightingRegime.SUNLESS_DAYLIGHT, sunless.regime)
+    assertEquals(0.0f, sunless.sunDirectScale, 1e-5f)
+    assertFalse(sunless.windowPortalCommand.sunEntersPortal)
+    assertTrue(sunless.effectiveIblIntensity > sunlit.effectiveIblIntensity)
+    assertTrue(sunless.aoIntensity > sunlit.aoIntensity)
+
+    assertEquals(InteriorLightingRegime.NIGHT_FIXTURES, night.regime)
+    assertEquals(0.0f, night.sunDirectScale, 1e-5f)
+    assertEquals(0.0f, night.bounceCommand.fixturePoolIntensity, 1e-5f)
+    assertTrue(night.effectiveIblIntensity < sunless.effectiveIblIntensity * 0.25f)
   }
 }

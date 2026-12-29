@@ -2,6 +2,7 @@ package com.example.viewer_flutter.renderer.shadows
 
 import android.util.Log
 import com.example.viewer_flutter.renderer.contracts.ShadowCacheAssetSource
+import com.example.viewer_flutter.renderer.contracts.ShadowEngineApi
 import com.example.viewer_flutter.renderer.contracts.WindowPortal
 import com.example.viewer_flutter.renderer.materials.VisualizationGlbMaterials
 import com.google.android.filament.Box
@@ -32,10 +33,27 @@ internal class ShadowSystemModule(
   engine: Engine,
   scene: Scene,
   onCacheReady: () -> Unit = {},
-) {
+) : ShadowEngineApi {
   private val shadowCache = VisualizationShadowCache(engine, scene, onCacheReady)
   private var lastViewShadowKey: String = ""
   private var lastPrimaryCaster: RealtimeShadowCaster = RealtimeShadowCaster.NONE
+
+  override fun resolvePlan(ctx: ShadowSceneContext): ShadowPlan = resolveShadowPlan(ctx)
+
+  override fun notifyPrimaryCaster(caster: RealtimeShadowCaster) = setPrimaryCaster(caster)
+
+  override fun syncViewSoftShadows(
+    view: View,
+    isExterior: Boolean,
+    studioQuality: Int,
+    motionTier: Boolean,
+  ) = applyViewSoftShadows(
+    view = view,
+    contactHardening = true,
+    isExterior = isExterior,
+    studioQuality = studioQuality,
+    motionTier = motionTier,
+  )
 
   fun setPrimaryCaster(caster: RealtimeShadowCaster) {
     lastPrimaryCaster = caster
@@ -221,17 +239,30 @@ internal class ShadowSystemModule(
     )
 
     private fun defaultInteriorCachePolicy(sunEnters: Boolean, lowLight: Boolean): ShadowCachePolicy =
-      // Real-time 1024px window-portal / sun / fixture FOCUSED_SPOT shadow maps + full-res GTAO/SSCT
-      // handle all interior shadows geometrically without painting 2D black textures onto floors.
-      ShadowCachePolicy(
-        enabled = false,
-        contactWeight = 0f,
-        ambientWeight = 0f,
-        directionalMidWeight = 0f,
-        directionalFarWeight = 0f,
-        portalWeight = 0f,
-        portalSecondaryBlend = 0f,
-      )
+      if (sunEnters) {
+        // Real-time 2-cascade DPCF sun shadow handles all interior sunlight geometry cleanly.
+        ShadowCachePolicy(
+          enabled = false,
+          contactWeight = 0f,
+          ambientWeight = 0f,
+          directionalMidWeight = 0f,
+          directionalFarWeight = 0f,
+          portalWeight = 0f,
+          portalSecondaryBlend = 0f,
+        )
+      } else {
+        // Sunless interiors layer soft 3D under-furniture ambient & contact GI occlusion (zero 2D
+        // directional stripes) beneath real-time 1024px DPCF window-portal sky shadows + GTAO/SSCT.
+        ShadowCachePolicy(
+          enabled = true,
+          contactWeight = if (lowLight) 0.84f else 0.78f,
+          ambientWeight = if (lowLight) 0.94f else 0.90f,
+          directionalMidWeight = 0f,
+          directionalFarWeight = 0f,
+          portalWeight = 0.16f,
+          portalSecondaryBlend = 0f,
+        )
+      }
 
     /**
      * Single source of truth for real-time and cached shadows across exterior,
@@ -344,12 +375,12 @@ internal class ShadowSystemModule(
         useDpcf = true,
         penumbraScale = when {
           isExterior -> 1.05f
-          sunlessPortal -> 1.38f
+          sunlessPortal -> 1.15f
           else -> 0.92f
         },
         penumbraRatioScale = when {
           isExterior -> 1.85f
-          sunlessPortal -> 2.75f
+          sunlessPortal -> 2.10f
           else -> 2.05f
         },
       )
@@ -451,11 +482,11 @@ internal class ShadowSystemModule(
       mapSize = 1024,
       cascades = 1,
       stable = true,
-      shadowNearHint = 0.35f,
+      shadowNearHint = 0.25f,
       shadowFarHint = max(clampedHoriz * 2.4f, 16.0f),
-      normalBias = 0.011f,
-      constantBias = 0.000022f,
-      shadowBulbRadius = 0.17f,
+      normalBias = 0.007f,
+      constantBias = 0.000016f,
+      shadowBulbRadius = 0.048f,
     )
 
     fun buildWindowSecondaryShadowOptions(clampedHoriz: Float): LightManager.ShadowOptions =

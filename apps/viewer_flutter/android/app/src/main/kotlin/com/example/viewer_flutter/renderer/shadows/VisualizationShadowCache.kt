@@ -511,13 +511,13 @@ internal class VisualizationShadowCache(
     val tmp = FloatArray(texSize * texSize)
     ShadowCacheRasterizer.dilateSquare(contactGrid, tmp, texSize, radius = 1)
     ShadowCacheRasterizer.blurSquare(contactGrid, tmp, texSize, radius = 1, passes = 2)
-    ShadowCacheRasterizer.blurSquare(ambientGrid, tmp, texSize, radius = 2, passes = 2)
-    ShadowCacheRasterizer.blurSquare(ambientMidGrid, tmp, texSize, radius = 5, passes = 2)
-    ShadowCacheRasterizer.blurSquare(ambientFarGrid, tmp, texSize, radius = 9, passes = 2)
+    ShadowCacheRasterizer.blurSquare(ambientGrid, tmp, texSize, radius = 1, passes = 2)
+    ShadowCacheRasterizer.blurSquare(ambientMidGrid, tmp, texSize, radius = 3, passes = 2)
+    ShadowCacheRasterizer.blurSquare(ambientFarGrid, tmp, texSize, radius = 6, passes = 2)
 
     val ambientCombined = FloatArray(texSize * texSize)
     for (i in ambientCombined.indices) {
-      ambientCombined[i] = max(ambientGrid[i], max(ambientMidGrid[i] * 0.90f, ambientFarGrid[i] * 0.76f))
+      ambientCombined[i] = max(ambientGrid[i], max(ambientMidGrid[i] * 0.92f, ambientFarGrid[i] * 0.78f))
     }
 
     val elevatedSurfaces = if (layout != null) {
@@ -835,6 +835,12 @@ internal class VisualizationShadowCache(
     val dirFarWeight = policy.directionalFarWeight * sunActiveW
     val portalWeight = policy.portalWeight
 
+    val isAmbientOnly = policy.directionalMidWeight <= 0.01f && policy.directionalFarWeight <= 0.01f
+    val maxAlpha = if (isAmbientOnly) 0.56f else 0.74f
+    val shadowR = if (isAmbientOnly) 12.toByte() else 0.toByte()
+    val shadowG = if (isAmbientOnly) 14.toByte() else 0.toByte()
+    val shadowB = if (isAmbientOnly) 18.toByte() else 0.toByte()
+
     val texSize = FLOOR_TEX_SIZE
     val floorBytes = ByteBuffer.allocateDirect(texSize * texSize * 4).order(ByteOrder.nativeOrder())
     val edgeMargin = (texSize * 0.08f).coerceAtLeast(1f)
@@ -856,14 +862,14 @@ internal class VisualizationShadowCache(
           staticState.ambientCombined[idx] * policy.ambientWeight +
           directional * 0.86f +
           pVal * portalWeight * policy.portalSecondaryBlend
-        val alpha = ((combined * fz * fx).coerceIn(0f, 0.74f) * 255f).toInt().coerceIn(0, 189)
+        val alpha = ((combined * fz * fx).coerceIn(0f, maxAlpha) * 255f).toInt().coerceIn(0, 200)
         if (alpha > 8) nonZeroPx++
-        floorBytes.put(0.toByte()).put(0.toByte()).put(0.toByte()).put(alpha.toByte())
+        floorBytes.put(shadowR).put(shadowG).put(shadowB).put(alpha.toByte())
       }
     }
     floorBytes.flip()
 
-    val atlasBytes = if (staticState.elevatedSurfaces.isNotEmpty()) {
+    val atlasBytes = if (!isAmbientOnly && staticState.elevatedSurfaces.isNotEmpty()) {
       compositeElevatedAtlas(
         surfaces = staticState.elevatedSurfaces,
         projX = projX,
