@@ -13,6 +13,7 @@ import com.example.viewer_flutter.renderer.environment.VisualizationWaterReflect
 import com.example.viewer_flutter.renderer.geometry.InteriorRoomBoundsAnalyzer
 import com.example.viewer_flutter.renderer.geometry.TexturedGltfAsset
 import com.example.viewer_flutter.renderer.postprocess.VisualizationPostProcessing
+import com.example.viewer_flutter.renderer.shadows.InteriorEnclosureEstimator
 import com.example.viewer_flutter.renderer.shadows.ShadowSystemModule
 import com.google.android.filament.Box
 import com.google.android.filament.Camera
@@ -23,8 +24,10 @@ import com.google.android.filament.Texture
 import com.google.android.filament.View
 import com.google.android.filament.utils.KTX1Loader
 import java.nio.ByteBuffer
+import kotlin.math.abs
 import kotlin.math.atan2
 import kotlin.math.cos
+import kotlin.math.max
 import kotlin.math.sin
 
 /**
@@ -110,12 +113,20 @@ internal class SceneLightingDirector(
 
   private var lowSun = false
   private var aoRadius = 0.25f
+  private var exteriorBaseAoRadius = 0.25f
   private var aoIntensity = 0.95f
   private var interiorFloorY = 0f
   private var interiorCeilingY = 3.0f
   private var interiorEnvelopeBounds: Box? = null
   private var lastLightingPreset = "daylight"
   private var exteriorRoomEnclosure = 0f
+  private var targetInteriorBlend = if (isExterior) 0f else 1f
+  private var smoothInteriorBlend = if (isExterior) 0f else 1f
+  private var lastBlendFrameNanos = 0L
+  private var universalInteriorGrading = !isExterior
+  private var universalUseInteriorSh = !isExterior
+  private var universalRoomBox: InteriorEnclosureEstimator.RoomBox? = null
+  private var universalPortals: List<WindowPortal> = emptyList()
   private var lastExteriorIblUnattenuated = 55000f
   private var lastSunRgb = floatArrayOf(1f, 0.96f, 0.90f)
   private var lastSunStrength = 1.0f
@@ -232,8 +243,9 @@ internal class SceneLightingDirector(
 
   fun configureAoForBounds(half: FloatArray) {
     // Ground columns, furniture legs, and wall-floor interfaces without turning room corners muddy.
+    exteriorBaseAoRadius = (half[1] * 0.085f).coerceIn(0.18f, 2.5f)
     aoRadius = if (isExterior) {
-      (half[1] * 0.085f).coerceIn(0.18f, 2.5f)
+      exteriorBaseAoRadius
     } else {
       (half[1] * 0.25f).coerceIn(0.24f, 0.40f)
     }
@@ -385,13 +397,28 @@ internal class SceneLightingDirector(
     val sunIntensity = VisualizationLightingAnimator.sunIntensityFor(state, exteriorEnv != null)
     val envFootprint = interiorEnvelopeBounds?.let {
       (it.halfExtent[0] * 2f * it.halfExtent[2] * 2f).coerceAtLeast(6f)
-    } ?: 24f
-    val environmentScale = if (isExterior) {
-      1.0f - exteriorRoomEnclosure * 0.82f
-    } else {
-      resolveInteriorEnvironmentScale(preset, interiorGi.portals, envFootprint)
-    }
-    val nightBounceFloor = if (!isExterior && (preset == "night" || preset == "evening")) 0.22f else 0.14f
+    } ?: universalRoomBox?.footprintArea ?: 24f
+    val activePortals = if (isExterior) universalPortals else interiorGi.portals
+    val resolvedIntEnvScale = resolveInteriorEnvironmentScale(preset, activePortals, envFootprint)
+    val universalParams = UniversalLightingBlend.resolveParams(
+      preset = preset,
+      altitudeDegrees = altitude,
+      isExterior = isExterior,
+      blend = smoothInteriorBlend,
+      previousInteriorGrading = universalInteriorGrading,
+      exteriorAoRadius = exteriorBaseAoRadius,
+      interiorAoRadius = 0.34f,
+      exteriorEnvScale = 1.0f,
+      interiorEnvScale = resolvedIntEnvScale,
+    )
+    val prevShMode = universalUseInteriorSh
+    val prevGradingMode = universalInteriorGrading
+    universalUseInteriorSh = universalParams.useInteriorSh
+    universalInteriorGrading = universalParams.useInteriorColorGrading
+    val shOrGradingChanged = prevShMode != universalUseInteriorSh || prevGradingMode != universalInteriorGrading
+    aoRadius = if (isExterior) universalParams.aoRadius else aoRadius
+    val environmentScale = universalParams.environmentScale
+    val nightBounceFloor = if ((!isExterior || universalParams.useInteriorSh) && (preset == "night" || preset == "evening")) 0.22f else 0.14f
     val rawIbl = state.iblBaseIntensity * state.seasonIblScale * (nightBounceFloor + (1.0f - nightBounceFloor) * outdoorLight)
     if (isExterior) lastExteriorIblUnattenuated = rawIbl
     val hdriExposure = if (activeHdriId == VisualizationHdriCatalog.PROCEDURAL_ID) {
@@ -424,7 +451,13 @@ internal class SceneLightingDirector(
       interiorSunCoverage = interiorGi.sunCoverage(sunDir)
       sunReachesInteriorNow = interiorGi.sunReachesInterior(sunDir)
     } else {
-      interiorSunCoverage = 1f
+      interiorSunCoverage = if (universalPortals.isEmpty()) {
+        0.35f
+      } else {
+        universalPortals.maxOf { p ->
+          ((dx * p.inwardNormal[0] + dy * p.inwardNormal[1] + dz * p.inwardNormal[2]) * p.skyVisibility)
+        }.coerceIn(0f, 1f)
+      }
       sunReachesInteriorNow = true
     }
     val shadowPlan = ShadowSystemModule.resolveShadowPlan(
@@ -515,9 +548,11 @@ internal class SceneLightingDirector(
       lampWarmth = buildingLighting.warmth,
       hasDedicatedFixtureRig = !isExterior && artificialLights.hasActiveFixtures,
       sunCoverage = interiorSunCoverage,
+      universalStrength = universalParams.bounceStrength,
     )
     val baseSceneDistance = baseSceneDistanceProvider()
-    if (interactive) {
+    val effectiveAo = if (isExterior) universalParams.aoIntensity else effectiveAoIntensity()
+    if (interactive && !shOrGradingChanged) {
       (scene.indirectLight ?: ibl)?.intensity = iblIntensity
     } else {
       val giLight = globalIllumination.updateIndirectLight(
@@ -529,7 +564,7 @@ internal class SceneLightingDirector(
         season = season,
         skyWarmth = skyWarmth,
         skyTint = skyTint,
-        isExterior = isExterior,
+        isExterior = !universalUseInteriorSh,
       )
       if (giLight != null) {
         ibl = null
@@ -540,10 +575,10 @@ internal class SceneLightingDirector(
         view = view,
         enabled = true,
         radius = aoRadius,
-        intensity = effectiveAoIntensity(),
+        intensity = effectiveAo,
         sunDirection = effectiveSsctDirection(),
         sceneDistance = baseSceneDistance,
-        isExterior = isExterior,
+        isExterior = !universalUseInteriorSh,
         motionTier = isInteractingOrPresenting() && studioExportQuality == 0,
         studioQuality = studioExportQuality,
       )
@@ -557,7 +592,7 @@ internal class SceneLightingDirector(
       wbTint = grading.wbTint,
       seasonContrast = grading.contrast,
       seasonSaturation = grading.saturation,
-      isExterior = isExterior,
+      isExterior = !universalInteriorGrading,
     )
 
     val horizon = exteriorEnv?.updateLighting(
@@ -584,6 +619,7 @@ internal class SceneLightingDirector(
       groundY = exteriorEnv?.groundY ?: 0f,
       preset = preset,
       altitudeDegrees = altitude,
+      interiorBlend = if (isExterior) smoothInteriorBlend else 1.0f,
     )
     exteriorEnv?.updateAtmosphere(
       altitude, cloudCover.toDouble(), skyHaze.toDouble(), preset == "golden", lightingPreview,
@@ -740,13 +776,61 @@ internal class SceneLightingDirector(
   }
 
   fun updateExteriorRoomEnclosure(enclosure: Float) {
+    updateUniversalOccupancy(
+      InteriorEnclosureEstimator.EnclosureSnapshot(enclosure, universalRoomBox),
+      insideStreamInterior = false,
+    ) { universalPortals }
+  }
+
+  /**
+   * Drives universal outdoor <-> indoor adaptation when an exterior building camera enters,
+   * switches between, or leaves an enclosed room. Reuses cached local portals and drives
+   * smooth temporal transitions in exposure, IBL, bounce rig, GTAO radius, and horizon fog.
+   */
+  fun updateUniversalOccupancy(
+    snapshot: InteriorEnclosureEstimator.EnclosureSnapshot,
+    insideStreamInterior: Boolean,
+    resolvePortals: (InteriorEnclosureEstimator.RoomBox) -> List<WindowPortal>,
+  ) {
     if (!isExterior) return
-    val clamped = enclosure.coerceIn(0f, 1f)
-    if (kotlin.math.abs(clamped - exteriorRoomEnclosure) < 0.04f) return
-    exteriorRoomEnclosure = clamped
-    sunController.setEnclosedRoom(clamped >= 0.35f, baseSceneDistanceProvider())
-    val scaled = lastExteriorIblUnattenuated * (1.0f - clamped * 0.82f)
-    (scene.indirectLight ?: ibl)?.intensity = scaled
+    val target = UniversalLightingBlend.resolveTargetBlend(
+      isExterior = true,
+      enclosure = snapshot.enclosure,
+      insideStreamInterior = insideStreamInterior,
+    )
+    val room = snapshot.roomBox
+    var roomChanged = false
+    if (room != null && target >= 0.35f) {
+      val prev = universalRoomBox
+      roomChanged = prev == null ||
+        abs(room.centerX - prev.centerX) > max(prev.halfX * 0.65f, 1.8f) ||
+        abs(room.floorY - prev.floorY) > 1.2f ||
+        abs(room.centerZ - prev.centerZ) > max(prev.halfZ * 0.65f, 1.8f)
+      if (roomChanged) {
+        val portals = resolvePortals(room)
+        universalRoomBox = room
+        universalPortals = portals
+        globalIllumination.usePortals(portals)
+        bounceRig.install(
+          center = floatArrayOf(room.centerX, room.centerY, room.centerZ),
+          half = floatArrayOf(room.halfX, room.halfY, room.halfZ),
+          windowYaw = interiorWindowAngle,
+          fixturePositions = emptyList(),
+          portals = portals,
+        )
+      }
+    } else if (target < 0.05f && smoothInteriorBlend < 0.05f && universalRoomBox != null) {
+      universalRoomBox = null
+      universalPortals = emptyList()
+      globalIllumination.usePortals(emptyList())
+      bounceRig.destroy()
+    }
+
+    val targetChanged = abs(target - targetInteriorBlend) >= 0.02f
+    if (!targetChanged && !roomChanged) return
+    targetInteriorBlend = target
+    exteriorRoomEnclosure = target
+    sunController.setEnclosedRoom(target >= 0.35f, baseSceneDistanceProvider())
     setSettleFrames(2)
     requestRender()
   }
@@ -760,6 +844,32 @@ internal class SceneLightingDirector(
     if (lightingStep != null) {
       renderLightingState(lightingStep.state, interactive = !lightingStep.isFinalFrame)
     }
+    var universalAnimating = false
+    if (isExterior) {
+      val dt = if (lastBlendFrameNanos == 0L) {
+        0.016f
+      } else {
+        ((frameTimeNanos - lastBlendFrameNanos) / 1_000_000_000.0).toFloat()
+      }
+      lastBlendFrameNanos = frameTimeNanos
+      val diff = abs(smoothInteriorBlend - targetInteriorBlend)
+      if (diff > 0.008f) {
+        smoothInteriorBlend = UniversalLightingBlend.stepSmoothBlend(smoothInteriorBlend, targetInteriorBlend, dt)
+        val remaining = abs(smoothInteriorBlend - targetInteriorBlend)
+        if (remaining <= 0.008f) {
+          smoothInteriorBlend = targetInteriorBlend
+          lightingAnimator.currentState()?.let { renderLightingState(it, interactive = false) }
+          setSettleFrames(2)
+        } else {
+          lightingAnimator.currentState()?.let { renderLightingState(it, interactive = true) }
+          universalAnimating = true
+        }
+      } else if (smoothInteriorBlend != targetInteriorBlend) {
+        smoothInteriorBlend = targetInteriorBlend
+        lightingAnimator.currentState()?.let { renderLightingState(it, interactive = false) }
+        setSettleFrames(2)
+      }
+    }
     val lightsWereAnimating = buildingLighting.isAnimating
     val lightsAnimating = buildingLighting.update(frameTimeNanos)
     if (lightsWereAnimating) {
@@ -767,7 +877,7 @@ internal class SceneLightingDirector(
       asset?.setBuildingLighting(lightVals)
       backgroundCity?.setBuildingLighting(lightVals)
     }
-    return lightsAnimating || lightingAnimator.isAnimating
+    return lightsAnimating || lightingAnimator.isAnimating || universalAnimating
   }
 
   fun syncBackgroundCity(bgCity: VisualizationBackgroundCity) {
@@ -784,14 +894,15 @@ internal class SceneLightingDirector(
     // interior orbit so nothing disappears during drag or visibly pops/recalculates after
     // stopping. Only SSR pauses during drag (preventing Adreno GLES motion reflection
     // artifacts) and blends cleanly back in at rest over TAA without a hard history reset.
+    val effectiveExterior = !universalUseInteriorSh
     val ssrEnabled = !lightingPreview && !motion
-    val aoEnabled = !lightingPreview && (isExterior.not() || !motion)
+    val aoEnabled = !lightingPreview && (!effectiveExterior || !motion)
     sampleProvider()?.setMotionTier(motion)
     if (!isExterior) artificialLights.setMotionTier(motion && studioExportQuality == 0)
     shadowModule.applyViewSoftShadows(
       view = view,
       contactHardening = true,
-      isExterior = isExterior,
+      isExterior = effectiveExterior,
       studioQuality = studioExportQuality,
       motionTier = motion && studioExportQuality == 0,
     )
@@ -804,11 +915,11 @@ internal class SceneLightingDirector(
       intensity = effectiveAoIntensity(),
       sunDirection = effectiveSsctDirection(),
       sceneDistance = baseSceneDistanceProvider(),
-      isExterior = isExterior,
+      isExterior = effectiveExterior,
       motionTier = motion && studioExportQuality == 0,
       studioQuality = studioExportQuality,
     )
-    if (isExterior && exitedMotion && studioExportQuality == 0) {
+    if (effectiveExterior && exitedMotion && studioExportQuality == 0) {
       view.clearFrameHistory(engine)
     }
   }
@@ -827,7 +938,7 @@ internal class SceneLightingDirector(
     if (studioExportQuality == tier) return
     studioExportQuality = tier
     sunController.setStudioExport(enabled)
-    shadowModule.applyViewSoftShadows(view, contactHardening = true, isExterior = isExterior, studioQuality = tier, motionTier = false)
+    shadowModule.applyViewSoftShadows(view, contactHardening = true, isExterior = !universalUseInteriorSh, studioQuality = tier, motionTier = false)
     globalIllumination.applyGtao(
       view = view,
       enabled = true,
@@ -835,7 +946,7 @@ internal class SceneLightingDirector(
       intensity = aoIntensity,
       sunDirection = effectiveSsctDirection(),
       sceneDistance = baseSceneDistanceProvider(),
-      isExterior = isExterior,
+      isExterior = !universalUseInteriorSh,
       motionTier = false,
       studioQuality = tier,
     )
@@ -846,7 +957,7 @@ internal class SceneLightingDirector(
   fun setScreenSpaceReflections(enabled: Boolean, motionTier: Boolean = false) {
     AtmosphereFogController.applyScreenSpaceReflections(
       view = view,
-      isExterior = isExterior,
+      isExterior = !universalInteriorGrading,
       isCity = isCity,
       enabled = enabled,
       lightingPreview = lightingPreview,
@@ -864,7 +975,7 @@ internal class SceneLightingDirector(
       fixtureGlow = fixtureGlow,
       lowSun = lowSun,
       hasFixtures = bounceRig.isInstalled || (sampleProvider()?.interiorFixturePositions?.isNotEmpty() == true),
-      isExterior = isExterior,
+      isExterior = !universalInteriorGrading,
       studioExport = studioExportQuality > 0,
     )
   }

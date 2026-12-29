@@ -505,8 +505,11 @@ internal class VisualizationSampleView(
       (walkActive && asset?.buildingExplorer?.selectedFloorIndex != null)
     asset?.buildingExplorer?.setWalkIsolation(insideInterior && walkActive)
     if (isExterior && asset != null && !asset.isLoading) {
-      val enc = if (insideInterior) 0.90f else enclosureEstimator.evaluate(engine, asset, pose.x.toFloat(), pose.y.toFloat(), pose.z.toFloat())
-      lightingDirector.updateExteriorRoomEnclosure(enc)
+      val encSnap = enclosureEstimator.evaluateWithRoom(engine, asset, pose.x.toFloat(), pose.y.toFloat(), pose.z.toFloat())
+      val effSnap = if (insideInterior && encSnap.enclosure < 0.90f) encSnap.copy(enclosure = 0.90f) else encSnap
+      lightingDirector.updateUniversalOccupancy(effSnap, insideInterior) { room ->
+        enclosureEstimator.resolveLocalPortals(room, lightingDirector.interiorWindowAngle)
+      }
     }
     val hlodBusy = asset?.hlodController?.update(pose, insideInterior, deferMutations = frameScheduler.interactionResolution) == true
     environmentCoordinator.setInteriorOccupancy(insideInterior)

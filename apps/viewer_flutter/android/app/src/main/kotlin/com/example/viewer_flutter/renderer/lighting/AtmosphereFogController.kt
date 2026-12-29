@@ -47,12 +47,16 @@ internal object AtmosphereFogController {
     groundY: Float,
     preset: String = "daylight",
     altitudeDegrees: Double = 28.0,
+    interiorBlend: Float = if (isExterior) 0f else 1f,
   ) {
     val evMult = Math.pow(2.0, exposureBias).toFloat().coerceIn(0.25f, 4.0f)
-    val sensitivity = baseSensitivity * evMult * if (isExterior) 1f else interiorExposureScale(preset, altitudeDegrees)
+    val blendT = UniversalLightingBlend.smoothstep(interiorBlend)
+    val expScale = 1.0f + (interiorExposureScale(preset, altitudeDegrees) - 1.0f) * blendT
+    val sensitivity = baseSensitivity * evMult * expScale
     camera.setExposure(16f, 1f / 125f, sensitivity)
+    val fogVis = (1.0f - blendT).coerceIn(0f, 1f)
     view.fogOptions = View.FogOptions().apply {
-      enabled = isExterior
+      enabled = isExterior && blendT < 0.96f
       val fogStart = if (isExterior) {
         (baseSceneDistance * 0.50).toFloat().coerceIn(12f, 95f)
       } else {
@@ -72,18 +76,19 @@ internal object AtmosphereFogController {
           else -> 1.0
         }
         val haze = skyHaze.coerceIn(0f, 1f)
-        if (isExterior) {
+        val baseDensity = if (isExterior) {
           // Calibrated so buildings stay razor sharp while ground dissolves to >99% horizon mist
           // well before the 2.2-14km far clip plane (eliminates the hard cut-off horizon line).
           ((0.26 + 0.92 * haze * haze) * seasonalHaze / maxOf(baseSceneDistance * 1.15, 85.0)).toFloat()
         } else {
           ((0.065 + 0.65 * haze * haze) * seasonalHaze / 36.0).toFloat()
         }
-      } else when (season) {
+        baseDensity * fogVis
+      } else (when (season) {
         "winter" -> 0.14f
         "autumn" -> 0.10f
         else -> 0.06f
-      }
+      }) * fogVis
       color = if (horizon != null) {
         height = groundY
         // Gentle height falloff so high elevated orbit views keep continuous aerial perspective

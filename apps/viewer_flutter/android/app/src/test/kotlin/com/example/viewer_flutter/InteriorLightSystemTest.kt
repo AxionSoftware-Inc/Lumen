@@ -9,6 +9,7 @@ import com.example.viewer_flutter.renderer.lighting.InteriorGiSolver
 import com.example.viewer_flutter.renderer.lighting.InteriorLightShadowPlanner
 import com.example.viewer_flutter.renderer.lighting.InteriorWindowPortalDetector
 import com.example.viewer_flutter.renderer.lighting.SceneLightingDirector
+import com.example.viewer_flutter.renderer.lighting.UniversalLightingBlend
 import com.example.viewer_flutter.renderer.lighting.VisualizationGlobalIllumination
 import com.example.viewer_flutter.renderer.optimizer.GlbDrawCallConsolidator
 import com.example.viewer_flutter.renderer.optimizer.InteriorLightExtractor
@@ -553,5 +554,73 @@ class InteriorLightSystemTest {
     val eveningExp = AtmosphereFogController.interiorExposureScale("evening", 2.0)
     val nightExp = AtmosphereFogController.interiorExposureScale("night", -10.0)
     assertTrue("Daylight exposure ($dayExp) > golden ($goldenExp) > evening ($eveningExp) > night ($nightExp)", dayExp > goldenExp && goldenExp > eveningExp && eveningExp > nightExp)
+  }
+
+  @Test
+  fun universalLightingBlendAdaptsSmoothlyFromExteriorToInteriorRoom() {
+    assertEquals(1.0f, UniversalLightingBlend.resolveTargetBlend(isExterior = false, enclosure = 0f, insideStreamInterior = false), 0.001f)
+    assertEquals(0.0f, UniversalLightingBlend.resolveTargetBlend(isExterior = true, enclosure = 0f, insideStreamInterior = false), 0.001f)
+    assertEquals(0.90f, UniversalLightingBlend.resolveTargetBlend(isExterior = true, enclosure = 0.2f, insideStreamInterior = true), 0.001f)
+
+    // Smooth eye adaptation steps gradually without popping
+    var cur = 0.0f
+    repeat(10) {
+      cur = UniversalLightingBlend.stepSmoothBlend(cur, 1.0f, 0.016f)
+    }
+    assertTrue("Blend should advance smoothly mid-walk ($cur)", cur in 0.25f..0.70f)
+
+    val out = UniversalLightingBlend.resolveParams(
+      preset = "daylight",
+      altitudeDegrees = 32.0,
+      isExterior = true,
+      blend = 0.0f,
+      previousInteriorGrading = false,
+      exteriorAoRadius = 1.6f,
+    )
+    assertEquals(1.0f, out.exposureScale, 0.01f)
+    assertEquals(1.0f, out.environmentScale, 0.01f)
+    assertEquals(0.0f, out.bounceStrength, 0.01f)
+    assertEquals(1.0f, out.fogDensityScale, 0.01f)
+    assertFalse(out.useInteriorColorGrading)
+    assertFalse(out.useInteriorSh)
+
+    val mid = UniversalLightingBlend.resolveParams(
+      preset = "daylight",
+      altitudeDegrees = 32.0,
+      isExterior = true,
+      blend = 0.50f,
+      previousInteriorGrading = false,
+      exteriorAoRadius = 1.6f,
+    )
+    assertTrue("Midway exposure opens above 2.5x (${mid.exposureScale})", mid.exposureScale > 2.5f && mid.exposureScale < 4.8f)
+    assertTrue("Midway fog attenuates smoothly (${mid.fogDensityScale})", mid.fogDensityScale in 0.45f..0.55f)
+
+    // Hysteresis prevents rapid AgX grading flicker around the 0.45 threshold
+    val stayInteriorGrading = UniversalLightingBlend.resolveParams(
+      preset = "daylight",
+      altitudeDegrees = 32.0,
+      isExterior = true,
+      blend = 0.44f,
+      previousInteriorGrading = true,
+      exteriorAoRadius = 1.6f,
+    )
+    assertTrue("Grading keeps interior hysteresis above 0.35 (blend=0.44 -> smoothstep=0.41)", stayInteriorGrading.useInteriorColorGrading)
+
+    val inside = UniversalLightingBlend.resolveParams(
+      preset = "daylight",
+      altitudeDegrees = 32.0,
+      isExterior = true,
+      blend = 1.0f,
+      previousInteriorGrading = true,
+      exteriorAoRadius = 1.6f,
+      interiorEnvScale = 0.15f,
+    )
+    assertTrue("Full room entry reaches interior exposure (${inside.exposureScale})", inside.exposureScale >= 5.3f)
+    assertEquals(0.15f, inside.environmentScale, 0.01f)
+    assertEquals(1.0f, inside.bounceStrength, 0.01f)
+    assertEquals(0.34f, inside.aoRadius, 0.01f)
+    assertEquals(0.0f, inside.fogDensityScale, 0.01f)
+    assertTrue(inside.useInteriorColorGrading)
+    assertTrue(inside.useInteriorSh)
   }
 }
