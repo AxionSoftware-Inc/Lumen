@@ -44,6 +44,7 @@ internal class InteriorStreamingController(
   private val sharedMaterials: UbershaderProvider? = null,
   private val sharedTexPool: GlbCompressedTexturePipeline.SharedTexturePool? = null,
   private val onApplyChunkMaterials: ((FilamentAsset, VisualizationGlbMaterials?) -> Unit)? = null,
+  private val onChunkEvicted: ((FilamentAsset) -> Unit)? = null,
   private val onChunkReady: () -> Unit,
 ) {
   // FloorChunkMetadata lives in renderer.contracts.
@@ -151,6 +152,7 @@ internal class InteriorStreamingController(
     fun destroy() {
       resources?.let { it.asyncCancelLoad(); it.destroy() }
       resources = null
+      onChunkEvicted?.invoke(asset)
       if (attached) {
         scene.removeEntities(asset.entities)
         attached = false

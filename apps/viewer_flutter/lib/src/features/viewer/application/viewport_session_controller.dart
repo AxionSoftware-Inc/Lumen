@@ -31,6 +31,7 @@ class ViewportSessionController extends ViewerChangeNotifier {
   int _exportDuration = 10;
 
   // Material state
+  final List<void Function()> _materialDragListeners = <void Function()>[];
   bool _applyingMaterial = false;
   bool _draggingMaterial = false;
   String? _materialPreviewPreset;
@@ -86,6 +87,20 @@ class ViewportSessionController extends ViewerChangeNotifier {
 
   bool get applyingMaterial => _applyingMaterial;
   bool get draggingMaterial => _draggingMaterial;
+  void addMaterialDragListener(void Function() listener) {
+    if (!isDisposed) _materialDragListeners.add(listener);
+  }
+
+  void removeMaterialDragListener(void Function() listener) {
+    _materialDragListeners.remove(listener);
+  }
+
+  void _notifyMaterialDragListeners() {
+    if (isDisposed || _materialDragListeners.isEmpty) return;
+    for (final listener in List<void Function()>.of(_materialDragListeners)) {
+      if (!isDisposed) listener();
+    }
+  }
   String? get materialError => _materialError;
   List<ViewportMaterialPreset> get materialPresets => _materialPresets;
   ViewportMaterialSelection? get materialSelection => _materialSelection;
@@ -116,6 +131,7 @@ class ViewportSessionController extends ViewerChangeNotifier {
     _materialSelection = null;
     _materialError = null;
     _applyingMaterial = false;
+    final dragChanged = _draggingMaterial;
     _draggingMaterial = false;
     _materialPreviewPreset = null;
     _materialPreviewX = -1.0;
@@ -134,6 +150,7 @@ class ViewportSessionController extends ViewerChangeNotifier {
     _libraryMultiStamp = false;
     _libraryMoveSelected = false;
     _draggingLibrary = false;
+    if (dragChanged) _notifyMaterialDragListeners();
     notifyListeners();
   }
 
@@ -410,11 +427,13 @@ class ViewportSessionController extends ViewerChangeNotifier {
       unawaited(_gateway.setInteriorLightPlaceMode(null, browseMode: false));
     }
     _inspector = opening ? inspector : null;
+    final dragChanged = _draggingMaterial;
     _draggingMaterial = false;
     if (!opening || inspector != ViewportInspector.library) {
       _libraryPlaceAssetId = null;
       _libraryMoveSelected = false;
     }
+    if (dragChanged) _notifyMaterialDragListeners();
     notifyListeners();
 
     if (opening && inspector == ViewportInspector.floors) {
@@ -522,7 +541,7 @@ class ViewportSessionController extends ViewerChangeNotifier {
     if (!active && !_materialDropPending) cancelMaterialPreview();
     if (_draggingMaterial != active) {
       _draggingMaterial = active;
-      notifyListeners();
+      _notifyMaterialDragListeners();
     }
   }
 
@@ -533,10 +552,10 @@ class ViewportSessionController extends ViewerChangeNotifier {
     final nowMs = DateTime.now().millisecondsSinceEpoch;
     final samePreset = _materialPreviewPreset == presetId;
     if (_materialPreviewInFlight) return;
-    if (samePreset && (nowMs - _lastMaterialPreviewMs) < 75) return;
+    if (samePreset && (nowMs - _lastMaterialPreviewMs) < 45) return;
     if (samePreset &&
-        (_materialPreviewX - nx).abs() < 0.020 &&
-        (_materialPreviewY - ny).abs() < 0.020) {
+        (_materialPreviewX - nx).abs() < 0.012 &&
+        (_materialPreviewY - ny).abs() < 0.012) {
       return;
     }
     _materialPreviewPreset = presetId;
@@ -563,34 +582,45 @@ class ViewportSessionController extends ViewerChangeNotifier {
 
   void dropMaterialAtNormalized(String presetId, double nx, double ny) {
     _materialDropPending = true;
+    _materialPreviewPreset = null;
+    _materialPreviewX = -1.0;
+    _materialPreviewY = -1.0;
     unawaited(_submitMaterial('drop', <String, Object?>{
       'preset': presetId,
       'x': nx,
       'y': ny,
-    }).whenComplete(() {
+    }).then((ok) {
+      _materialDropPending = false;
+      if (!ok) cancelMaterialPreview();
+    }, onError: (_, __) {
       _materialDropPending = false;
       cancelMaterialPreview();
     }));
   }
 
-  Future<void> _submitMaterial(
+  Future<bool> _submitMaterial(
     String method,
     Map<String, Object?> arguments, {
     int? expectedSelection,
   }) async {
     final attachedViewId = _viewId;
-    if (attachedViewId == null || _applyingMaterial) return;
+    if (attachedViewId == null) return false;
+    if (_applyingMaterial && method != 'apply' && method != 'drop') {
+      return false;
+    }
     _applyingMaterial = true;
     _materialError = null;
     notifyListeners();
 
     final result = await _gateway.invokeMaterial(method, arguments);
-    if (isDisposed || attachedViewId != _viewId) return;
+    if (isDisposed || attachedViewId != _viewId) return false;
     _applyingMaterial = false;
+    var ok = false;
     if (expectedSelection == null ||
         _materialSelection?.id == expectedSelection) {
       if (result != null) {
         _materialSelection = ViewportMaterialSelection.fromMessage(result);
+        ok = true;
       } else {
         _materialError = method == 'drop'
             ? 'Bu nuqtada material qo‘llanadigan model yuzasi topilmadi.'
@@ -598,6 +628,7 @@ class ViewportSessionController extends ViewerChangeNotifier {
       }
     }
     notifyListeners();
+    return ok;
   }
 
   // Library
@@ -972,6 +1003,7 @@ class ViewportSessionController extends ViewerChangeNotifier {
   @override
   void dispose() {
     _cancelLightingTimer();
+    _materialDragListeners.clear();
     _gateway.dispose();
     super.dispose();
   }

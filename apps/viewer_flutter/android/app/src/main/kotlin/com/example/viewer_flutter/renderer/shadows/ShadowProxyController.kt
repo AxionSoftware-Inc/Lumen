@@ -47,7 +47,10 @@ internal class ShadowProxyController(private val engine: Engine, private val sce
   private val transforms get() = engine.transformManager
   private val handler = Handler(Looper.getMainLooper())
   private val proxies = mutableMapOf<Int, Proxy>()
+  private val proxyToSource = mutableMapOf<Int, Int>()
   private val materials = mutableMapOf<Material.CullingMode, MaterialInstance>()
+
+  fun sourceForProxy(proxyEntity: Int): Int? = proxyToSource[proxyEntity]
   private var material: Material? = null
   private var worker: Future<*>? = null
   private var disposed = false
@@ -247,6 +250,7 @@ internal class ShadowProxyController(private val engine: Engine, private val sce
       scene.addEntity(entity)
       manager.setCastShadows(instance, false)
       proxies[source] = Proxy(entity, vb, ib, culling)
+      proxyToSource[entity] = source
       return true
     } catch (error: RuntimeException) {
       scene.removeEntity(entity)
@@ -307,6 +311,7 @@ internal class ShadowProxyController(private val engine: Engine, private val sce
       engine.destroyIndexBuffer(proxy.indices)
     }
     proxies.clear()
+    proxyToSource.clear()
     materials.values.forEach(engine::destroyMaterialInstance)
     materials.clear()
     material?.let(engine::destroyMaterial)

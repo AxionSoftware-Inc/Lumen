@@ -163,4 +163,51 @@ void main() {
     expect(find.text('Naqsh masshtabi'), findsNothing);
     expect(find.text('Material 0'), findsOneWidget);
   });
+
+  testWidgets(
+      'highlights tapped material card even with no surface selected and offers 1-tap apply once surface picked',
+      (tester) async {
+    final presets = _samplePresets(12);
+    String? appliedId;
+
+    VisualizationMaterialPanel buildWithSelection(
+            VisualizationMaterialSelection? selection) =>
+        VisualizationMaterialPanel(
+          presets: presets,
+          selection: selection,
+          applying: false,
+          onApply: (id) => appliedId = id,
+          onCreate: (_) async => null,
+          onFinish: (_) {},
+          onDragActivity: (_) {},
+        );
+
+    await tester.pumpWidget(_wrapPanel(buildWithSelection(null)));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Material 2'));
+    await tester.pumpAndSettle();
+    expect(find.text('Tanlangan'), findsOneWidget);
+    expect(find.text('Tanlangan: Material 2 — yuzaga sudrang'), findsOneWidget);
+
+    await tester.pumpWidget(
+      _wrapPanel(
+        buildWithSelection(
+          const VisualizationMaterialSelection(
+            5,
+            'Wall Plaster',
+            2,
+            null,
+            enhanced: false,
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Qo‘llash'), findsOneWidget);
+    await tester.tap(find.text('Qo‘llash'));
+    await tester.pump();
+    expect(appliedId, 'preset_2');
+  });
 }

@@ -662,7 +662,8 @@ internal class SceneLightingDirector(
       }
       if (handler != null) {
         pendingMaterialRefresh = task
-        handler.postDelayed(task, 64L)
+        // Defer surfel/IBL GI rebake until the ~1050ms 3D reveal wave finishes so motion stays at 60fps.
+        handler.postDelayed(task, 1080L)
       } else {
         task.run()
       }

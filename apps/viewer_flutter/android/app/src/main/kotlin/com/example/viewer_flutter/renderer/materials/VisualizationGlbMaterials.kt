@@ -84,11 +84,13 @@ internal class VisualizationGlbMaterials private constructor(
     val distinct = indices.map { descriptions[it] }.distinct()
     distinct.singleOrNull() ?: distinct.firstOrNull()
   }
+  private val idByName = names.indices.associateBy { names[it] }
+  private val idByNormName = names.indices.associateBy { normalizeMaterialName(names[it]) }
   private val byNormMaterialNames = byMaterialNames.entries
     .groupBy { (key, _) -> key.map(::normalizeMaterialName) }
     .mapValues { (_, entries) -> entries.flatMap { it.value }.distinct() }
   data class Accessor(val offset: Int, val stride: Int, val count: Int, val type: Int)
-  data class UvDensity(val uvPerMeterU: Float, val uvPerMeterV: Float)
+  data class UvDensity(val uvPerMeterU: Float, val uvPerMeterV: Float, val conformal: Boolean = false)
   data class Primitive(
     val material: Int,
     val positions: Accessor?,
@@ -105,6 +107,9 @@ internal class VisualizationGlbMaterials private constructor(
 
   fun description(name: String): Description? =
     descriptionsByName[name] ?: descriptionsByNormName[normalizeMaterialName(name)]
+
+  fun materialId(name: String): Int? =
+    idByName[name] ?: idByNormName[normalizeMaterialName(name)]
 
   fun primitives(nodeName: String, materialNames: List<String>): List<Primitive>? {
     val normInput = materialNames.map(::normalizeMaterialName)
@@ -225,9 +230,14 @@ internal class VisualizationGlbMaterials private constructor(
     return bounds
   }
 
-  private fun rayIntersectsBounds(bounds: FloatArray, origin: FloatArray, direction: FloatArray): Boolean {
+  private fun rayIntersectsBounds(
+    bounds: FloatArray,
+    origin: FloatArray,
+    direction: FloatArray,
+    maxT: Float = Float.POSITIVE_INFINITY,
+  ): Boolean {
     var tMin = 0f
-    var tMax = Float.POSITIVE_INFINITY
+    var tMax = maxT
     for (axis in 0..2) {
       val d = direction[axis]
       val bMin = bounds[axis]
@@ -248,7 +258,13 @@ internal class VisualizationGlbMaterials private constructor(
     return true
   }
 
-  fun hit(primitive: Primitive, origin: FloatArray, direction: FloatArray, depth: Float): Float? {
+  fun hit(
+    primitive: Primitive,
+    origin: FloatArray,
+    direction: FloatArray,
+    depth: Float,
+    maxT: Float = Float.POSITIVE_INFINITY,
+  ): Float? {
     val data = binary ?: return null
     val positions = primitive.positions ?: return null
     val indices = primitive.indices
@@ -256,7 +272,7 @@ internal class VisualizationGlbMaterials private constructor(
     val count = indices?.count ?: positions.count
     val step = if (primitive.mode == 4) 3 else 1
     if (primitive.mode !in 4..6 || count < 3) return null
-    if (!rayIntersectsBounds(localBoundsFor(primitive, data, positions), origin, direction)) return null
+    if (!rayIntersectsBounds(localBoundsFor(primitive, data, positions), origin, direction, maxT)) return null
     val a = FloatArray(3)
     val b = FloatArray(3)
     val c = FloatArray(3)
@@ -286,6 +302,7 @@ internal class VisualizationGlbMaterials private constructor(
       val ia = if (primitive.mode == 6) 0 else i
       if (!vertex(ia, a) || !vertex(i + 1, b) || !vertex(i + 2, c)) continue
       val t = GlbMaterialAnalyzer.triangleDepth(a, b, c, origin, direction) ?: continue
+      if (t >= maxT) continue
       val delta = if (depth.isFinite()) abs(t - depth) else t
       if (delta < error) {
         nearest = t
@@ -510,9 +527,7 @@ internal class VisualizationGlbMaterials private constructor(
           val posAcc = if (notDraco) accessor(attrs?.optInt("POSITION", -1) ?: -1, 0) else null
           val idxAcc = if (notDraco) accessor(primitive.optInt("indices", -1), 1) else null
           val uvAcc = if (notDraco) accessor(attrs?.optInt("TEXCOORD_0", -1) ?: -1, 2) else null
-          val desc = descriptions.getOrNull(matIdx)
-          val needsDetail = desc != null && (!desc.hasNormalMap || !desc.hasMetallicRoughnessMap)
-          val uvDensity = if (needsDetail && posAcc != null && uvAcc != null) {
+          val uvDensity = if (posAcc != null && uvAcc != null) {
             GlbMaterialAnalyzer.sampleUvDensity(data, posAcc, uvAcc, idxAcc, primitive.has("indices"), primitive.optInt("mode", 4))
           } else null
           Primitive(

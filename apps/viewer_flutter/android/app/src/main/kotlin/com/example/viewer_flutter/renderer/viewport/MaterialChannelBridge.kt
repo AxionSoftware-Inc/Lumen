@@ -87,6 +87,7 @@ internal class MaterialChannelBridge(
           result.success(id?.let { host.applyMaterialChange(it, call.argument<String>("preset"), settings) })
         }
         "cancelPreview" -> {
+          host.touchController.bumpPickGeneration()
           host.cancelMaterialPreview()
           result.success(null)
         }
@@ -100,15 +101,14 @@ internal class MaterialChannelBridge(
             host.cancelMaterialPreview()
             result.success(null)
           } else {
-            host.touchController.pickMaterial(
+            val previewResult = host.touchController.previewMaterialAt(
               (x * host.viewportWidth).toInt(),
               (y * host.viewportHeight).toInt(),
-              cancelled = { result.success(null) },
-            ) { selection ->
-              val id = selection?.get("id") as? Int
-              result.success(id?.let { host.previewMaterialChange(it, preset) }
-                ?: run { host.cancelMaterialPreview(); null })
+            ) { id -> host.previewMaterialChange(id, preset) }
+            if (previewResult == null) {
+              host.cancelMaterialPreview()
             }
+            result.success(previewResult)
           }
         }
         "drop" -> {
@@ -120,14 +120,12 @@ internal class MaterialChannelBridge(
           ) {
             result.success(null)
           } else {
-            host.touchController.pickMaterial(
-              (x * host.viewportWidth).toInt(),
-              (y * host.viewportHeight).toInt(),
-              cancelled = { result.success(null) },
-            ) { selection ->
-              val id = selection?.get("id") as? Int
-              result.success(id?.let { host.applyMaterialChange(it, preset) })
-            }
+            host.touchController.dropMaterialAt(
+              x = (x * host.viewportWidth).toInt(),
+              y = (y * host.viewportHeight).toInt(),
+              applyDrop = { id -> host.applyMaterialChange(id, preset) },
+              completed = { applied -> result.success(applied) },
+            )
           }
         }
         else -> result.notImplemented()

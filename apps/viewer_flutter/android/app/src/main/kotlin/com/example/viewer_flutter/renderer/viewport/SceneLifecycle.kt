@@ -74,10 +74,10 @@ internal class SceneLifecycle(
           if (!isDisposed() && !LumenMaterialCache.hasUrgentWaiter()) {
             VisualizationTeleportMarker.prewarmShaders(featureLevel)
           }
+          if (!isDisposed() && !LumenMaterialCache.hasUrgentWaiter()) {
+            ViewportMaterial.prewarmShaders(featureLevel)
+          }
           if (isExterior) {
-            if (!isDisposed() && !LumenMaterialCache.hasUrgentWaiter()) {
-              ViewportMaterial.prewarmShaders(featureLevel)
-            }
             if (!isDisposed() && !LumenMaterialCache.hasUrgentWaiter()) {
               VisualizationAutoFacade.prewarmShaders(featureLevel)
             }

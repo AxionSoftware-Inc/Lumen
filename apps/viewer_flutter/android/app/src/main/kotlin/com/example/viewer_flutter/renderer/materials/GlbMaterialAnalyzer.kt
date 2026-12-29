@@ -181,13 +181,23 @@ internal object GlbMaterialAnalyzer {
     if (rates.isEmpty()) return null
     rates.sort()
     val medianRate = rates[rates.size / 2]
-    if (medianRate < 0.002f) return VisualizationGlbMaterials.UvDensity(0f, 0f)
+    if (medianRate < 0.002f) return VisualizationGlbMaterials.UvDensity(0f, 0f, conformal = false)
     val aspect = if (aspects.isNotEmpty()) {
       aspects.sort()
       aspects[aspects.size / 2]
     } else 1f
+    val p25 = rates[rates.size / 4]
+    val p75 = rates[(rates.size * 3) / 4]
+    val conformal = medianRate in 0.025f..60f &&
+      p25 > 1e-4f &&
+      (p75 / p25) <= 2.35f &&
+      aspect in 0.40f..2.50f
     val rootAspect = sqrt(aspect)
-    return VisualizationGlbMaterials.UvDensity(medianRate * rootAspect, medianRate / rootAspect)
+    return VisualizationGlbMaterials.UvDensity(
+      uvPerMeterU = medianRate * rootAspect,
+      uvPerMeterV = medianRate / rootAspect,
+      conformal = conformal,
+    )
   }
 
   fun triangleDepth(a: FloatArray, b: FloatArray, c: FloatArray, o: FloatArray, d: FloatArray): Float? {

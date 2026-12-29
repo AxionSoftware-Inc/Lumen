@@ -179,7 +179,7 @@ internal class VisualizationSampleView(
       onCancelSettle = { frameScheduler.cancelSettle() },
       onApplyCameraNow = ::applyCamera,
       onRequestPickRender = { frameScheduler.ensureMinSettleFrames(3); frameScheduler.requestRender() },
-      onMaterialPicked = { selection -> channelBridge.publishMaterialSelection(selection) },
+      onMaterialPicked = { selection -> frameScheduler.ensureMinSettleFrames(3); frameScheduler.requestRender(); channelBridge.publishMaterialSelection(selection) },
       onTeleportRequested = { tx, my, tz, radius -> teleportMarker.show(tx, my, tz, radius); frameScheduler.requestRender() },
       onModelDragDelta = { dx, dz ->
         modelTransformStore.applyDragDelta(dx, dz, ::applyModelTransform)

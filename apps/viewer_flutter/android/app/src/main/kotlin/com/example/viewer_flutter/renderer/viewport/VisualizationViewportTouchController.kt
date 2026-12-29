@@ -1,6 +1,7 @@
 package com.example.viewer_flutter.renderer.viewport
 
 import android.content.Context
+import android.opengl.Matrix
 import android.os.Handler
 import android.os.Looper
 import android.view.HapticFeedbackConstants
@@ -10,6 +11,7 @@ import com.example.viewer_flutter.renderer.contracts.VisualizationCameraPose
 import com.example.viewer_flutter.renderer.geometry.TexturedGltfAsset
 import com.google.android.filament.Camera
 import com.google.android.filament.View
+import kotlin.math.abs
 import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
@@ -193,13 +195,58 @@ internal class VisualizationViewportTouchController(
     cameraRig.control.materialMode = enabled
     view.isTransparentPickingEnabled = enabled
     pickGeneration++
+    sampleProvider()?.setMaterialMode(enabled)
+    onRequestPickRender()
   }
 
   fun canDropMaterialPick(): Boolean = cameraRig.control.materialMode
 
+  private fun computeCameraRay(
+    x: Int,
+    y: Int,
+    viewportWidth: Int,
+    viewportHeight: Int,
+    model: FloatArray,
+    rayOut: FloatArray,
+  ) {
+    val projDouble = camera.getProjectionMatrix(DoubleArray(16))
+    val projFloat = FloatArray(16) { projDouble[it].toFloat() }
+    val invProj = FloatArray(16)
+    if (Matrix.invertM(invProj, 0, projFloat, 0)) {
+      val shift = camera.getShift(DoubleArray(2))
+      val scaling = camera.getScaling(DoubleArray(4))
+      val sx = scaling[0].toFloat().let { if (abs(it) > 1e-5f) it else 1f }
+      val sy = scaling[1].toFloat().let { if (abs(it) > 1e-5f) it else 1f }
+      // Filament FCamera stores mShiftCS = shift * 2.0 and omits shift/scaling from getProjectionMatrix().
+      val ndcX = (((2f * (x + 0.5f) / viewportWidth.toFloat()) - 1f) - 2f * shift[0].toFloat()) / sx
+      val ndcY = ((1f - (2f * (y + 0.5f) / viewportHeight.toFloat())) - 2f * shift[1].toFloat()) / sy
+      val camVec = FloatArray(4)
+      Matrix.multiplyMV(camVec, 0, invProj, 0, floatArrayOf(ndcX, ndcY, 0.5f, 1f), 0)
+      if (abs(camVec[3]) > 1e-6f && abs(camVec[2]) > 1e-6f) {
+        val invW = 1f / camVec[3]
+        val vx = camVec[0] * invW
+        val vy = camVec[1] * invW
+        val vz = camVec[2] * invW
+        val scale = -1f / vz
+        val cx = vx * scale
+        val cy = vy * scale
+        val cz = -1f
+        for (axis in 0..2) {
+          rayOut[axis] = model[axis] * cx + model[4 + axis] * cy + model[8 + axis] * cz
+        }
+        return
+      }
+    }
+    val fov = tan(Math.toRadians(cameraRig.fovDegrees * 0.5)).toFloat()
+    val horizontal = (2f * (x + 0.5f) - viewportWidth) / viewportHeight * fov
+    val vertical = (viewportHeight - 2f * (y + 0.5f)) / viewportHeight * fov
+    for (axis in 0..2) rayOut[axis] = model[axis] * horizontal + model[4 + axis] * vertical - model[8 + axis]
+  }
+
   fun pickMaterial(
     x: Int,
     y: Int,
+    updateSelection: Boolean = true,
     cancelled: () -> Unit = {},
     selected: (Map<String, Any>?) -> Unit,
   ) {
@@ -212,11 +259,16 @@ internal class VisualizationViewportTouchController(
     onApplyCameraNow()
     val model = camera.getModelMatrix(FloatArray(16))
     val origin = floatArrayOf(model[12], model[13], model[14], 1f)
-    val fov = tan(Math.toRadians(cameraRig.fovDegrees * 0.5)).toFloat()
-    val horizontal = (2f * (x + 0.5f) - viewportWidth) / viewportHeight * fov
-    val vertical = (viewportHeight - 2f * (y + 0.5f)) / viewportHeight * fov
     val ray = FloatArray(4)
-    for (axis in 0..2) ray[axis] = model[axis] * horizontal + model[4 + axis] * vertical - model[8 + axis]
+    computeCameraRay(x, y, viewportWidth, viewportHeight, model, ray)
+    // Synchronous CPU raycast bypasses ShadowProxy renderables and avoids GPU readback stalls.
+    asset.selectMaterialAtRay(origin, ray, updateSelection = updateSelection)?.let { hitSelection ->
+      bumpPickGeneration()
+      onRequestPickRender()
+      selected(hitSelection)
+      return
+    }
+
     val near = camera.near
     val generation = ++pickGeneration
     view.pick(x, viewportHeight - 1 - y, pickHandler) { hit ->
@@ -225,9 +277,42 @@ internal class VisualizationViewportTouchController(
         return@pick
       }
       val depth = if (hit.depth > 0f) near / hit.depth else Float.POSITIVE_INFINITY
-      selected(asset.selectMaterial(hit.renderable, origin, ray, depth))
+      selected(asset.selectMaterial(hit.renderable, origin, ray, depth, updateSelection = updateSelection))
     }
     onRequestPickRender()
+  }
+
+  fun previewMaterialAt(x: Int, y: Int, applyPreview: (Int) -> Map<String, Any>?): Map<String, Any>? {
+    val asset = sampleProvider()?.takeUnless { it.isLoading } ?: return null
+    val (viewportWidth, viewportHeight) = viewportSizeProvider()
+    if (!hasSwapChain() || !canDropMaterialPick() || x !in 0 until viewportWidth || y !in 0 until viewportHeight) {
+      return null
+    }
+    onApplyCameraNow()
+    val model = camera.getModelMatrix(FloatArray(16))
+    val origin = floatArrayOf(model[12], model[13], model[14], 1f)
+    val ray = FloatArray(4)
+    computeCameraRay(x, y, viewportWidth, viewportHeight, model, ray)
+    val selection = asset.selectMaterialAtRay(origin, ray, updateSelection = false) ?: return null
+    val id = selection["id"] as? Int ?: return null
+    return applyPreview(id)
+  }
+
+  fun dropMaterialAt(
+    x: Int,
+    y: Int,
+    applyDrop: (Int) -> Map<String, Any>?,
+    completed: (Map<String, Any>?) -> Unit,
+  ) {
+    pickMaterial(
+      x = x,
+      y = y,
+      updateSelection = false,
+      cancelled = { completed(null) },
+    ) { selection ->
+      val id = selection?.get("id") as? Int
+      completed(id?.let(applyDrop))
+    }
   }
 
   private fun pickLibrarySurface(x: Int, y: Int) {

@@ -225,7 +225,20 @@ internal class TexturedGltfAsset private constructor(
       enhanced += materialEnhancement.enhance(asset, layout, isExterior)
       if (layout != null) {
         materialEditor = VisualizationMaterialEditor(
-          engine, asset, layout, materialLibrary, materialPreferences, modelKey, shadowCasters, importedNames, enhanced,
+          engine = engine,
+          asset = asset,
+          layout = layout,
+          library = materialLibrary,
+          preferences = materialPreferences,
+          modelKey = modelKey,
+          shadowCasters = shadowCasters,
+          importedNames = importedNames,
+          enhanced = enhanced,
+          isEntityVisible = { entity ->
+            val floor = buildingExplorer?.floorForEntity(entity)
+            val selected = buildingExplorer?.selectedFloorIndex
+            floor == null || selected == null || floor <= selected
+          },
         )
       }
       refreshAnimatedWater()
@@ -269,6 +282,10 @@ internal class TexturedGltfAsset private constructor(
           sharedTexPool = sharedTexPool,
           onApplyChunkMaterials = { chunkAsset, chunkLayout ->
             upgradeSurfaceAndOptics(chunkAsset, chunkLayout, officeExterior = false)
+            materialEditor?.registerAsset(chunkAsset, applySaved = true)
+          },
+          onChunkEvicted = { chunkAsset ->
+            materialEditor?.unregisterAsset(chunkAsset)
           },
           onChunkReady = { onStreamingChunkReady?.invoke() },
         )
@@ -388,8 +405,26 @@ internal class TexturedGltfAsset private constructor(
     )
   }
 
-  fun selectMaterial(entity: Int, origin: FloatArray, direction: FloatArray, depth: Float): Map<String, Any>? =
-    materialEditor?.select(entity, origin, direction, depth)
+  fun selectMaterialAtRay(
+    origin: FloatArray,
+    direction: FloatArray,
+    updateSelection: Boolean = true,
+  ): Map<String, Any>? = materialEditor?.selectAtRay(origin, direction, updateSelection)
+
+  fun selectMaterial(
+    entity: Int,
+    origin: FloatArray,
+    direction: FloatArray,
+    depth: Float,
+    updateSelection: Boolean = true,
+  ): Map<String, Any>? {
+    val resolvedEntity = shadowProxy.sourceForProxy(entity) ?: entity
+    return materialEditor?.select(resolvedEntity, origin, direction, depth, updateSelection)
+  }
+
+  fun setMaterialMode(enabled: Boolean) {
+    materialEditor?.setMaterialMode(enabled)
+  }
 
   fun setLampIntensity(scale: Float) = autoInterior.setLampIntensity(scale)
 

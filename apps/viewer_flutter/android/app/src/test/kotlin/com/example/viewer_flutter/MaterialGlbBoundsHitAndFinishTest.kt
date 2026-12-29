@@ -6,8 +6,10 @@ import com.example.viewer_flutter.renderer.materials.VisualizationGlbMaterials
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class MaterialGlbBoundsHitAndFinishTest {
@@ -91,5 +93,74 @@ class MaterialGlbBoundsHitAndFinishTest {
     assertEquals(0.35f, sanitized.wear, 1e-6f)
     assertEquals(1f, sanitized.dirt, 1e-6f)
     assertEquals(sanitized, MaterialFinish.from(4.0, 1.0, -0.4, 0.35, 1.0))
+  }
+
+  @Test
+  fun uvDensityDetectsConformalVsSkewedAndMaxTEarlyOutWorks() {
+    val packer = GlbBinaryPacker()
+    val norm = floatArrayOf(0f, 0f, 1f, 0f, 0f, 1f, 0f, 0f, 1f)
+    val uniqueSrc = intArrayOf(0, 1, 2)
+    val idx = intArrayOf(0, 1, 2)
+
+    // 1x1m triangle with conformal 1 UV/m coordinates
+    val conformalPrim = packer.packMeshPrimitive(
+      floatArrayOf(0f, 0f, 0f, 1f, 0f, 0f, 0f, 1f, 0f),
+      norm,
+      floatArrayOf(0f, 0f, 1f, 0f, 0f, 1f),
+      uniqueSrc,
+      3,
+      idx,
+      3,
+      0,
+    )
+    // 1x1m triangle with heavily skewed UVs (aspect 160:1)
+    val skewedPrim = packer.packMeshPrimitive(
+      floatArrayOf(5f, 0f, 0f, 6f, 0f, 0f, 5f, 1f, 0f),
+      norm,
+      floatArrayOf(0f, 0f, 8f, 0f, 0f, 0.05f),
+      uniqueSrc,
+      3,
+      idx,
+      3,
+      1,
+    )
+
+    val meshes = JSONArray().put(
+      JSONObject()
+        .put("name", "FurnitureMesh")
+        .put("primitives", JSONArray().put(conformalPrim).put(skewedPrim)),
+    )
+    val nodes = JSONArray().put(
+      JSONObject().put("name", "ChairNode").put("mesh", 0),
+    )
+    val materials = JSONArray()
+      .put(JSONObject().put("name", "SeatFabric"))
+      .put(JSONObject().put("name", "\"StretchWall\""))
+    val root = JSONObject()
+      .put("asset", JSONObject().put("version", "2.0"))
+      .put("materials", materials)
+
+    val glb = packer.finalizeGlb(root, meshes, nodes, JSONArray().put(0))
+    val layout = VisualizationGlbMaterials.read(glb)!!
+    val primitives = layout.primitives("ChairNode", listOf("SeatFabric", "\"StretchWall\""))!!
+
+    val confDensity = primitives[0].uvDensity
+    assertNotNull(confDensity)
+    assertTrue(confDensity!!.conformal)
+    assertEquals(1.0f, confDensity.uvPerMeterU, 1e-3f)
+    assertEquals(1.0f, confDensity.uvPerMeterV, 1e-3f)
+
+    val skewDensity = primitives[1].uvDensity
+    assertNotNull(skewDensity)
+    assertFalse(skewDensity!!.conformal)
+
+    assertEquals(0, layout.materialId("SeatFabric"))
+    assertEquals(1, layout.materialId("StretchWall"))
+
+    val rayOrigin = floatArrayOf(0.25f, 0.25f, 2.0f, 1.0f)
+    val rayDir = floatArrayOf(0f, 0f, -1.0f, 0.0f)
+    assertNull(layout.hit(primitives[0], rayOrigin, rayDir, Float.POSITIVE_INFINITY, maxT = 1.5f))
+    val hit = layout.hit(primitives[0], rayOrigin, rayDir, Float.POSITIVE_INFINITY, maxT = 2.5f)
+    assertEquals(2.0f, hit!!, 1e-4f)
   }
 }

@@ -58,14 +58,14 @@ internal enum class ViewportMaterial(
   override val textureMeters: Float? = null,
   override val tuning: MaterialTuning = MaterialTuning(),
 ) : MaterialDefinition {
-  OAK("oak", "Eman", 0xa8794c, 1f, 0.43f, textureMeters = 1.2f,
+  OAK("oak", "Eman", 0xa8794c, 1f, 0.43f, textureMeters = 0.68f,
     tuning = MaterialTuning(profile = 1f, variation = .72f, wear = .18f, dirt = .12f)),
   WALNUT("walnut", "Yong‘oq yog‘ochi", 0x704127, 1f, 0.34f,
     tuning = MaterialTuning(reflectance = 0.42f, clearCoat = 0.10f, profile = 1f,
       variation = .86f, wear = .22f, dirt = .16f)),
-  CONCRETE("concrete", "Beton", 0xacadab, 0f, 0.82f, textureMeters = 1.805f,
+  CONCRETE("concrete", "Beton", 0xacadab, 0f, 0.82f, textureMeters = 1.10f,
     tuning = MaterialTuning(profile = 7f, variation = .42f, wear = .30f, dirt = .24f)),
-  LIMESTONE("limestone", "Tosh plitka", 0xc5b497, 2f, 0.64f, textureMeters = 3.17f,
+  LIMESTONE("limestone", "Tosh plitka", 0xc5b497, 2f, 0.64f, textureMeters = 0.85f,
     tuning = MaterialTuning(profile = 2f, variation = .56f, wear = .18f, dirt = .12f)),
   MARBLE("marble", "Oq marmar", 0xd9d5ca, 2f, 0.22f,
     tuning = MaterialTuning(reflectance = 0.48f, clearCoat = 0.08f, profile = 2f,
@@ -74,11 +74,11 @@ internal enum class ViewportMaterial(
     tuning = MaterialTuning(profile = 2f, variation = .62f, wear = .22f, dirt = .18f)),
   PLASTER("plaster", "Ohak suvoq", 0xd8d0c2, 0f, 0.92f,
     tuning = MaterialTuning(profile = 7f, variation = .36f, wear = .34f, dirt = .22f)),
-  CERAMIC("ceramic", "Keramika", 0xdedfd9, 3f, 0.23f, textureMeters = 2f,
+  CERAMIC("ceramic", "Keramika", 0xdedfd9, 3f, 0.23f, textureMeters = 0.72f,
     tuning = MaterialTuning(profile = 6f, variation = .5f, wear = .12f, dirt = .08f)),
-  ASPHALT("asphalt", "Asfalt", 0x49484a, 0f, 0.83f, textureMeters = 2.05f,
+  ASPHALT("asphalt", "Asfalt", 0x49484a, 0f, 0.83f, textureMeters = 1.20f,
     tuning = MaterialTuning(profile = 7f, variation = .28f, wear = .42f, dirt = .30f)),
-  BRICK("brick", "G‘isht", 0x9a523a, 2f, 0.80f, textureMeters = 3f,
+  BRICK("brick", "G‘isht", 0x9a523a, 2f, 0.80f, textureMeters = 1.15f,
     tuning = MaterialTuning(profile = 2f, variation = .72f, wear = .28f, dirt = .20f)),
   STEEL("steel", "Po‘lat", 0xcfd6dc, 4f, 0.34f, 0.72f,
     tuning = MaterialTuning(profile = 3f, variation = .62f, wear = .16f, dirt = .12f)),
@@ -391,16 +391,15 @@ internal enum class ViewportMaterial(
     internal const val MAX_BUNDLED_NORMAL_DIM = 512
 
     fun prewarmShaders(featureLevel: Engine.FeatureLevel) {
-      LumenMaterialCache.prewarmBytes(
-        name = "LumenScannedPbr",
-        featureLevel = featureLevel,
-        signature = "scanned|ds=1|aa=0|t04|opt=PERF|$SCANNED_SHADER",
-      ) { buildLibraryPackage(scanned = true, featureLevel = it) }
-      LumenMaterialCache.prewarmBytes(
-        name = "LumenArchitecturalPbr",
-        featureLevel = featureLevel,
-        signature = "proc|ds=1|aa=0|opt=PERF|$PBR_SHADER",
-      ) { buildLibraryPackage(scanned = false, featureLevel = it) }
+      for (useUv0 in listOf(false, true)) {
+        for (scanned in listOf(true, false)) {
+          LumenMaterialCache.prewarmBytes(
+            name = shaderName(scanned, useUv0, noTangents = false),
+            featureLevel = featureLevel,
+            signature = shaderSignature(scanned, useUv0, noTangents = false),
+          ) { buildLibraryPackage(scanned = scanned, useUv0 = useUv0, noTangents = false, featureLevel = it) }
+        }
+      }
     }
 
     fun prewarmBundledEtc2(openAsset: (String) -> InputStream, presets: List<ViewportMaterial>) {
@@ -466,9 +465,24 @@ internal enum class ViewportMaterial(
       }
     }
 
-    internal fun buildLibraryPackage(scanned: Boolean, featureLevel: Engine.FeatureLevel): MaterialPackage {
-      val builder = MaterialBuilder().name(if (scanned) "LumenScannedPbr" else "LumenArchitecturalPbr")
-        .shading(MaterialBuilder.Shading.LIT)
+    internal fun shaderName(scanned: Boolean, useUv0: Boolean, noTangents: Boolean): String = buildString {
+      append(if (scanned) "LumenScanned" else "LumenArchitectural")
+      if (useUv0) append("Uv")
+      if (noTangents) append("Untangented")
+      append("Pbr")
+    }
+
+    internal fun shaderSignature(scanned: Boolean, useUv0: Boolean, noTangents: Boolean): String =
+      "${if (scanned) "scanned" else "proc"}|uv=$useUv0|nt=$noTangents|ds=1|aa=0|v09|opt=PERF|${buildLibraryShader(scanned, useUv0, noTangents)}"
+
+    internal fun buildLibraryPackage(
+      scanned: Boolean,
+      useUv0: Boolean = false,
+      noTangents: Boolean = false,
+      featureLevel: Engine.FeatureLevel,
+    ): MaterialPackage {
+      val builder = MaterialBuilder().name(shaderName(scanned, useUv0, noTangents))
+        .shading(if (noTangents) MaterialBuilder.Shading.UNLIT else MaterialBuilder.Shading.LIT)
         .doubleSided(true)
         .specularAntiAliasing(false)
         .platform(MaterialBuilder.Platform.MOBILE)
@@ -476,6 +490,12 @@ internal enum class ViewportMaterial(
         .optimization(MaterialBuilder.Optimization.PERFORMANCE)
         .uniformParameter(MaterialBuilder.UniformType.FLOAT3, "finish")
         .uniformParameter(MaterialBuilder.UniformType.FLOAT4, "preview")
+        .uniformParameter(MaterialBuilder.UniformType.FLOAT4, "waveOrigin")
+        .uniformParameter(MaterialBuilder.UniformType.FLOAT2, "highlight")
+        .uniformParameter(MaterialBuilder.UniformType.FLOAT4, "uvScale")
+      if (useUv0) {
+        builder.require(MaterialBuilder.VertexAttribute.UV0)
+      }
       if (scanned) {
         for (map in listOf("colorMap", "normalMap", "armMap")) {
           builder.samplerParameter(
@@ -493,7 +513,7 @@ internal enum class ViewportMaterial(
           .uniformParameter(MaterialBuilder.UniformType.FLOAT4, "materialTuning")
           .uniformParameter(MaterialBuilder.UniformType.FLOAT4, "procedural")
       }
-      return builder.material(if (scanned) SCANNED_SHADER else PBR_SHADER).build(featureLevel)
+      return builder.material(buildLibraryShader(scanned, useUv0, noTangents)).build(featureLevel)
     }
   }
 }
@@ -584,8 +604,8 @@ internal class VisualizationMaterialLibrary(
   private val preferences: SharedPreferences? = null,
 ) {
   init { ViewportMaterial.loadCustomMaterials(preferences) }
-  private var material: Material? = null
-  private var scannedMaterial: Material? = null
+  private data class ShaderKey(val scanned: Boolean, val useUv0: Boolean, val noTangents: Boolean)
+  private val compiledMaterials = mutableMapOf<ShaderKey, Material>()
   private data class TextureSet(val color: Texture, val normal: Texture, val arm: Texture)
   private val packs = mutableMapOf<ViewportMaterial, TextureSet>()
   private val defaults = mutableMapOf<MaterialDefinition, MaterialInstance>()
@@ -594,11 +614,18 @@ internal class VisualizationMaterialLibrary(
     TextureSampler.MinFilter.LINEAR_MIPMAP_LINEAR, TextureSampler.MagFilter.LINEAR, TextureSampler.WrapMode.REPEAT,
   ).apply { anisotropy = 2f }
 
-  fun instance(preset: MaterialDefinition, finish: MaterialFinish): MaterialInstance? {
+  fun instance(
+    preset: MaterialDefinition,
+    finish: MaterialFinish,
+    uvScale: Pair<Float, Float>? = null,
+    useUv0: Boolean = false,
+    noTangents: Boolean = false,
+  ): MaterialInstance? {
     preset.optical?.let { return optics.instance(it) }
-    if (finish == MaterialFinish()) defaults[preset]?.let { return it }
-    return createInstance(preset, finish)?.also {
-      if (finish == MaterialFinish()) defaults[preset] = it
+    val canShareDefault = finish == MaterialFinish() && !useUv0 && !noTangents && uvScale == null
+    if (canShareDefault) defaults[preset]?.let { return it }
+    return createInstance(preset, finish, uvScale, useUv0, noTangents)?.also {
+      if (canShareDefault) defaults[preset] = it
     }
   }
 
@@ -606,11 +633,28 @@ internal class VisualizationMaterialLibrary(
     if (preset.optical == null && defaults[preset] !== instance) engine.destroyMaterialInstance(instance)
   }
 
-  fun previewInstance(preset: MaterialDefinition, finish: MaterialFinish): MaterialInstance? {
+  fun previewInstance(
+    preset: MaterialDefinition,
+    finish: MaterialFinish,
+    uvScale: Pair<Float, Float>? = null,
+    useUv0: Boolean = false,
+    noTangents: Boolean = false,
+  ): MaterialInstance? {
     // Preview instances must never be shared with an already-rendered surface:
-    // the reveal animation changes a uniform every frame.
+    // hover highlight or reveal animation changes uniforms independently.
     if (preset.optical != null) return instance(preset, finish)
-    return createInstance(preset, finish)
+    return createInstance(preset, finish, uvScale, useUv0, noTangents)
+  }
+
+  fun cloneOwned(
+    preset: MaterialDefinition,
+    finish: MaterialFinish,
+    uvScale: Pair<Float, Float>? = null,
+    useUv0: Boolean = false,
+    noTangents: Boolean = false,
+  ): MaterialInstance? {
+    preset.optical?.let { return optics.instance(it) }
+    return createInstance(preset, finish, uvScale, useUv0, noTangents)
   }
 
   fun releasePreview(instance: MaterialInstance, preset: MaterialDefinition) {
@@ -619,6 +663,9 @@ internal class VisualizationMaterialLibrary(
 
   fun isSharedDefault(instance: MaterialInstance, preset: MaterialDefinition): Boolean =
     defaults[preset] === instance
+
+  fun isSharedAnyDefault(instance: MaterialInstance): Boolean =
+    defaults.values.any { it === instance }
 
   fun updateFinish(instance: MaterialInstance, preset: MaterialDefinition, finish: MaterialFinish) {
     if (preset.optical != null) return
@@ -634,19 +681,92 @@ internal class VisualizationMaterialLibrary(
     instance.setFinish(finish)
   }
 
-  fun setPreview(instance: MaterialInstance, progress: Float, seed: Float, active: Boolean) {
-    if (instance.material.hasParameter("preview")) {
+  fun setWave(
+    instance: MaterialInstance,
+    progress: Float,
+    focusRadius: Float,
+    maxRadius: Float,
+    origin: FloatArray?,
+    active: Boolean,
+  ) {
+    val mat = instance.material
+    if (mat.hasParameter("preview")) {
       instance.setParameter(
-        "preview", progress.coerceIn(0f, 1f), seed, if (active) 1f else 0f, 0f,
+        "preview",
+        progress.coerceIn(0f, 1f),
+        0.16f,
+        if (active) 1f else 0f,
+        maxRadius.coerceAtLeast(0.4f),
       )
+    }
+    if (active && origin != null && mat.hasParameter("waveOrigin")) {
+      instance.setParameter("waveOrigin", origin[0], origin[1], origin[2], focusRadius.coerceAtLeast(0.45f))
     }
   }
 
-  private fun createInstance(preset: MaterialDefinition, finish: MaterialFinish): MaterialInstance? {
-    if (preset is ViewportMaterial && preset.textureMeters != null && openAsset != null) {
-      scannedInstance(preset, finish)?.let { return it }
+  fun setHighlight(
+    instance: MaterialInstance,
+    strength: Float,
+    pulse: Float,
+    baseDesc: VisualizationGlbMaterials.Description?,
+  ) {
+    val s = strength.coerceIn(0f, 1f)
+    val p = pulse.coerceIn(0f, 1f)
+    val mat = instance.material
+    if (mat.hasParameter("highlight")) {
+      instance.setParameter("highlight", s, p)
+      return
     }
-    val surface = material ?: compile(scanned = false)?.also { material = it } ?: return null
+    if (mat.hasParameter("emissiveFactor")) {
+      val er = baseDesc?.emissiveR ?: 0f
+      val eg = baseDesc?.emissiveG ?: 0f
+      val eb = baseDesc?.emissiveB ?: 0f
+      if (s > 0.001f) {
+        val factor = (0.012f + 0.055f * p) * s
+        instance.setParameter(
+          "emissiveFactor",
+          er + 0.18f * factor,
+          eg + 0.92f * factor,
+          eb + 0.78f * factor,
+        )
+      } else {
+        instance.setParameter("emissiveFactor", er, eg, eb)
+      }
+      return
+    }
+    if (mat.hasParameter("baseColorFactor") && baseDesc != null && !baseDesc.hasColorMap) {
+      if (s > 0.001f) {
+        val blend = (0.08f + 0.16f * p) * s
+        instance.setParameter(
+          "baseColorFactor",
+          baseDesc.baseColorR + (0.22f - baseDesc.baseColorR) * blend,
+          baseDesc.baseColorG + (0.92f - baseDesc.baseColorG) * blend,
+          baseDesc.baseColorB + (0.78f - baseDesc.baseColorB) * blend,
+          baseDesc.baseColorA,
+        )
+      } else {
+        instance.setParameter(
+          "baseColorFactor",
+          baseDesc.baseColorR,
+          baseDesc.baseColorG,
+          baseDesc.baseColorB,
+          baseDesc.baseColorA,
+        )
+      }
+    }
+  }
+
+  private fun createInstance(
+    preset: MaterialDefinition,
+    finish: MaterialFinish,
+    uvScale: Pair<Float, Float>? = null,
+    useUv0: Boolean = false,
+    noTangents: Boolean = false,
+  ): MaterialInstance? {
+    if (preset is ViewportMaterial && preset.textureMeters != null && openAsset != null) {
+      scannedInstance(preset, finish, uvScale, useUv0, noTangents)?.let { return it }
+    }
+    val surface = compile(scanned = false, useUv0 = useUv0, noTangents = noTangents) ?: return null
     fun linear(shift: Int): Float {
       val value = ((preset.swatch shr shift) and 0xff) / 255f
       return if (value <= 0.04045f) value / 12.92f else ((value + 0.055f) / 1.055f).pow(2.4f)
@@ -670,15 +790,18 @@ internal class VisualizationMaterialLibrary(
         (preset.tuning.wear + finish.wear).coerceIn(0f, 1f),
         (preset.tuning.dirt + finish.dirt).coerceIn(0f, 1f),
       )
-      setParameter("preview", 1f, 0f, 0f, 0f)
+      setParameter("preview", 1f, 0f, 0f, 1f)
+      setParameter("waveOrigin", 0f, 0f, 0f, 0f)
+      setParameter("highlight", 0f, 0f)
+      setParameter("uvScale", uvScale?.first ?: 1f, uvScale?.second ?: 1f, 1f, 0f)
       setFinish(finish)
     }
   }
 
   fun destroy() {
     defaults.values.forEach(engine::destroyMaterialInstance)
-    material?.let(engine::destroyMaterial)
-    scannedMaterial?.let(engine::destroyMaterial)
+    compiledMaterials.values.forEach(engine::destroyMaterial)
+    compiledMaterials.clear()
     for (pack in packs.values) {
       engine.destroyTexture(pack.color)
       engine.destroyTexture(pack.normal)
@@ -690,15 +813,24 @@ internal class VisualizationMaterialLibrary(
     setParameter("finish", finish.scale, finish.relief, finish.roughness)
   }
 
-  private fun scannedInstance(preset: ViewportMaterial, finish: MaterialFinish): MaterialInstance? {
-    val surface = scannedMaterial ?: compile(scanned = true)?.also { scannedMaterial = it } ?: return null
+  private fun scannedInstance(
+    preset: ViewportMaterial,
+    finish: MaterialFinish,
+    uvScale: Pair<Float, Float>? = null,
+    useUv0: Boolean = false,
+    noTangents: Boolean = false,
+  ): MaterialInstance? {
+    val surface = compile(scanned = true, useUv0 = useUv0, noTangents = noTangents) ?: return null
     val pack = packs[preset] ?: loadPack(preset)?.also { packs[preset] = it } ?: return null
     return surface.createInstance(preset.id).apply {
       setParameter("colorMap", pack.color, sampler)
       setParameter("normalMap", pack.normal, sampler)
       setParameter("armMap", pack.arm, sampler)
       setParameter("meters", checkNotNull(preset.textureMeters))
-      setParameter("preview", 1f, 0f, 0f, 0f)
+      setParameter("preview", 1f, 0f, 0f, 1f)
+      setParameter("waveOrigin", 0f, 0f, 0f, 0f)
+      setParameter("highlight", 0f, 0f)
+      setParameter("uvScale", uvScale?.first ?: 1f, uvScale?.second ?: 1f, 1f, 0f)
       setFinish(finish)
     }
   }
@@ -786,113 +918,54 @@ internal class VisualizationMaterialLibrary(
     }
   }
 
-  private fun compile(scanned: Boolean): Material? {
-    val name = if (scanned) "LumenScannedPbr" else "LumenArchitecturalPbr"
-    val sig = if (scanned) "scanned|ds=1|aa=0|t04|opt=PERF|$SCANNED_SHADER" else "proc|ds=1|aa=0|opt=PERF|$PBR_SHADER"
+  private fun compile(scanned: Boolean, useUv0: Boolean, noTangents: Boolean): Material? {
+    val key = ShaderKey(scanned, useUv0, noTangents)
+    compiledMaterials[key]?.let { return it }
+    val name = ViewportMaterial.shaderName(scanned, useUv0, noTangents)
+    val sig = ViewportMaterial.shaderSignature(scanned, useUv0, noTangents)
     return LumenMaterialCache.getOrCompile(engine, name, sig) { fl ->
-      ViewportMaterial.buildLibraryPackage(scanned, fl)
-    }
+      ViewportMaterial.buildLibraryPackage(scanned, useUv0, noTangents, fl)
+    }?.also { compiledMaterials[key] = it }
   }
 }
 
-private const val SCANNED_SHADER = """
-  float previewReveal(out float edge) {
-    float previewOn = materialParams.preview.z;
-    float progress = materialParams.preview.x;
-    if (previewOn < 0.5 || progress >= 0.999) { edge = 0.0; return 1.0; }
+private const val WAVE_SHADER_FN = """
+  float surfaceWaveReveal(out float waveCrest, out float echoCrest) {
+    float mode = materialParams.preview.z;
+    float p = materialParams.preview.x;
+    if (mode < 0.5 || p >= 0.999) {
+      waveCrest = 0.0;
+      echoCrest = 0.0;
+      return 1.0;
+    }
     highp float3 wp = getUserWorldPosition();
-    float field = fract(dot(wp, float3(0.173, 0.127, 0.219)) + materialParams.preview.y);
-    float reveal = 1.0 - smoothstep(progress - 0.18, progress + 0.025, field);
-    edge = exp(-abs(field - progress) * 30.0) * (1.0 - smoothstep(0.84, 1.0, progress));
+    highp float focusR = max(materialParams.waveOrigin.w, 0.35);
+    highp float maxR = max(materialParams.preview.w, focusR);
+    float smoothP = p * p * (3.0 - 2.0 * p);
+    float earlySweep = smoothstep(0.0, 0.72, p);
+    float lateSweep = smoothstep(0.48, 1.0, p);
+    highp float front = focusR * 0.95 * earlySweep
+      + max(0.0, maxR * 1.08 - focusR * 0.95) * (lateSweep * lateSweep)
+      + 0.02 * smoothP;
+    highp float rawDist = length(wp - materialParams.waveOrigin.xyz);
+    float rippleAmp = min(front * 0.06, focusR * 0.022);
+    float organic = sin(wp.x * 6.5 + wp.y * 5.1 + wp.z * 6.9) * rippleAmp;
+    highp float dist = max(0.0, rawDist + organic);
+    float band = clamp(max(focusR * 0.16, 0.055), 0.055, 0.32);
+    float signedDist = dist - front;
+    float reveal = 1.0 - smoothstep(-band * 0.35, band * 0.38, signedDist);
+    float nFront = signedDist / band;
+    waveCrest = exp(-nFront * nFront * 5.2);
+    float nEcho = (signedDist + band * 1.15) / (band * 0.85);
+    echoCrest = exp(-nEcho * nEcho * 4.5) * 0.55;
+    float tailFade = 1.0 - smoothstep(0.86, 1.0, p);
+    waveCrest *= tailFade;
+    echoCrest *= tailFade;
     return reveal;
-  }
-  float2 normalSlope(float3 normalSample) {
-    float3 n = normalSample * 2.0 - 1.0;
-    // Preserve the average slope of distant detail instead of normalizing the mip texel first.
-    return n.xy / max(n.z, 0.35) * materialParams.finish.y;
-  }
-  void samplePlane(highp float2 uv, highp float2 dx, highp float2 dy,
-                   out float3 color, out float3 arm, out float2 slope) {
-    color = textureGrad(materialParams_colorMap, uv, dx, dy).rgb;
-    arm = textureGrad(materialParams_armMap, uv, dx, dy).rgb;
-    slope = normalSlope(textureGrad(materialParams_normalMap, uv, dx, dy).rgb);
-  }
-  void material(inout MaterialInputs material) {
-    highp float3 p = getUserWorldPosition() / (materialParams.meters * materialParams.finish.x);
-    highp float3 dx = dFdx(p);
-    highp float3 dy = dFdy(p);
-    float3 n = getWorldGeometricNormalVector();
-    float3 w = pow(abs(n), float3(6.0));
-    // Skip planes with negligible weight so nearly-orthogonal walls stay on 1 triplet of fetches.
-    w = max(w - 0.04, float3(0.0));
-    w /= max(w.x + w.y + w.z, 0.0001);
-    float3 color = float3(0.0);
-    float3 arm = float3(0.0);
-    float3 slope = float3(0.0);
-    float3 c;
-    float3 a;
-    float2 s;
-    if (w.x > 0.0) {
-      float2 flip = float2(n.x > 0.0 ? -1.0 : 1.0, 1.0);
-      samplePlane(p.zy * flip, dx.zy * flip, dy.zy * flip, c, a, s);
-      color += c * w.x;
-      arm += a * w.x;
-      slope += float3(0.0, s.y, s.x * flip.x) * w.x;
-    }
-    if (w.y > 0.0) {
-      float2 flip = float2(n.y > 0.0 ? -1.0 : 1.0, 1.0);
-      samplePlane(p.xz * flip, dx.xz * flip, dy.xz * flip, c, a, s);
-      color += c * w.y;
-      arm += a * w.y;
-      slope += float3(s.x * flip.x, 0.0, s.y) * w.y;
-    }
-    if (w.z > 0.0) {
-      float2 flip = float2(n.z < 0.0 ? -1.0 : 1.0, 1.0);
-      samplePlane(p.xy * flip, dx.xy * flip, dy.xy * flip, c, a, s);
-      color += c * w.z;
-      arm += a * w.z;
-      slope += float3(s.x * flip.x, s.y, 0.0) * w.z;
-    }
-    float3x3 frame = getWorldTangentFrame();
-    // Multi-scale architectural weathering + subtle plaza stone joints so large surfaces
-    // never look like smooth uniform plastic from either close-up or aerial views.
-    highp float3 wp = getUserWorldPosition();
-    float macroA = sin(wp.x * 0.037 + sin(wp.z * 0.029)) * cos(wp.z * 0.033 - cos(wp.x * 0.023));
-    float macroB = sin(wp.x * 0.14 - wp.z * 0.11) * cos(wp.z * 0.13 + wp.x * 0.09);
-    float macro = 0.88 + 0.09 * macroA + 0.05 * macroB;
-    highp float2 slabUv = fract(wp.xz / 14.0);
-    highp float2 slabEdge = min(slabUv, 1.0 - slabUv);
-    highp float2 slabFw = fwidth(wp.xz / 14.0);
-    float slabFade = (1.0 - smoothstep(0.12, 0.45, max(slabFw.x, slabFw.y))) * smoothstep(0.65, 0.90, abs(n.y));
-    float slabSeam = (1.0 - smoothstep(0.008, 0.024 + max(slabFw.x, slabFw.y), min(slabEdge.x, slabEdge.y))) * slabFade;
-    float previewEdge;
-    float preview = previewReveal(previewEdge);
-    color = mix(color * 0.32 + float3(0.018, 0.055, 0.052), color, preview);
-
-    material.normal = normalize(float3(dot(slope * 1.45, frame[0]), dot(slope * 1.45, frame[1]), 1.0));
-    prepareMaterial(material);
-    material.baseColor = float4(color * macro * (1.0 - 0.14 * slabSeam), 1.0);
-    material.ambientOcclusion = arm.r * (1.0 - 0.25 * slabSeam);
-    // Matte architectural stone/concrete/asphalt finish (no glossy plastic sheen).
-    float baseRough = max(arm.g, 0.68);
-    material.roughness = clamp(baseRough * (1.08 - 0.12 * macro) + 0.10 * slabSeam + materialParams.finish.z, 0.45, 1.0);
-    material.reflectance = mix(0.24, 0.12, slabSeam);
-    material.metallic = arm.b * preview;
-    material.emissive = float4(float3(0.02, 0.11, 0.09) * previewEdge, 0.0);
   }
 """
 
-private const val PBR_SHADER = """
-  float previewReveal(out float edge) {
-    float previewOn = materialParams.preview.z;
-    float progress = materialParams.preview.x;
-    if (previewOn < 0.5 || progress >= 0.999) { edge = 0.0; return 1.0; }
-    highp float3 wp = getUserWorldPosition();
-    float field = fract(dot(wp, float3(0.173, 0.127, 0.219)) + materialParams.preview.y);
-    float reveal = 1.0 - smoothstep(progress - 0.18, progress + 0.025, field);
-    edge = exp(-abs(field - progress) * 30.0) * (1.0 - smoothstep(0.84, 1.0, progress));
-    return reveal;
-  }
+private const val PROCEDURAL_NOISE_FNS = """
   highp float hashCell(highp float2 p) {
     highp float3 q = fract(p.xyx * 0.1031);
     q += dot(q, q.yzx + 33.33);
@@ -919,7 +992,6 @@ private const val PBR_SHADER = """
   }
   float4 surfacePattern(highp float2 p, float profile, float variation) {
     p += float2(variation * 13.7, variation * 29.1);
-    float fine = grain(p * 105.0 + variation * 7.0);
     float macro = fbm(p * (2.0 + variation * 2.5));
     float tone = 0.88;
     float height = 0.0;
@@ -993,9 +1065,7 @@ private const val PBR_SHADER = """
       tone = 0.95 + (macro - 0.5) * 0.10 - chips * 0.18 + (orangePeel - 0.5) * 0.025;
       height = (orangePeel - 0.5) * 0.0012 - chips * 0.0018;
       roughDelta = 0.02 + chips * 0.18;
-    // 10: living lawn surface — fine blade streaks, soft soil variation and a
-    // deliberately matte response so a selected slab can become a believable
-    // outdoor meadow base without looking like a flat green paint bucket.
+    // 10: living lawn surface — fine blade streaks, soft soil variation and matte look.
     } else if (profile < 10.5) {
       float bladeBands = sin(p.x * (48.0 + variation * 34.0) + fbm(p * 2.3) * 4.0);
       float blades = smoothstep(0.12, 0.88, bladeBands * 0.5 + 0.5);
@@ -1012,58 +1082,291 @@ private const val PBR_SHADER = """
     }
     return float4(tone, height, roughDelta, metalDelta);
   }
-  void material(inout MaterialInputs material) {
-    highp float3 p = getUserWorldPosition();
-    highp float3 uvw = p / materialParams.finish.x;
-    highp float3 n = getWorldGeometricNormalVector();
-    float3 w = pow(abs(n), float3(6.0));
-    w /= max(w.x + w.y + w.z, 0.0001);
-    float profile = materialParams.procedural.x;
-    if (profile < 0.5) {
-      profile = materialParams.pattern < 0.5 ? 7.0 :
-        (materialParams.pattern < 1.5 ? 1.0 :
-        (materialParams.pattern < 2.5 ? 2.0 :
-        (materialParams.pattern < 3.5 ? 6.0 : 3.0)));
-    }
-    float variation = clamp(materialParams.procedural.y, 0.05, 1.0);
-    float4 pattern = surfacePattern(uvw.zy, profile, variation) * w.x
-                   + surfacePattern(uvw.xz, profile, variation) * w.y
-                   + surfacePattern(uvw.xy, profile, variation) * w.z;
-    highp float3 dx = dFdx(p);
-    highp float3 dy = dFdy(p);
-    highp float3 tx = cross(dy, n);
-    highp float3 ty = cross(n, dx);
-    highp float det = dot(dx, tx);
-    highp float3 gradient = (tx * dFdx(pattern.y) + ty * dFdy(pattern.y))
-      * (sign(det) / max(abs(det), 0.00000001));
-    gradient /= max(1.0, length(gradient) * 2.5);
-    gradient *= materialParams.finish.y * materialParams.finish.x;
-    float3x3 frame = getWorldTangentFrame();
-    material.normal = normalize(float3(-dot(gradient, frame[0]), -dot(gradient, frame[1]), 1.0));
-    prepareMaterial(material);
-    float weather = fbm(uvw.xz * 0.55 + uvw.xy * 0.21 + variation * 5.0);
-    float cavity = 1.0 - smoothstep(0.38, 0.62, pattern.y * 35.0 + 0.5);
-    float wearMask = smoothstep(0.54, 0.82, weather) * materialParams.procedural.z;
-    float dirtMask = clamp((1.0 - weather) * materialParams.procedural.w +
-      cavity * materialParams.procedural.w * 0.35, 0.0, 1.0);
-    float tone = clamp(pattern.x * (1.0 - dirtMask * 0.22) + wearMask * 0.08, 0.16, 1.35);
-    material.baseColor = float4(materialParams.albedo * tone, materialParams.materialTuning.w);
-    material.ambientOcclusion = clamp(1.0 - dirtMask * 0.22 - cavity * 0.06, 0.52, 1.0);
-    material.roughness = clamp(materialParams.roughness + materialParams.finish.z + pattern.z +
-      (1.0 - pattern.x) * 0.13 + dirtMask * 0.16 - wearMask * 0.04, 0.05, 1.0);
-    material.metallic = clamp(materialParams.metallic + pattern.w + wearMask * 0.04, 0.0, 1.0);
-    material.reflectance = materialParams.materialTuning.x;
-    material.clearCoat = materialParams.materialTuning.y;
-    material.clearCoatRoughness = clamp(materialParams.roughness + pattern.z + 0.08, 0.05, 1.0);
-    material.emissive = float4(materialParams.albedo * materialParams.materialTuning.z, 0.0);
-    float previewEdge;
-    float preview = previewReveal(previewEdge);
-    material.baseColor = float4(
-      mix(materialParams.albedo * float3(0.18, 0.30, 0.28), material.baseColor.rgb, preview),
-      material.baseColor.a
-    );
-    material.roughness = mix(0.96, material.roughness, preview);
-    material.metallic *= preview;
-    material.emissive += float4(float3(0.02, 0.11, 0.09) * previewEdge, 0.0);
-  }
 """
+
+private fun buildLibraryShader(scanned: Boolean, useUv0: Boolean, noTangents: Boolean): String {
+  val sb = StringBuilder()
+  sb.append(WAVE_SHADER_FN)
+  if (scanned) {
+    sb.append(
+      """
+      float2 normalSlope(float3 normalSample) {
+        float3 n = normalSample * 2.0 - 1.0;
+        return n.xy / max(n.z, 0.35) * materialParams.finish.y;
+      }
+      void samplePlane(highp float2 uv, highp float2 dx, highp float2 dy,
+                       out float3 color, out float3 arm, out float2 slope) {
+        color = textureGrad(materialParams_colorMap, uv, dx, dy).rgb;
+        arm = textureGrad(materialParams_armMap, uv, dx, dy).rgb;
+        slope = normalSlope(textureGrad(materialParams_normalMap, uv, dx, dy).rgb);
+      }
+      void material(inout MaterialInputs material) {
+        highp float3 wp = getUserWorldPosition();
+        float3 color = float3(0.0);
+        float3 arm = float3(0.0);
+        float2 uvSlope = float2(0.0);
+        float3 worldSlope = float3(0.0);
+      """.trimIndent(),
+    )
+    if (noTangents) {
+      sb.append(
+        """
+        highp float3 crossN = cross(dFdx(wp), dFdy(wp));
+        highp float crossLen = length(crossN);
+        float3 n = crossLen > 0.00001 ? crossN / crossLen : float3(0.0, 1.0, 0.0);
+        """.trimIndent(),
+      )
+    } else {
+      sb.append("    float3 n = getWorldGeometricNormalVector();\n")
+    }
+    if (useUv0) {
+      sb.append(
+        """
+        highp float2 uv = getUV0() * materialParams.uvScale.xy / (materialParams.meters * materialParams.finish.x);
+        samplePlane(uv, dFdx(uv), dFdy(uv), color, arm, uvSlope);
+        """.trimIndent(),
+      )
+    } else {
+      sb.append(
+        """
+        highp float3 p = wp / (materialParams.meters * materialParams.finish.x);
+        highp float3 dx = dFdx(p);
+        highp float3 dy = dFdy(p);
+        float3 w = pow(max(abs(n) - 0.18, float3(0.0)), float3(4.0));
+        w /= max(w.x + w.y + w.z, 0.0001);
+        float3 c;
+        float3 a;
+        float2 s;
+        if (w.x > 0.001) {
+          float2 flip = float2(n.x > 0.0 ? -1.0 : 1.0, 1.0);
+          samplePlane(p.zy * flip, dx.zy * flip, dy.zy * flip, c, a, s);
+          color += c * w.x;
+          arm += a * w.x;
+          worldSlope += float3(0.0, s.y, s.x * flip.x) * w.x;
+        }
+        if (w.y > 0.001) {
+          float2 flip = float2(n.y > 0.0 ? -1.0 : 1.0, 1.0);
+          samplePlane(p.xz * flip, dx.xz * flip, dy.xz * flip, c, a, s);
+          color += c * w.y;
+          arm += a * w.y;
+          worldSlope += float3(s.x * flip.x, 0.0, s.y) * w.y;
+        }
+        if (w.z > 0.001) {
+          float2 flip = float2(n.z < 0.0 ? -1.0 : 1.0, 1.0);
+          samplePlane(p.xy * flip, dx.xy * flip, dy.xy * flip, c, a, s);
+          color += c * w.z;
+          arm += a * w.z;
+          worldSlope += float3(s.x * flip.x, s.y, 0.0) * w.z;
+        }
+        """.trimIndent(),
+      )
+    }
+    sb.append(
+      """
+        float macroA = sin(wp.x * 0.037 + sin(wp.z * 0.029)) * cos(wp.z * 0.033 - cos(wp.x * 0.023));
+        float macroB = sin(wp.x * 0.14 - wp.z * 0.11) * cos(wp.z * 0.13 + wp.x * 0.09);
+        float macro = 0.88 + 0.09 * macroA + 0.05 * macroB;
+      """.trimIndent(),
+    )
+    if (useUv0) {
+      sb.append("    float slabSeam = 0.0;\n")
+    } else {
+      sb.append(
+        """
+        highp float2 slabUv = fract(wp.xz / 14.0);
+        highp float2 slabEdge = min(slabUv, 1.0 - slabUv);
+        highp float2 slabFw = fwidth(wp.xz / 14.0);
+        float slabFade = (1.0 - smoothstep(0.12, 0.45, max(slabFw.x, slabFw.y))) * smoothstep(0.65, 0.90, abs(n.y));
+        float slabSeam = (1.0 - smoothstep(0.008, 0.024 + max(slabFw.x, slabFw.y), min(slabEdge.x, slabEdge.y))) * slabFade;
+        """.trimIndent(),
+      )
+    }
+    sb.append(
+      """
+        float waveCrest;
+        float echoCrest;
+        float preview = surfaceWaveReveal(waveCrest, echoCrest);
+        float luma = dot(color, float3(0.299, 0.587, 0.114));
+        float3 preSlate = float3(luma * 0.28) + float3(0.04, 0.08, 0.10);
+        color = mix(preSlate, color, preview);
+      """.trimIndent(),
+    )
+    if (noTangents) {
+      sb.append(
+        """
+        prepareMaterial(material);
+        float key = max(dot(n, normalize(float3(0.45, 0.80, 0.35))), 0.0);
+        float hemi = clamp(n.y * 0.32 + 0.68, 0.35, 1.0);
+        float shade = 0.42 * hemi + 0.58 * key;
+        float3 crestGlow = mix(float3(0.10, 0.88, 0.92), float3(1.0, 1.0, 1.0), waveCrest);
+        float3 waveEmissive = crestGlow * (waveCrest * 1.45 + echoCrest * 0.60);
+        float hi = materialParams.highlight.x;
+        float3 glowColor = float3(0.18, 0.92, 0.78);
+        float3 hiEmissive = glowColor * (0.045 + 0.045 * materialParams.highlight.y) * hi;
+        material.baseColor = float4(color * macro * (1.0 - 0.14 * slabSeam) * shade, 1.0);
+        material.emissive = float4(waveEmissive + hiEmissive, 0.0);
+      }
+        """.trimIndent(),
+      )
+    } else {
+      if (useUv0) {
+        sb.append("    material.normal = normalize(float3(uvSlope * 1.35, 1.0));\n")
+      } else {
+        sb.append(
+          """
+          float3x3 frame = getWorldTangentFrame();
+          material.normal = normalize(float3(dot(worldSlope * 1.45, frame[0]), dot(worldSlope * 1.45, frame[1]), 1.0));
+          """.trimIndent(),
+        )
+      }
+      sb.append(
+        """
+        prepareMaterial(material);
+        material.baseColor = float4(color * macro * (1.0 - 0.14 * slabSeam), 1.0);
+        material.ambientOcclusion = arm.r * (1.0 - 0.25 * slabSeam);
+        float baseRough = max(arm.g, 0.68);
+        float finalRough = clamp(baseRough * (1.08 - 0.12 * macro) + 0.10 * slabSeam + materialParams.finish.z, 0.45, 1.0);
+        material.roughness = clamp(mix(mix(0.82, finalRough, preview), 0.05, waveCrest * 0.85), 0.05, 1.0);
+        material.reflectance = mix(0.24, 0.12, slabSeam);
+        material.clearCoat = waveCrest * 0.85;
+        material.metallic = arm.b * preview;
+        float3 crestGlow = mix(float3(0.10, 0.88, 0.92), float3(1.0, 1.0, 1.0), waveCrest);
+        float3 waveEmissive = crestGlow * (waveCrest * 1.55 + echoCrest * 0.62);
+        float hi = materialParams.highlight.x;
+        float3 hiEmissive = float3(0.0);
+        if (hi > 0.001) {
+          float rim = pow(clamp(1.0 - clamp(getNdotV(), 0.0, 1.0), 0.0, 1.0), 3.0);
+          float breath = 0.022 * materialParams.highlight.y;
+          float3 glowColor = float3(0.18, 0.92, 0.78);
+          hiEmissive = glowColor * (rim * 0.14 + breath) * hi;
+          material.baseColor.rgb = mix(material.baseColor.rgb, glowColor * 0.35 + material.baseColor.rgb, (0.04 + 0.04 * materialParams.highlight.y) * hi);
+        }
+        material.emissive = float4(waveEmissive + hiEmissive, 0.0);
+      }
+        """.trimIndent(),
+      )
+    }
+  } else {
+    sb.append(PROCEDURAL_NOISE_FNS)
+    sb.append(
+      """
+      void material(inout MaterialInputs material) {
+        highp float3 p = getUserWorldPosition();
+        float profile = materialParams.procedural.x;
+        if (profile < 0.5) {
+          profile = materialParams.pattern < 0.5 ? 7.0 :
+            (materialParams.pattern < 1.5 ? 1.0 :
+            (materialParams.pattern < 2.5 ? 2.0 :
+            (materialParams.pattern < 3.5 ? 6.0 : 3.0)));
+        }
+        float variation = clamp(materialParams.procedural.y, 0.05, 1.0);
+      """.trimIndent(),
+    )
+    if (noTangents) {
+      sb.append(
+        """
+        highp float3 crossN = cross(dFdx(p), dFdy(p));
+        highp float crossLen = length(crossN);
+        highp float3 n = crossLen > 0.00001 ? crossN / crossLen : float3(0.0, 1.0, 0.0);
+        """.trimIndent(),
+      )
+    } else {
+      sb.append("    highp float3 n = getWorldGeometricNormalVector();\n")
+    }
+    if (useUv0) {
+      sb.append(
+        """
+        highp float2 uv = getUV0() * materialParams.uvScale.xy * (2.15 / materialParams.finish.x);
+        float4 pattern = surfacePattern(uv, profile, variation);
+        float weather = fbm(uv * 0.45 + variation * 5.0);
+        """.trimIndent(),
+      )
+    } else {
+      sb.append(
+        """
+        highp float3 uvw = p * (2.15 / materialParams.finish.x);
+        float3 w = pow(max(abs(n) - 0.18, float3(0.0)), float3(4.0));
+        w /= max(w.x + w.y + w.z, 0.0001);
+        float4 pattern = surfacePattern(uvw.zy, profile, variation) * w.x
+                       + surfacePattern(uvw.xz, profile, variation) * w.y
+                       + surfacePattern(uvw.xy, profile, variation) * w.z;
+        float weather = fbm(uvw.xz * 0.55 + uvw.xy * 0.21 + variation * 5.0);
+        """.trimIndent(),
+      )
+    }
+    if (!noTangents) {
+      sb.append(
+        """
+        highp float3 dx = dFdx(p);
+        highp float3 dy = dFdy(p);
+        highp float3 tx = cross(dy, n);
+        highp float3 ty = cross(n, dx);
+        highp float det = dot(dx, tx);
+        highp float3 gradient = (tx * dFdx(pattern.y) + ty * dFdy(pattern.y))
+          * (sign(det) / max(abs(det), 0.00000001));
+        gradient /= max(1.0, length(gradient) * 2.5);
+        gradient *= materialParams.finish.y * (materialParams.finish.x / 2.15);
+        float3x3 frame = getWorldTangentFrame();
+        material.normal = normalize(float3(-dot(gradient, frame[0]), -dot(gradient, frame[1]), 1.0));
+        """.trimIndent(),
+      )
+    }
+    sb.append(
+      """
+        prepareMaterial(material);
+        float cavity = 1.0 - smoothstep(0.38, 0.62, pattern.y * 35.0 + 0.5);
+        float wearMask = smoothstep(0.54, 0.82, weather) * materialParams.procedural.z;
+        float dirtMask = clamp((1.0 - weather) * materialParams.procedural.w +
+          cavity * materialParams.procedural.w * 0.35, 0.0, 1.0);
+        float tone = clamp(pattern.x * (1.0 - dirtMask * 0.22) + wearMask * 0.08, 0.16, 1.35);
+        float3 baseRgb = materialParams.albedo * tone;
+        float waveCrest;
+        float echoCrest;
+        float preview = surfaceWaveReveal(waveCrest, echoCrest);
+        float luma = dot(baseRgb, float3(0.299, 0.587, 0.114));
+        float3 preSlate = float3(luma * 0.28) + float3(0.04, 0.08, 0.10);
+        float3 crestGlow = mix(float3(0.10, 0.88, 0.92), float3(1.0, 1.0, 1.0), waveCrest);
+        float3 waveEmissive = crestGlow * (waveCrest * 1.55 + echoCrest * 0.62);
+        float hi = materialParams.highlight.x;
+        float3 glowColor = float3(0.18, 0.92, 0.78);
+      """.trimIndent(),
+    )
+    if (noTangents) {
+      sb.append(
+        """
+        float key = max(dot(n, normalize(float3(0.45, 0.80, 0.35))), 0.0);
+        float hemi = clamp(n.y * 0.32 + 0.68, 0.35, 1.0);
+        float shade = 0.42 * hemi + 0.58 * key;
+        float3 hiEmissive = glowColor * (0.045 + 0.045 * materialParams.highlight.y) * hi;
+        material.baseColor = float4(mix(preSlate, baseRgb, preview) * shade, materialParams.materialTuning.w);
+        material.emissive = float4(materialParams.albedo * materialParams.materialTuning.z + waveEmissive + hiEmissive, 0.0);
+      }
+        """.trimIndent(),
+      )
+    } else {
+      sb.append(
+        """
+        material.baseColor = float4(mix(preSlate, baseRgb, preview), materialParams.materialTuning.w);
+        material.ambientOcclusion = clamp(1.0 - dirtMask * 0.22 - cavity * 0.06, 0.52, 1.0);
+        float finalRough = clamp(materialParams.roughness + materialParams.finish.z + pattern.z +
+          (1.0 - pattern.x) * 0.13 + dirtMask * 0.16 - wearMask * 0.04, 0.05, 1.0);
+        material.roughness = clamp(mix(mix(0.82, finalRough, preview), 0.05, waveCrest * 0.85), 0.05, 1.0);
+        material.metallic = clamp((materialParams.metallic + pattern.w + wearMask * 0.04) * preview, 0.0, 1.0);
+        material.reflectance = materialParams.materialTuning.x;
+        material.clearCoat = max(materialParams.materialTuning.y, waveCrest * 0.85);
+        material.clearCoatRoughness = clamp(materialParams.roughness + pattern.z + 0.08, 0.05, 1.0);
+        float3 hiEmissive = float3(0.0);
+        if (hi > 0.001) {
+          float rim = pow(clamp(1.0 - clamp(getNdotV(), 0.0, 1.0), 0.0, 1.0), 3.0);
+          float breath = 0.022 * materialParams.highlight.y;
+          hiEmissive = glowColor * (rim * 0.14 + breath) * hi;
+          material.baseColor.rgb = mix(material.baseColor.rgb, glowColor * 0.35 + material.baseColor.rgb, (0.04 + 0.04 * materialParams.highlight.y) * hi);
+        }
+        material.emissive = float4(materialParams.albedo * materialParams.materialTuning.z + waveEmissive + hiEmissive, 0.0);
+      }
+        """.trimIndent(),
+      )
+    }
+  }
+  return sb.toString()
+}

@@ -108,6 +108,8 @@ class _VisualizationSamplePage extends StatefulWidget {
 class _VisualizationSamplePageState extends State<_VisualizationSamplePage> {
   late final ViewerProjectController _projects;
   late final ViewportSessionController _session;
+  late final Listenable _sessionListenable;
+  late final Listenable _materialDragListenable;
   final _materialDropKey = GlobalKey();
   final _materialShelfKey = GlobalKey();
   final _libraryDropKey = GlobalKey();
@@ -124,7 +126,15 @@ class _VisualizationSamplePageState extends State<_VisualizationSamplePage> {
       gateway: widget.dependencies.createViewportGateway(),
       libraryAssetPicker: widget.dependencies.libraryAssetPicker,
       onMessage: _showToast,
-    )..addListener(_onControllerChanged);
+    );
+    _sessionListenable = _ViewerCallbackListenable(
+      _session.addListener,
+      _session.removeListener,
+    );
+    _materialDragListenable = _ViewerCallbackListenable(
+      _session.addMaterialDragListener,
+      _session.removeMaterialDragListener,
+    );
     unawaited(_projects.loadExternalModels());
   }
 
@@ -150,7 +160,6 @@ class _VisualizationSamplePageState extends State<_VisualizationSamplePage> {
   @override
   void dispose() {
     _projects.removeListener(_onControllerChanged);
-    _session.removeListener(_onControllerChanged);
     _projects.dispose();
     _session.dispose();
     super.dispose();
@@ -310,11 +319,12 @@ class _VisualizationSamplePageState extends State<_VisualizationSamplePage> {
                   },
                 ),
               ),
-              if (_session.materialsOpen && _session.draggingMaterial)
-                Positioned.fill(
+              Positioned.fill(
+                child: ListenableBuilder(
+                  listenable: _materialDragListenable,
                   child: DragTarget<VisualizationMaterialPreset>(
                     key: _materialDropKey,
-                    onWillAcceptWithDetails: (_) => true,
+                    onWillAcceptWithDetails: (_) => _session.materialsOpen,
                     onMove: _handleMaterialPreview,
                     onLeave: (_) => _session.cancelMaterialPreview(),
                     onAcceptWithDetails: (details) => _handleDrop(
@@ -326,36 +336,52 @@ class _VisualizationSamplePageState extends State<_VisualizationSamplePage> {
                     ),
                     builder: (_, __, ___) => const SizedBox.expand(),
                   ),
-                ),
-              if (_session.libraryOpen && _session.draggingLibrary)
-                Positioned.fill(
-                  child: DragTarget<LibraryCatalogItem>(
-                    key: _libraryDropKey,
-                    onWillAcceptWithDetails: (_) => true,
-                    onAcceptWithDetails: (details) => _handleDrop(
-                      dropKey: _libraryDropKey,
-                      shelfKey: _libraryShelfKey,
-                      details: details,
-                      onDropNormalized: (item, nx, ny) => _session
-                          .dropLibraryAssetAtNormalized(item.id, nx, ny),
-                    ),
-                    builder: (_, __, ___) => const SizedBox.expand(),
+                  builder: (_, child) => IgnorePointer(
+                    ignoring:
+                        !(_session.materialsOpen && _session.draggingMaterial),
+                    child: child,
                   ),
                 ),
+              ),
+              Positioned.fill(
+                child: ListenableBuilder(
+                  listenable: _sessionListenable,
+                  builder: (context, _) {
+                    if (!_session.libraryOpen || !_session.draggingLibrary) {
+                      return const SizedBox.shrink();
+                    }
+                    return DragTarget<LibraryCatalogItem>(
+                      key: _libraryDropKey,
+                      onWillAcceptWithDetails: (_) => true,
+                      onAcceptWithDetails: (details) => _handleDrop(
+                        dropKey: _libraryDropKey,
+                        shelfKey: _libraryShelfKey,
+                        details: details,
+                        onDropNormalized: (item, nx, ny) => _session
+                            .dropLibraryAssetAtNormalized(item.id, nx, ny),
+                      ),
+                      builder: (_, __, ___) => const SizedBox.expand(),
+                    );
+                  },
+                ),
+              ),
               Positioned.fill(
                 child: SafeArea(
                   minimum: const EdgeInsets.all(12),
                   child: Theme(
                     data: ViewportStyle.overlayTheme(context),
-                    child: LayoutBuilder(
-                      builder: (context, constraints) =>
-                          VisualizationViewportOverlay(
-                        active: active,
-                        session: _session,
-                        compact: constraints.maxWidth < 820,
-                        materialShelfKey: _materialShelfKey,
-                        libraryShelfKey: _libraryShelfKey,
-                        onCloseProject: _closeProject,
+                    child: ListenableBuilder(
+                      listenable: _sessionListenable,
+                      builder: (context, _) => LayoutBuilder(
+                        builder: (context, constraints) =>
+                            VisualizationViewportOverlay(
+                          active: active,
+                          session: _session,
+                          compact: constraints.maxWidth < 820,
+                          materialShelfKey: _materialShelfKey,
+                          libraryShelfKey: _libraryShelfKey,
+                          onCloseProject: _closeProject,
+                        ),
                       ),
                     ),
                   ),
@@ -383,4 +409,17 @@ class _VisualizationSamplePageState extends State<_VisualizationSamplePage> {
       onRefresh: () => unawaited(_projects.loadExternalModels()),
     );
   }
+}
+
+class _ViewerCallbackListenable extends Listenable {
+  const _ViewerCallbackListenable(this._add, this._remove);
+
+  final void Function(void Function()) _add;
+  final void Function(void Function()) _remove;
+
+  @override
+  void addListener(VoidCallback listener) => _add(listener);
+
+  @override
+  void removeListener(VoidCallback listener) => _remove(listener);
 }

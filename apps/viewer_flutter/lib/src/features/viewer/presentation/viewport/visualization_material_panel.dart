@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import '../../domain/viewport_models.dart';
 import 'visualization_style.dart';
 
@@ -140,6 +141,7 @@ class _VisualizationMaterialPanelState
   String _query = '';
   String _category = 'Hammasi';
   String _tab = 'catalog';
+  String? _selectedPresetId;
 
   static const _categoryItems = <({String label, IconData icon})>[
     (label: 'Hammasi', icon: Icons.apps_rounded),
@@ -157,11 +159,43 @@ class _VisualizationMaterialPanelState
   ];
 
   @override
+  void initState() {
+    super.initState();
+    _selectedPresetId = widget.selection?.preset;
+  }
+
+  @override
   void didUpdateWidget(covariant VisualizationMaterialPanel oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.selection?.id != widget.selection?.id ||
         widget.selection?.finish == null) {
       _tab = 'catalog';
+    }
+    final nextPreset = widget.selection?.preset;
+    final prevPreset = oldWidget.selection?.preset;
+    if (nextPreset != prevPreset) {
+      if (nextPreset != null) {
+        _selectedPresetId = nextPreset;
+      } else if (oldWidget.selection?.id == widget.selection?.id &&
+          prevPreset != null) {
+        _selectedPresetId = null;
+      }
+    }
+  }
+
+  VisualizationMaterialPreset? _presetById(String? id) {
+    if (id == null) return null;
+    for (final p in widget.presets) {
+      if (p.id == id) return p;
+    }
+    return null;
+  }
+
+  void _selectPreset(VisualizationMaterialPreset preset) {
+    HapticFeedback.selectionClick();
+    setState(() => _selectedPresetId = preset.id);
+    if (widget.selection != null) {
+      widget.onApply(preset.id);
     }
   }
 
@@ -287,7 +321,8 @@ class _VisualizationMaterialPanelState
               decoration: BoxDecoration(
                 color: ViewportStyle.surface,
                 borderRadius: BorderRadius.circular(9),
-                border: Border.all(color: ViewportStyle.border),
+                border: Border.all(
+                    color: ViewportStyle.accent.withAlpha(110)),
               ),
               child: Row(
                 children: [
@@ -298,6 +333,15 @@ class _VisualizationMaterialPanelState
                       children: [
                         Row(
                           children: [
+                            Container(
+                              width: 7,
+                              height: 7,
+                              margin: const EdgeInsets.only(right: 6),
+                              decoration: const BoxDecoration(
+                                color: ViewportStyle.accent,
+                                shape: BoxShape.circle,
+                              ),
+                            ),
                             Flexible(
                               child: Text(
                                 selected.name,
@@ -348,11 +392,34 @@ class _VisualizationMaterialPanelState
                       ],
                     ),
                   ),
+                  if (_selectedPresetId != null &&
+                      selected.preset != _selectedPresetId) ...[
+                    const SizedBox(width: 6),
+                    InkWell(
+                      onTap: () => widget.onApply(_selectedPresetId),
+                      borderRadius: BorderRadius.circular(7),
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 8, vertical: 5),
+                        decoration: BoxDecoration(
+                          color: ViewportStyle.accent,
+                          borderRadius: BorderRadius.circular(7),
+                        ),
+                        child: const Text(
+                          'Qo‘llash',
+                          style: TextStyle(
+                            color: ViewportStyle.ink,
+                            fontSize: 10.5,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
                   if (selected.preset != null) ...[
                     const SizedBox(width: 6),
                     InkWell(
-                      onTap:
-                          widget.applying ? null : () => widget.onApply(null),
+                      onTap: () => widget.onApply(null),
                       borderRadius: BorderRadius.circular(7),
                       child: Container(
                         padding: const EdgeInsets.symmetric(
@@ -382,6 +449,43 @@ class _VisualizationMaterialPanelState
                       ),
                     ),
                   ],
+                ],
+              ),
+            ),
+          ] else if (_presetById(_selectedPresetId) case final activePreset?) ...[
+            const SizedBox(height: 8),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 6),
+              decoration: BoxDecoration(
+                color: ViewportStyle.accent.withAlpha(24),
+                borderRadius: BorderRadius.circular(9),
+                border: Border.all(
+                    color: ViewportStyle.accent.withAlpha(120)),
+              ),
+              child: Row(
+                children: [
+                  Container(
+                    width: 14,
+                    height: 14,
+                    decoration: BoxDecoration(
+                      color: activePreset.color,
+                      shape: BoxShape.circle,
+                      border: Border.all(color: Colors.white54, width: 1),
+                    ),
+                  ),
+                  const SizedBox(width: 7),
+                  Expanded(
+                    child: Text(
+                      'Tanlangan: ${activePreset.title} — yuzaga sudrang',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        color: ViewportStyle.accentGlow,
+                        fontSize: 11,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
                 ],
               ),
             ),
@@ -517,29 +621,58 @@ class _VisualizationMaterialPanelState
 
   Widget _draggable(VisualizationMaterialPreset preset,
       VisualizationMaterialSelection? selected) {
-    final isSelected = selected?.preset == preset.id;
+    final activeId = _selectedPresetId ?? selected?.preset;
+    final isSelected = activeId == preset.id;
     return LongPressDraggable<VisualizationMaterialPreset>(
       key: ValueKey(preset.id),
       data: preset,
-      delay: const Duration(milliseconds: 115),
+      delay: const Duration(milliseconds: 55),
       hapticFeedbackOnStart: true,
-      maxSimultaneousDrags: widget.applying ? 0 : 1,
+      maxSimultaneousDrags: 1,
       dragAnchorStrategy: pointerDragAnchorStrategy,
       onDragStarted: () {
         FocusScope.of(context).unfocus();
+        setState(() => _selectedPresetId = preset.id);
         widget.onDragActivity(true);
       },
       onDragEnd: (_) => widget.onDragActivity(false),
       onDraggableCanceled: (_, __) => widget.onDragActivity(false),
       feedback: Material(
         color: Colors.transparent,
-        child: Transform.translate(
-          offset: const Offset(14, -52),
-          child: SizedBox(
-            width: 132,
-            height: 128,
-            child: _MaterialTile(preset: preset, selected: true),
-          ),
+        child: Stack(
+          clipBehavior: Clip.none,
+          children: [
+            Transform.translate(
+              offset: const Offset(-11, -11),
+              child: Container(
+                width: 22,
+                height: 22,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  border: Border.all(color: ViewportStyle.accent, width: 2),
+                  color: ViewportStyle.accent.withAlpha(45),
+                ),
+                child: Center(
+                  child: Container(
+                    width: 5,
+                    height: 5,
+                    decoration: const BoxDecoration(
+                      color: Colors.white,
+                      shape: BoxShape.circle,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+            Transform.translate(
+              offset: const Offset(16, -112),
+              child: SizedBox(
+                width: 124,
+                height: 118,
+                child: _MaterialTile(preset: preset, selected: true),
+              ),
+            ),
+          ],
         ),
       ),
       childWhenDragging: Opacity(
@@ -549,9 +682,7 @@ class _VisualizationMaterialPanelState
       child: _MaterialTile(
         preset: preset,
         selected: isSelected,
-        onTap: widget.applying || selected == null
-            ? null
-            : () => widget.onApply(preset.id),
+        onTap: () => _selectPreset(preset),
       ),
     );
   }
@@ -970,110 +1101,129 @@ class _MaterialTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final preview = preset.preview;
-    return Material(
-      color: selected
-          ? ViewportStyle.accent.withAlpha(30)
-          : ViewportStyle.surface,
-      clipBehavior: Clip.antiAlias,
-      shape: RoundedRectangleBorder(
+    return AnimatedContainer(
+      duration: const Duration(milliseconds: 130),
+      curve: Curves.easeOutCubic,
+      decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(11),
-        side: BorderSide(
-          color: selected ? ViewportStyle.accent : ViewportStyle.border,
-          width: selected ? 1.5 : 1,
-        ),
+        boxShadow: selected
+            ? [
+                BoxShadow(
+                  color: ViewportStyle.accent.withAlpha(88),
+                  blurRadius: 11,
+                  spreadRadius: 0.5,
+                ),
+              ]
+            : null,
       ),
-      child: InkWell(
-        onTap: onTap,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Expanded(
-              child: RepaintBoundary(
-                child: Stack(
-                  fit: StackFit.expand,
-                  children: [
-                    preview == null && preset.procedural
-                        ? CustomPaint(
-                            isComplex: false,
-                            willChange: false,
-                            painter: _MaterialPreviewPainter(
-                              color: preset.color,
-                              category: preset.category,
-                              seed: preset.id.hashCode,
-                            ),
-                            child: const SizedBox.expand(),
-                          )
-                        : preview == null
-                            ? ColoredBox(color: preset.color)
-                            : Image.asset(
-                                preview,
-                                fit: BoxFit.cover,
-                                cacheWidth: 260,
-                                filterQuality: FilterQuality.low,
-                                excludeFromSemantics: true,
-                                errorBuilder: (_, __, ___) =>
-                                    ColoredBox(color: preset.color),
+      child: Material(
+        color: selected
+            ? ViewportStyle.accent.withAlpha(36)
+            : ViewportStyle.surface,
+        clipBehavior: Clip.antiAlias,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(11),
+          side: BorderSide(
+            color: selected ? ViewportStyle.accent : ViewportStyle.border,
+            width: selected ? 1.8 : 1,
+          ),
+        ),
+        child: InkWell(
+          onTap: onTap,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Expanded(
+                child: RepaintBoundary(
+                  child: Stack(
+                    fit: StackFit.expand,
+                    children: [
+                      preview == null && preset.procedural
+                          ? CustomPaint(
+                              isComplex: false,
+                              willChange: false,
+                              painter: _MaterialPreviewPainter(
+                                color: preset.color,
+                                category: preset.category,
+                                seed: preset.id.hashCode,
                               ),
-                    if (selected)
-                      Positioned(
-                        top: 6,
-                        right: 6,
-                        child: Container(
-                          width: 20,
-                          height: 20,
-                          decoration: const BoxDecoration(
-                            color: ViewportStyle.accent,
-                            shape: BoxShape.circle,
+                              child: const SizedBox.expand(),
+                            )
+                          : preview == null
+                              ? ColoredBox(color: preset.color)
+                              : Image.asset(
+                                  preview,
+                                  fit: BoxFit.cover,
+                                  cacheWidth: 260,
+                                  filterQuality: FilterQuality.low,
+                                  excludeFromSemantics: true,
+                                  errorBuilder: (_, __, ___) =>
+                                      ColoredBox(color: preset.color),
+                                ),
+                      if (selected)
+                        Positioned(
+                          top: 6,
+                          right: 6,
+                          child: Container(
+                            width: 21,
+                            height: 21,
+                            decoration: const BoxDecoration(
+                              color: ViewportStyle.accent,
+                              shape: BoxShape.circle,
+                            ),
+                            child: const Icon(
+                              Icons.check_rounded,
+                              size: 14,
+                              color: ViewportStyle.ink,
+                            ),
                           ),
-                          child: const Icon(
-                            Icons.check_rounded,
-                            size: 13,
-                            color: ViewportStyle.ink,
-                          ),
+                        )
+                      else if (preset.group == 'Mening materiallarim')
+                        const Positioned(
+                          top: 6,
+                          right: 6,
+                          child: _MapBadge('Mening'),
                         ),
-                      )
-                    else if (preset.group == 'Mening materiallarim')
-                      const Positioned(
-                        top: 6,
-                        right: 6,
-                        child: _MapBadge('Mening'),
+                    ],
+                  ),
+                ),
+              ),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(8, 6, 8, 7),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      preset.title,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        color: selected ? ViewportStyle.accentGlow : Colors.white,
+                        fontSize: 12,
+                        fontWeight: selected ? FontWeight.w700 : FontWeight.w600,
+                        height: 1.15,
                       ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      selected ? 'Tanlangan' : preset.category,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        color: selected
+                            ? ViewportStyle.accent
+                            : ViewportStyle.muted,
+                        fontSize: 10,
+                        fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
+                        height: 1.1,
+                      ),
+                    ),
                   ],
                 ),
               ),
-            ),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(8, 6, 8, 7),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text(
-                    preset.title,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                      color: Colors.white,
-                      fontSize: 12,
-                      fontWeight: FontWeight.w600,
-                      height: 1.15,
-                    ),
-                  ),
-                  const SizedBox(height: 2),
-                  Text(
-                    preset.category,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                      color: ViewportStyle.muted,
-                      fontSize: 10,
-                      height: 1.1,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );
