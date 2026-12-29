@@ -249,7 +249,7 @@ internal class SceneLightingDirector(
     } else {
       (half[1] * 0.25f).coerceIn(0.24f, 0.40f)
     }
-    aoIntensity = if (isExterior) 0.76f else 0.58f
+    aoIntensity = if (isExterior) 0.76f else 0.64f
     globalIllumination.applyGtao(
       view = view,
       enabled = true,
@@ -263,7 +263,7 @@ internal class SceneLightingDirector(
 
   private fun effectiveAoIntensity(): Float =
     if (!isExterior && activeShadowCaster != ShadowSystemModule.RealtimeShadowCaster.SUN) {
-      (aoIntensity * 1.12f).coerceAtMost(0.74f)
+      (aoIntensity * 1.15f).coerceAtMost(0.78f)
     } else {
       aoIntensity
     }
@@ -670,10 +670,11 @@ internal class SceneLightingDirector(
         ceilingY = interiorCeilingY,
         resetIblSync = false,
       )
-      val primaryWall = portals
-        .filter { !it.isSkylight && it.skyVisibility >= 0.45f }
-        .maxByOrNull { it.area * it.skyVisibility }
-        ?: portals.firstOrNull { !it.isSkylight }
+      val primaryWall = InteriorWindowPortalDetector.selectPrimaryWallPortal(
+        portals,
+        roomMidY = (interiorFloorY + interiorCeilingY) * 0.5f,
+        roomHeight = interiorCeilingY - interiorFloorY,
+      ) ?: portals.firstOrNull { !it.isSkylight }
       if (lastLightingPreset == "daylight" && primaryWall != null) {
         val portalAz = Math.toDegrees(
           atan2(-primaryWall.inwardNormal[2].toDouble(), -primaryWall.inwardNormal[0].toDouble()),
@@ -1117,8 +1118,8 @@ internal class SceneLightingDirector(
       return when (preset) {
         "night" -> 0.045f + 0.030f * openRatio
         "evening" -> 0.055f + 0.045f * openRatio
-        "golden" -> 0.085f + 0.070f * openRatio
-        else -> 0.095f + 0.105f * openRatio
+        "golden" -> 0.080f + 0.065f * openRatio
+        else -> 0.088f + 0.095f * openRatio
       }
     }
   }

@@ -115,8 +115,11 @@ internal class VisualizationBounceRig(
         if (isDistinct) selected.add(candidate)
       }
       if (selected.isEmpty()) selected.add(ranked.first())
-      val rawWeights = selected.map { p ->
-        (p.area * (0.35f + 0.65f * p.skyVisibility)).coerceAtLeast(0.4f)
+      val rawWeights = selected.mapIndexed { idx, p ->
+        val base = (p.area * (0.35f + 0.65f * p.skyVisibility)).coerceAtLeast(0.4f)
+        // Primary portal already has shadowed InteriorLightRig beams; keep its shadowless duplicate restrained
+        // so cross-room portals fill corners without washing out primary shadows.
+        if (idx == 0 && selected.size > 1) base * 0.28f else base
       }
       val weightSum = rawWeights.sum().coerceAtLeast(0.01f)
       for (i in selected.indices) {
@@ -276,15 +279,15 @@ internal class VisualizationBounceRig(
 
     when (preset) {
       "golden" -> {
-        setLight(lm, centerBounce, cRgb[0], cRgb[1] * 0.90f, cRgb[2] * 0.76f, 780f * d2 * apertureFactor * deepPower * u)
-        setLight(lm, floorBounce, fRgb[0], fRgb[1] * 0.88f, fRgb[2] * 0.72f, 960f * d2 * apertureFactor * floorPower * u)
-        setPortals(lm, 1.0f, 0.84f, 0.62f, 82000f * d2 * apertureFactor * portalSunAtten * u)
+        setLight(lm, centerBounce, cRgb[0], cRgb[1] * 0.90f, cRgb[2] * 0.76f, 520f * d2 * apertureFactor * deepPower * u)
+        setLight(lm, floorBounce, fRgb[0], fRgb[1] * 0.88f, fRgb[2] * 0.72f, 640f * d2 * apertureFactor * floorPower * u)
+        setPortals(lm, 1.0f, 0.84f, 0.62f, 40000f * d2 * apertureFactor * portalSunAtten * u)
         for (f in fixturePools) setLight(lm, f, warmR, warmG, warmB, (80f * d2 * scale * poolScale * u) / fixDiv)
       }
       "studio" -> {
-        setLight(lm, centerBounce, 0.99f, 0.99f, 1.0f, 980f * d2 * apertureFactor * deepPower * u)
-        setLight(lm, floorBounce, fRgb[0], fRgb[1], fRgb[2], 1150f * d2 * apertureFactor * floorPower * u)
-        setPortals(lm, 0.96f, 0.98f, 1.0f, 125000f * d2 * apertureFactor * portalSunAtten * u)
+        setLight(lm, centerBounce, 0.99f, 0.99f, 1.0f, 620f * d2 * apertureFactor * deepPower * u)
+        setLight(lm, floorBounce, fRgb[0], fRgb[1], fRgb[2], 740f * d2 * apertureFactor * floorPower * u)
+        setPortals(lm, 0.96f, 0.98f, 1.0f, 58000f * d2 * apertureFactor * portalSunAtten * u)
         for (f in fixturePools) setLight(lm, f, warmR, warmG, warmB, (80f * d2 * scale * poolScale * u) / fixDiv)
       }
       "evening" -> {
@@ -305,9 +308,9 @@ internal class VisualizationBounceRig(
       }
       else -> {
         val dayGain = (0.78f + 0.35f * daylight) * apertureFactor * u
-        setLight(lm, centerBounce, cRgb[0], cRgb[1], cRgb[2], 950f * d2 * dayGain * deepPower)
-        setLight(lm, floorBounce, fRgb[0], fRgb[1], fRgb[2], 1150f * d2 * dayGain * floorPower)
-        setPortals(lm, 0.92f, 0.96f, 1.0f, 120000f * d2 * (0.76f + 0.34f * daylight) * apertureFactor * portalSunAtten * u)
+        setLight(lm, centerBounce, cRgb[0], cRgb[1], cRgb[2], 580f * d2 * dayGain * deepPower)
+        setLight(lm, floorBounce, fRgb[0], fRgb[1], fRgb[2], 700f * d2 * dayGain * floorPower)
+        setPortals(lm, 0.92f, 0.96f, 1.0f, 54000f * d2 * (0.76f + 0.34f * daylight) * apertureFactor * portalSunAtten * u)
         for (f in fixturePools) setLight(lm, f, warmR, warmG, warmB, (80f * d2 * scale * poolScale * u) / fixDiv)
       }
     }

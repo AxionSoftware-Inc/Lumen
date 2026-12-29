@@ -331,7 +331,7 @@ internal class ShadowSystemModule(
       return SoftShadowSpec(
         useDpcf = true,
         penumbraScale = if (isExterior) 1.05f else 0.92f,
-        penumbraRatioScale = if (isExterior) 1.85f else 3.25f,
+        penumbraRatioScale = if (isExterior) 1.85f else 2.60f,
       )
     }
 

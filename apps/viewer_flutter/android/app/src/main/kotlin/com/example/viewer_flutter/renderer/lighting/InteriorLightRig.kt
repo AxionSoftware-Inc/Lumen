@@ -90,14 +90,9 @@ internal class InteriorLightRig(
     roomFloorPosY = floorY
     val ceilingY = floorY + kotlin.math.min(roomHeight * 0.66f, 3.05f)
 
-    // Prefer an open-sky wall portal near the active floor band; fall back to upper/skylight portals.
+    // Prefer a glazed, open-sky wall portal near the active floor band over far Pass-B envelope gaps.
     val roomMidY = floorY + roomHeight * 0.5f
-    val wallPortals = portals.filter { !it.isSkylight }
-    val primaryPortal = wallPortals
-      .filter { it.skyVisibility >= 0.35f && kotlin.math.abs(it.center[1] - roomMidY) <= max(roomHeight * 0.85f, 4.5f) }
-      .maxByOrNull { it.area * it.skyVisibility }
-      ?: wallPortals.filter { it.skyVisibility >= 0.35f }.maxByOrNull { it.area * it.skyVisibility }
-      ?: wallPortals.firstOrNull()
+    val primaryPortal = InteriorWindowPortalDetector.selectPrimaryWallPortal(portals, roomMidY, roomHeight)
       ?: portals.firstOrNull()
     primaryIsSkylight = primaryPortal?.isSkylight == true
 
@@ -141,8 +136,8 @@ internal class InteriorLightRig(
       portalHalfSpan = ((primaryPortal?.width ?: (maxHoriz * 0.9f)) * 0.42f).coerceIn(0.6f, 2.6f)
       val inwardX = primaryPortal?.inwardNormal?.get(0) ?: -winDirX
       val inwardZ = primaryPortal?.inwardNormal?.get(2) ?: -winDirZ
-      val rawSpotX = originX + inwardX * 0.46f
-      val rawSpotZ = originZ + inwardZ * 0.46f
+      val rawSpotX = originX + inwardX * 0.62f
+      val rawSpotZ = originZ + inwardZ * 0.62f
       val insetX = kotlin.math.min(half[0] * 0.10f, 0.22f)
       val insetZ = kotlin.math.min(half[2] * 0.10f, 0.22f)
       spotX = rawSpotX.coerceIn(center[0] - (half[0] - insetX).coerceAtLeast(0.4f), center[0] + (half[0] - insetX).coerceAtLeast(0.4f))
@@ -260,11 +255,10 @@ internal class InteriorLightRig(
   }
 
   fun evaluateSunCoupling(dx: Float, dy: Float, dz: Float) {
-    val wallPortals = installedPortals.filter { !it.isSkylight }
-    val primaryPortal = wallPortals.filter { it.skyVisibility >= 0.35f }.maxByOrNull { it.area * it.skyVisibility }
-      ?: wallPortals.firstOrNull()
+    val primaryPortal = InteriorWindowPortalDetector.selectPrimaryWallPortal(installedPortals)
       ?: installedPortals.firstOrNull()
-    val sunQualifiedPortals = installedPortals.filter { it.skyVisibility >= 0.45f }
+    val sunQualifiedPortals = installedPortals.filter { it.skyVisibility >= 0.35f && it.isGlazedWindow }
+      .ifEmpty { installedPortals.filter { it.skyVisibility >= 0.45f } }
     primaryPortalSkyVis = if (sunQualifiedPortals.isNotEmpty()) {
       sunQualifiedPortals.maxOf { it.skyVisibility }
     } else {
@@ -429,13 +423,13 @@ internal class InteriorLightRig(
       if (keyInst != 0) {
         lm.setDirection(keyInst, keyAim[0], keyAim[1], keyAim[2])
         lm.setColor(keyInst, r, g, b)
-        val kInt = 34000f * d2 * scale
+        val kInt = 14000f * d2 * scale
         lm.setIntensity(keyInst, kInt)
         syncLightPresence(keySpot, kInt > 0.01f)
       }
       if (ceilInst != 0) {
         lm.setColor(ceilInst, r, g, b)
-        val cInt = 1900f * d2 * scale
+        val cInt = 950f * d2 * scale
         lm.setIntensity(ceilInst, cInt)
         syncLightPresence(ceilingLight, cInt > 0.01f)
       }
@@ -443,7 +437,7 @@ internal class InteriorLightRig(
 
     when (preset) {
       "golden" -> {
-        val baseWin = 360000f + (140000f - 360000f) * sunCov
+        val baseWin = 420000f + (160000f - 420000f) * sunCov
         val winIntensity = baseWin * d2 * skyGain.coerceAtLeast(0.68f) * hemiBoost * apertureFactor
         // Golden amber sun beam mixed with cool twilight-blue sky wing for authentic sunset shadow edges.
         setWindow(
@@ -502,7 +496,7 @@ internal class InteriorLightRig(
         }
       }
       "studio" -> {
-        val baseWin = 410000f + (175000f - 410000f) * sunCov
+        val baseWin = 490000f + (190000f - 490000f) * sunCov
         val winIntensity = baseWin * d2 * apertureFactor
         setWindow(
           0.97f, 0.99f, 1.0f,
@@ -512,7 +506,7 @@ internal class InteriorLightRig(
         applyDaylightBounceFill(0.98f, 0.99f, 1.0f, apertureFactor)
       }
       else -> {
-        val baseWin = 430000f + (165000f - 430000f) * sunCov
+        val baseWin = 520000f + (190000f - 520000f) * sunCov
         val winIntensity = baseWin * d2 * skyGain.coerceAtLeast(0.75f) *
           hemiBoost.coerceAtLeast(0.88f) * apertureFactor
         // Neutral-warm daylight beam paired with subtle azure sky penumbra wing.

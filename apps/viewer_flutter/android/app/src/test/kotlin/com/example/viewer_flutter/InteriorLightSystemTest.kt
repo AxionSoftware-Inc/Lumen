@@ -545,7 +545,7 @@ class InteriorLightSystemTest {
     val dayOpenScale = SceneLightingDirector.resolveInteriorEnvironmentScale("daylight", openDualGlazing, 30f)
     val daySmallScale = SceneLightingDirector.resolveInteriorEnvironmentScale("daylight", smallWindow, 30f)
     val nightOpenScale = SceneLightingDirector.resolveInteriorEnvironmentScale("night", openDualGlazing, 30f)
-    assertTrue("Large dual glazing daylight IBL should scale well above 0.045 ($dayOpenScale)", dayOpenScale >= 0.135f)
+    assertTrue("Large dual glazing daylight IBL should scale well above 0.045 ($dayOpenScale)", dayOpenScale >= 0.125f)
     assertTrue("Open glazing must receive more daylight IBL than small slit", dayOpenScale > daySmallScale + 0.025f)
     assertTrue("Night preset must stay much dimmer than daylight", nightOpenScale < 0.075f)
 
@@ -622,5 +622,49 @@ class InteriorLightSystemTest {
     assertEquals(0.0f, inside.fogDensityScale, 0.01f)
     assertTrue(inside.useInteriorColorGrading)
     assertTrue(inside.useInteriorSh)
+  }
+
+  @Test
+  fun selectPrimaryWallPortalPrefersGlazedFacadeOverRemotePassBGap() {
+    val glazedTerraceDoor = WindowPortal(
+      center = floatArrayOf(-5.4f, 2.7f, -1.5f),
+      inwardNormal = floatArrayOf(0.89f, 0f, 0.47f),
+      tangentRight = floatArrayOf(-0.47f, 0f, 0.89f),
+      width = 4.0f,
+      height = 3.0f,
+      area = 12.0f,
+      isSkylight = false,
+      skyVisibility = 0.35f,
+      isGlazedWindow = true,
+    )
+    val secondTerraceDoor = WindowPortal(
+      center = floatArrayOf(-5.4f, 2.7f, 1.9f),
+      inwardNormal = floatArrayOf(0.91f, 0f, -0.42f),
+      tangentRight = floatArrayOf(0.42f, 0f, 0.91f),
+      width = 2.3f,
+      height = 3.0f,
+      area = 6.9f,
+      isSkylight = false,
+      skyVisibility = 0.49f,
+      isGlazedWindow = true,
+    )
+    val unglazedPassBGap = WindowPortal(
+      center = floatArrayOf(7.1f, 2.7f, 1.7f),
+      inwardNormal = floatArrayOf(-0.92f, 0f, -0.39f),
+      tangentRight = floatArrayOf(0.39f, 0f, -0.92f),
+      width = 3.6f,
+      height = 3.0f,
+      area = 10.8f,
+      isSkylight = false,
+      skyVisibility = 1.0f,
+      isGlazedWindow = false,
+    )
+
+    val picked = InteriorWindowPortalDetector.selectPrimaryWallPortal(
+      portals = listOf(unglazedPassBGap, secondTerraceDoor, glazedTerraceDoor),
+      roomMidY = 2.89f,
+      roomHeight = 3.38f,
+    )
+    assertTrue("Primary portal must select real glazed terrace door instead of back unglazed gap", picked === glazedTerraceDoor)
   }
 }

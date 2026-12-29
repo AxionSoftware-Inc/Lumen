@@ -410,13 +410,11 @@ internal object InteriorWindowPortalDetector {
       }
     }
 
-    // Score each wall portal by 3D sky visibility so unobstructed open sky facades beat blocked windows.
+    // Score each wall portal by 3D sky visibility + glazing priority so physical glass doors/windows
+    // always outrank unglazed Pass-B structural envelope gaps behind partition walls.
     val scoredWallPortals = wallPortals.map { p ->
       p.copy(skyVisibility = computeSkyVisibility(p, opaqueObstacles))
-    }.sortedByDescending { p ->
-      val glazingPriority = if (p.isGlazedWindow && p.skyVisibility >= 0.12f) 2.6f else 1.0f
-      p.area * (0.28f + 0.72f * p.skyVisibility) * (0.80f + 0.40f * p.skyVisibility) * glazingPriority
-    }
+    }.sortedByDescending { portalRankScore(it) }
 
     // Pass B ceiling skylight detection: localized open cells surrounded by ceiling geometry.
     val skylightPortals = mutableListOf<WindowPortal>()
@@ -500,6 +498,35 @@ internal object InteriorWindowPortalDetector {
       "WindowPortals detected ${result.size} opening(s) (skylights=$skyCount, obs=${opaqueObstacles.size}): $summary",
     )
     return result
+  }
+
+  internal fun portalRankScore(p: WindowPortal): Float {
+    val glazingPriority = if (p.isGlazedWindow && p.skyVisibility >= 0.12f) 3.0f else 1.0f
+    return p.area * (0.28f + 0.72f * p.skyVisibility) * (0.80f + 0.40f * p.skyVisibility) * glazingPriority
+  }
+
+  /**
+   * Selects the primary wall portal for directional shadow casting and sun-entry coupling,
+   * prioritizing true glazed windows/doors in the occupied floor band over unglazed Pass-B gaps.
+   */
+  internal fun selectPrimaryWallPortal(
+    portals: List<WindowPortal>,
+    roomMidY: Float? = null,
+    roomHeight: Float? = null,
+  ): WindowPortal? {
+    val wallPortals = portals.filter { !it.isSkylight }
+    if (wallPortals.isEmpty()) return null
+    val floorBand = if (roomMidY != null && roomHeight != null) {
+      wallPortals.filter {
+        it.skyVisibility >= 0.20f && abs(it.center[1] - roomMidY) <= max(roomHeight * 0.85f, 4.5f)
+      }
+    } else {
+      emptyList()
+    }
+    val pool = floorBand
+      .ifEmpty { wallPortals.filter { it.skyVisibility >= 0.20f } }
+      .ifEmpty { wallPortals }
+    return pool.maxByOrNull { portalRankScore(it) }
   }
 
   internal fun computeSkyVisibility(
