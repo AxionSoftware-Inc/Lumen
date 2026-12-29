@@ -163,4 +163,77 @@ class MaterialGlbBoundsHitAndFinishTest {
     val hit = layout.hit(primitives[0], rayOrigin, rayDir, Float.POSITIVE_INFINITY, maxT = 2.5f)
     assertEquals(2.0f, hit!!, 1e-4f)
   }
+
+  @Test
+  fun bvhRayHitSelectsFrontmostTriangleAndPrunesMissesOnDenseMesh() {
+    val packer = GlbBinaryPacker()
+    val cols = 8
+    val rows = 8
+    val planeCount = 2 // 8 * 8 * 2 = 128 triangles (> 96 BVH threshold)
+    val totalTris = cols * rows * planeCount
+    val vertCount = totalTris * 3
+    val pos = FloatArray(vertCount * 3)
+    val norm = FloatArray(vertCount * 3)
+    val uv = FloatArray(vertCount * 2)
+    val uniqueSrc = IntArray(vertCount) { it }
+    val idx = IntArray(vertCount) { it }
+
+    var tri = 0
+    for (plane in 0 until planeCount) {
+      val z = if (plane == 0) -1.5f else 0.5f // plane 1 is closer to z = 4.0f
+      for (r in 0 until rows) {
+        for (c in 0 until cols) {
+          val x0 = c.toFloat()
+          val y0 = r.toFloat()
+          val vBase = tri * 3
+          val pBase = vBase * 3
+          val uBase = vBase * 2
+          pos[pBase] = x0; pos[pBase + 1] = y0; pos[pBase + 2] = z
+          pos[pBase + 3] = x0 + 0.9f; pos[pBase + 4] = y0; pos[pBase + 5] = z
+          pos[pBase + 6] = x0; pos[pBase + 7] = y0 + 0.9f; pos[pBase + 8] = z
+          for (k in 0 until 3) {
+            norm[pBase + k * 3 + 2] = 1f
+          }
+          uv[uBase] = 0f; uv[uBase + 1] = 0f
+          uv[uBase + 2] = 1f; uv[uBase + 3] = 0f
+          uv[uBase + 4] = 0f; uv[uBase + 5] = 1f
+          tri++
+        }
+      }
+    }
+
+    val prim = packer.packMeshPrimitive(pos, norm, uv, uniqueSrc, vertCount, idx, vertCount, 0)
+    val meshes = JSONArray().put(
+      JSONObject()
+        .put("name", "DenseMesh")
+        .put("primitives", JSONArray().put(prim)),
+    )
+    val nodes = JSONArray().put(
+      JSONObject().put("name", "DenseNode").put("mesh", 0),
+    )
+    val root = JSONObject()
+      .put("asset", JSONObject().put("version", "2.0"))
+      .put("materials", JSONArray().put(JSONObject().put("name", "Oak")))
+
+    val glb = packer.finalizeGlb(root, meshes, nodes, JSONArray().put(0))
+    val layout = VisualizationGlbMaterials.read(glb)!!
+    val primitive = layout.primitives("DenseNode", listOf("Oak"))!!.single()
+
+    val rayDir = floatArrayOf(0f, 0f, -1f, 0f)
+    // Pure CPU raycast (depth = POSITIVE_INFINITY) hits front plane z = 0.5f => depth = 3.5f
+    val hitDepth = layout.hit(primitive, floatArrayOf(5.2f, 4.2f, 4.0f, 1f), rayDir, Float.POSITIVE_INFINITY)
+    assertNotNull(hitDepth)
+    assertEquals(3.5f, hitDepth!!, 1e-4f)
+
+    // Depth-guided match still picks requested back plane (z = -1.5f => depth = 5.5f)
+    val depthGuided = layout.hit(primitive, floatArrayOf(5.2f, 4.2f, 4.0f, 1f), rayDir, 5.4f)
+    assertNotNull(depthGuided)
+    assertEquals(5.5f, depthGuided!!, 1e-4f)
+
+    // Respects maxT early rejection before front plane
+    assertNull(layout.hit(primitive, floatArrayOf(5.2f, 4.2f, 4.0f, 1f), rayDir, Float.POSITIVE_INFINITY, maxT = 3.0f))
+
+    // Misses inside grid gap (0.95, 0.95 is outside each 0.9 right triangle)
+    assertNull(layout.hit(primitive, floatArrayOf(2.8f, 2.8f, 4.0f, 1f), rayDir, Float.POSITIVE_INFINITY))
+  }
 }

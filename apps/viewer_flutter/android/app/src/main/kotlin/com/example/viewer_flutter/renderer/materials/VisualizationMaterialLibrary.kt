@@ -16,6 +16,8 @@ import java.io.File
 import java.io.InputStream
 import java.util.Collections
 import java.util.Locale
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.math.max
 import kotlin.math.pow
 import kotlin.math.roundToInt
@@ -610,6 +612,9 @@ internal class VisualizationMaterialLibrary(
   private val packs = mutableMapOf<ViewportMaterial, TextureSet>()
   private val defaults = mutableMapOf<MaterialDefinition, MaterialInstance>()
   private val ltexEncodingPending = Collections.synchronizedSet(HashSet<String>())
+  private val predecodedBitmaps = ConcurrentHashMap<String, Bitmap>()
+  private val prewarmStarted = AtomicBoolean(false)
+  @Volatile private var destroyed = false
   private val sampler = TextureSampler(
     TextureSampler.MinFilter.LINEAR_MIPMAP_LINEAR, TextureSampler.MagFilter.LINEAR, TextureSampler.WrapMode.REPEAT,
   ).apply { anisotropy = 2f }
@@ -799,6 +804,7 @@ internal class VisualizationMaterialLibrary(
   }
 
   fun destroy() {
+    destroyed = true
     defaults.values.forEach(engine::destroyMaterialInstance)
     compiledMaterials.values.forEach(engine::destroyMaterial)
     compiledMaterials.clear()
@@ -806,6 +812,53 @@ internal class VisualizationMaterialLibrary(
       engine.destroyTexture(pack.color)
       engine.destroyTexture(pack.normal)
       engine.destroyTexture(pack.arm)
+    }
+    predecodedBitmaps.values.forEach { bmp ->
+      if (!bmp.isRecycled) bmp.recycle()
+    }
+    predecodedBitmaps.clear()
+  }
+
+  /** Pre-decodes bundled PBR maps on a background thread so hover preview never stalls UI. */
+  fun prewarmBundledBitmapsAsync() {
+    val assetOpener = openAsset ?: return
+    if (!prewarmStarted.compareAndSet(false, true)) return
+    Thread({
+      try {
+        val dir = LumenMaterialCache.bundledTexCacheDir()
+        val useEtc2 = dir != null && LumenTexCompressor.isAvailable && LumenTexCompressor.supportsEtc2(engine)
+        for (preset in ViewportMaterial.entries) {
+          if (destroyed) break
+          if (preset.textureMeters == null || preset in packs) continue
+          for (map in listOf("color", "normal", "arm")) {
+            if (destroyed) break
+            val srgb = map == "color"
+            val isNormal = map == "normal"
+            val path = preset.texturePath(map)
+            if (!isNormal && useEtc2 && dir != null) {
+              val ltexFile = ViewportMaterial.bundledLtexFile(dir, path, srgb)
+              if (ltexFile.isFile && ltexFile.length() >= 28L) continue
+            }
+            if (predecodedBitmaps.containsKey(path)) continue
+            val dim = if (isNormal) ViewportMaterial.MAX_BUNDLED_NORMAL_DIM else ViewportMaterial.MAX_BUNDLED_TEX_DIM
+            runCatching {
+              val bmp = ViewportMaterial.decodeScaledBitmap(assetOpener, path, dim)
+              if (destroyed) {
+                bmp.recycle()
+              } else {
+                val prev = predecodedBitmaps.putIfAbsent(path, bmp)
+                if (prev != null) bmp.recycle()
+              }
+            }
+          }
+        }
+      } catch (_: Throwable) {
+        // Best-effort prewarm.
+      }
+    }, "lumen-mat-bmp-prewarm").apply {
+      isDaemon = true
+      priority = Thread.MIN_PRIORITY
+      start()
     }
   }
 
@@ -864,7 +917,8 @@ internal class VisualizationMaterialLibrary(
     }
 
     val texDim = if (isNormal) ViewportMaterial.MAX_BUNDLED_NORMAL_DIM else ViewportMaterial.MAX_BUNDLED_TEX_DIM
-    val bitmap = ViewportMaterial.decodeScaledBitmap(checkNotNull(openAsset), path, texDim)
+    val predecoded = predecodedBitmaps.remove(path)?.takeUnless { it.isRecycled }
+    val bitmap = predecoded ?: ViewportMaterial.decodeScaledBitmap(checkNotNull(openAsset), path, texDim)
     val texture = Texture.Builder()
       .width(bitmap.width).height(bitmap.height)
       .levels(32 - Integer.numberOfLeadingZeros(maxOf(bitmap.width, bitmap.height)))

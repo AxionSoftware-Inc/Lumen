@@ -5,6 +5,7 @@ import com.example.viewer_flutter.renderer.contracts.ShadowContracts
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.util.IdentityHashMap
+import java.util.concurrent.ConcurrentHashMap
 import java.util.zip.CRC32
 import kotlin.math.abs
 import kotlin.math.max
@@ -79,7 +80,22 @@ internal class VisualizationGlbMaterials private constructor(
     val distinct = indices.map { descriptions[it] }.distinct()
     distinct.singleOrNull() ?: distinct.firstOrNull()
   }
-  private val localBoundsCache = IdentityHashMap<Primitive, FloatArray>()
+  private val localBoundsCache = ConcurrentHashMap<Primitive, FloatArray>()
+  private val bvhCache = ConcurrentHashMap<Primitive, PrimitiveBvh>()
+
+  private class PrimitiveBvh(
+    val nodeBounds: FloatArray, // 6 floats per node: minX,minY,minZ,maxX,maxY,maxZ
+    val leftOrStart: IntArray, // internal: left child idx; leaf: start idx into triOrder
+    val rightOrCount: IntArray, // internal: -1 - rightChildIdx (< 0); leaf: triCount (> 0)
+    val triOrder: IntArray,
+  )
+
+  private val scratchThreadLocal = ThreadLocal.withInitial { ScratchBuffers() }
+
+  private class ScratchBuffers {
+    val verts = FloatArray(9)
+    val stack = IntArray(256)
+  }
   private val descriptionsByNormName = names.indices.groupBy { normalizeMaterialName(names[it]) }.mapValues { (_, indices) ->
     val distinct = indices.map { descriptions[it] }.distinct()
     distinct.singleOrNull() ?: distinct.firstOrNull()
@@ -258,6 +274,177 @@ internal class VisualizationGlbMaterials private constructor(
     return true
   }
 
+  private fun bvhFor(
+    primitive: Primitive,
+    data: ByteBuffer,
+    positions: Accessor,
+    indices: Accessor?,
+    count: Int,
+    step: Int,
+  ): PrimitiveBvh? {
+    bvhCache[primitive]?.let { return it }
+    val totalTris = if (primitive.mode == 4) count / 3 else count - 2
+    if (totalTris <= 96) return null
+
+    val roData = data.asReadOnlyBuffer().order(ByteOrder.LITTLE_ENDIAN)
+    val idxOffset = indices?.offset ?: 0
+    val idxStride = indices?.stride ?: 0
+    val idxType = indices?.type ?: 0
+    val posOffset = positions.offset
+    val posStride = positions.stride
+    val posCount = positions.count
+
+    val triBounds = FloatArray(totalTris * 6)
+    val triCx = FloatArray(totalTris)
+    val triCy = FloatArray(totalTris)
+    val triCz = FloatArray(totalTris)
+    val triOrder = IntArray(totalTris) { it }
+
+    fun readVert(idxPos: Int, triOff: Int, slot: Int): Boolean {
+      val vIdx = when (idxType) {
+        5121 -> roData.get(idxOffset + idxPos * idxStride).toInt() and 0xff
+        5123 -> roData.getShort(idxOffset + idxPos * idxStride).toInt() and 0xffff
+        5125 -> roData.getInt(idxOffset + idxPos * idxStride)
+        else -> idxPos
+      }
+      if (vIdx !in 0 until posCount) return false
+      val start = posOffset + vIdx * posStride
+      val x = roData.getFloat(start)
+      val y = roData.getFloat(start + 4)
+      val z = roData.getFloat(start + 8)
+      if (slot == 0) {
+        triBounds[triOff] = x; triBounds[triOff + 3] = x
+        triBounds[triOff + 1] = y; triBounds[triOff + 4] = y
+        triBounds[triOff + 2] = z; triBounds[triOff + 5] = z
+      } else {
+        if (x < triBounds[triOff]) triBounds[triOff] = x else if (x > triBounds[triOff + 3]) triBounds[triOff + 3] = x
+        if (y < triBounds[triOff + 1]) triBounds[triOff + 1] = y else if (y > triBounds[triOff + 4]) triBounds[triOff + 4] = y
+        if (z < triBounds[triOff + 2]) triBounds[triOff + 2] = z else if (z > triBounds[triOff + 5]) triBounds[triOff + 5] = z
+      }
+      return true
+    }
+
+    for (t in 0 until totalTris) {
+      val base = t * step
+      val o6 = t * 6
+      val ia = if (primitive.mode == 6) 0 else base
+      val ok = readVert(ia, o6, 0) && readVert(base + 1, o6, 1) && readVert(base + 2, o6, 2)
+      if (ok) {
+        triCx[t] = (triBounds[o6] + triBounds[o6 + 3]) * 0.5f
+        triCy[t] = (triBounds[o6 + 1] + triBounds[o6 + 4]) * 0.5f
+        triCz[t] = (triBounds[o6 + 2] + triBounds[o6 + 5]) * 0.5f
+      } else {
+        triBounds[o6] = 1e9f; triBounds[o6 + 1] = 1e9f; triBounds[o6 + 2] = 1e9f
+        triBounds[o6 + 3] = -1e9f; triBounds[o6 + 4] = -1e9f; triBounds[o6 + 5] = -1e9f
+      }
+    }
+
+    val maxNodes = totalTris * 2 + 2
+    val nodeBounds = FloatArray(maxNodes * 6)
+    val leftOrStart = IntArray(maxNodes)
+    val rightOrCount = IntArray(maxNodes)
+    var nodeCount = 0
+
+    fun buildNode(start: Int, end: Int): Int {
+      val nodeIdx = nodeCount++
+      var minX = Float.POSITIVE_INFINITY; var minY = Float.POSITIVE_INFINITY; var minZ = Float.POSITIVE_INFINITY
+      var maxX = Float.NEGATIVE_INFINITY; var maxY = Float.NEGATIVE_INFINITY; var maxZ = Float.NEGATIVE_INFINITY
+      var cMinX = Float.POSITIVE_INFINITY; var cMinY = Float.POSITIVE_INFINITY; var cMinZ = Float.POSITIVE_INFINITY
+      var cMaxX = Float.NEGATIVE_INFINITY; var cMaxY = Float.NEGATIVE_INFINITY; var cMaxZ = Float.NEGATIVE_INFINITY
+      for (i in start until end) {
+        val t = triOrder[i]
+        val o6 = t * 6
+        if (triBounds[o6] < minX) minX = triBounds[o6]
+        if (triBounds[o6 + 1] < minY) minY = triBounds[o6 + 1]
+        if (triBounds[o6 + 2] < minZ) minZ = triBounds[o6 + 2]
+        if (triBounds[o6 + 3] > maxX) maxX = triBounds[o6 + 3]
+        if (triBounds[o6 + 4] > maxY) maxY = triBounds[o6 + 4]
+        if (triBounds[o6 + 5] > maxZ) maxZ = triBounds[o6 + 5]
+        val cx = triCx[t]; val cy = triCy[t]; val cz = triCz[t]
+        if (cx < cMinX) cMinX = cx; if (cy < cMinY) cMinY = cy; if (cz < cMinZ) cMinZ = cz
+        if (cx > cMaxX) cMaxX = cx; if (cy > cMaxY) cMaxY = cy; if (cz > cMaxZ) cMaxZ = cz
+      }
+      val n6 = nodeIdx * 6
+      val pad = 0.004f
+      nodeBounds[n6] = minX - pad; nodeBounds[n6 + 1] = minY - pad; nodeBounds[n6 + 2] = minZ - pad
+      nodeBounds[n6 + 3] = maxX + pad; nodeBounds[n6 + 4] = maxY + pad; nodeBounds[n6 + 5] = maxZ + pad
+
+      val nTris = end - start
+      if (nTris <= 12) {
+        leftOrStart[nodeIdx] = start
+        rightOrCount[nodeIdx] = nTris
+        return nodeIdx
+      }
+      val dx = cMaxX - cMinX; val dy = cMaxY - cMinY; val dz = cMaxZ - cMinZ
+      val axis = if (dx >= dy && dx >= dz) 0 else if (dy >= dz) 1 else 2
+      val midCoord = when (axis) {
+        0 -> (cMinX + cMaxX) * 0.5f
+        1 -> (cMinY + cMaxY) * 0.5f
+        else -> (cMinZ + cMaxZ) * 0.5f
+      }
+      var i = start
+      var j = end - 1
+      while (i <= j) {
+        val c = when (axis) {
+          0 -> triCx[triOrder[i]]
+          1 -> triCy[triOrder[i]]
+          else -> triCz[triOrder[i]]
+        }
+        if (c < midCoord) {
+          i++
+        } else {
+          val tmp = triOrder[i]
+          triOrder[i] = triOrder[j]
+          triOrder[j] = tmp
+          j--
+        }
+      }
+      val split = if (i <= start + 1 || i >= end - 1) start + nTris / 2 else i
+      val leftChild = buildNode(start, split)
+      val rightChild = buildNode(split, end)
+      leftOrStart[nodeIdx] = leftChild
+      rightOrCount[nodeIdx] = -1 - rightChild
+      return nodeIdx
+    }
+
+    buildNode(0, totalTris)
+    return PrimitiveBvh(
+      nodeBounds = nodeBounds.copyOf(nodeCount * 6),
+      leftOrStart = leftOrStart.copyOf(nodeCount),
+      rightOrCount = rightOrCount.copyOf(nodeCount),
+      triOrder = triOrder,
+    ).also { bvhCache.putIfAbsent(primitive, it) }
+  }
+
+  private fun rayBoxEntryT(
+    bounds: FloatArray,
+    bOff: Int,
+    origin: FloatArray,
+    direction: FloatArray,
+    maxT: Float,
+  ): Float {
+    var tMin = 0f
+    var tMax = maxT
+    for (axis in 0..2) {
+      val d = direction[axis]
+      val bMin = bounds[bOff + axis]
+      val bMax = bounds[bOff + axis + 3]
+      val o = origin[axis]
+      if (abs(d) < 1e-8f) {
+        if (o < bMin || o > bMax) return Float.POSITIVE_INFINITY
+      } else {
+        val inv = 1f / d
+        var t1 = (bMin - o) * inv
+        var t2 = (bMax - o) * inv
+        if (t1 > t2) { val tmp = t1; t1 = t2; t2 = tmp }
+        tMin = max(tMin, t1)
+        tMax = min(tMax, t2)
+        if (tMin > tMax) return Float.POSITIVE_INFINITY
+      }
+    }
+    return tMin
+  }
+
   fun hit(
     primitive: Primitive,
     origin: FloatArray,
@@ -265,7 +452,8 @@ internal class VisualizationGlbMaterials private constructor(
     depth: Float,
     maxT: Float = Float.POSITIVE_INFINITY,
   ): Float? {
-    val data = binary ?: return null
+    val srcData = binary ?: return null
+    val data = srcData.asReadOnlyBuffer().order(ByteOrder.LITTLE_ENDIAN)
     val positions = primitive.positions ?: return null
     val indices = primitive.indices
     if (primitive.indexed && indices == null) return null
@@ -273,9 +461,9 @@ internal class VisualizationGlbMaterials private constructor(
     val step = if (primitive.mode == 4) 3 else 1
     if (primitive.mode !in 4..6 || count < 3) return null
     if (!rayIntersectsBounds(localBoundsFor(primitive, data, positions), origin, direction, maxT)) return null
-    val a = FloatArray(3)
-    val b = FloatArray(3)
-    val c = FloatArray(3)
+
+    val scratch = scratchThreadLocal.get() ?: ScratchBuffers()
+    val v = scratch.verts
     var nearest: Float? = null
     var error = Float.POSITIVE_INFINITY
     val idxOffset = indices?.offset ?: 0
@@ -284,7 +472,8 @@ internal class VisualizationGlbMaterials private constructor(
     val posOffset = positions.offset
     val posStride = positions.stride
     val posCount = positions.count
-    fun vertex(index: Int, point: FloatArray): Boolean {
+
+    fun readVertex(index: Int, dstOff: Int): Boolean {
       val position = when (idxType) {
         5121 -> data.get(idxOffset + index * idxStride).toInt() and 0xff
         5123 -> data.getShort(idxOffset + index * idxStride).toInt() and 0xffff
@@ -293,23 +482,81 @@ internal class VisualizationGlbMaterials private constructor(
       }
       if (position !in 0 until posCount) return false
       val start = posOffset + position * posStride
-      point[0] = data.getFloat(start)
-      point[1] = data.getFloat(start + 4)
-      point[2] = data.getFloat(start + 8)
+      v[dstOff] = data.getFloat(start)
+      v[dstOff + 1] = data.getFloat(start + 4)
+      v[dstOff + 2] = data.getFloat(start + 8)
       return true
     }
-    for (i in 0 until count - 2 step step) {
-      val ia = if (primitive.mode == 6) 0 else i
-      if (!vertex(ia, a) || !vertex(i + 1, b) || !vertex(i + 2, c)) continue
-      val t = GlbMaterialAnalyzer.triangleDepth(a, b, c, origin, direction) ?: continue
-      if (t >= maxT) continue
+
+    fun testTriBase(base: Int, curLimit: Float) {
+      val ia = if (primitive.mode == 6) 0 else base
+      if (!readVertex(ia, 0) || !readVertex(base + 1, 3) || !readVertex(base + 2, 6)) return
+      val t = triangleDepthFlat(v, origin, direction) ?: return
+      if (t >= curLimit) return
       val delta = if (depth.isFinite()) abs(t - depth) else t
       if (delta < error) {
         nearest = t
         error = delta
       }
     }
+
+    val bvh = bvhFor(primitive, data, positions, indices, count, step)
+    if (bvh != null) {
+      var curMax = maxT
+      val stack = scratch.stack
+      var sp = 0
+      stack[sp++] = 0
+      while (sp > 0) {
+        val node = stack[--sp]
+        val roc = bvh.rightOrCount[node]
+        if (roc > 0) {
+          val start = bvh.leftOrStart[node]
+          val end = start + roc
+          for (i in start until end) {
+            testTriBase(bvh.triOrder[i] * step, curMax)
+            if (!depth.isFinite() && nearest != null) curMax = min(curMax, nearest!!)
+          }
+        } else {
+          val left = bvh.leftOrStart[node]
+          val right = -1 - roc
+          val tL = rayBoxEntryT(bvh.nodeBounds, left * 6, origin, direction, curMax)
+          val tR = rayBoxEntryT(bvh.nodeBounds, right * 6, origin, direction, curMax)
+          if (tL < curMax && tR < curMax) {
+            if (tL <= tR) {
+              if (sp + 2 <= stack.size) { stack[sp++] = right; stack[sp++] = left }
+            } else {
+              if (sp + 2 <= stack.size) { stack[sp++] = left; stack[sp++] = right }
+            }
+          } else if (tL < curMax && sp + 1 <= stack.size) {
+            stack[sp++] = left
+          } else if (tR < curMax && sp + 1 <= stack.size) {
+            stack[sp++] = right
+          }
+        }
+      }
+      return nearest
+    }
+
+    for (i in 0 until count - 2 step step) {
+      testTriBase(i, maxT)
+    }
     return nearest
+  }
+
+  private fun triangleDepthFlat(v: FloatArray, o: FloatArray, d: FloatArray): Float? {
+    val ax = v[0]; val ay = v[1]; val az = v[2]
+    val ex = v[3] - ax; val ey = v[4] - ay; val ez = v[5] - az
+    val fx = v[6] - ax; val fy = v[7] - ay; val fz = v[8] - az
+    val px = d[1] * fz - d[2] * fy; val py = d[2] * fx - d[0] * fz; val pz = d[0] * fy - d[1] * fx
+    val determinant = ex * px + ey * py + ez * pz
+    if (abs(determinant) < 1e-10f) return null
+    val x = o[0] - ax; val y = o[1] - ay; val z = o[2] - az
+    val u = (x * px + y * py + z * pz) / determinant
+    if (u < -0.0001f || u > 1.0001f) return null
+    val qx = y * ez - z * ey; val qy = z * ex - x * ez; val qz = x * ey - y * ex
+    val vCoord = (d[0] * qx + d[1] * qy + d[2] * qz) / determinant
+    if (vCoord < -0.0001f || u + vCoord > 1.0001f) return null
+    return ((fx * qx + fy * qy + fz * qz) / determinant).takeIf { it.isFinite() && it > 0f }
   }
 
   fun forEachShadowTriangle(

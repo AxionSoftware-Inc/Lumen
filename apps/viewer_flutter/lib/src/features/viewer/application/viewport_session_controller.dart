@@ -34,10 +34,13 @@ class ViewportSessionController extends ViewerChangeNotifier {
   final List<void Function()> _materialDragListeners = <void Function()>[];
   bool _applyingMaterial = false;
   bool _draggingMaterial = false;
+  Timer? _materialPreviewTimer;
   String? _materialPreviewPreset;
   double _materialPreviewX = -1.0;
   double _materialPreviewY = -1.0;
-  int _lastMaterialPreviewMs = 0;
+  double _materialPreviewActiveX = -1.0;
+  double _materialPreviewActiveY = -1.0;
+  bool _materialPreviewShown = false;
   bool _materialPreviewInFlight = false;
   bool _materialDropPending = false;
   String? _materialError;
@@ -133,10 +136,14 @@ class ViewportSessionController extends ViewerChangeNotifier {
     _applyingMaterial = false;
     final dragChanged = _draggingMaterial;
     _draggingMaterial = false;
+    _materialPreviewTimer?.cancel();
+    _materialPreviewTimer = null;
     _materialPreviewPreset = null;
     _materialPreviewX = -1.0;
     _materialPreviewY = -1.0;
-    _lastMaterialPreviewMs = 0;
+    _materialPreviewActiveX = -1.0;
+    _materialPreviewActiveY = -1.0;
+    _materialPreviewShown = false;
     _materialPreviewInFlight = false;
     _materialDropPending = false;
     _lighting = ViewportLighting();
@@ -546,42 +553,74 @@ class ViewportSessionController extends ViewerChangeNotifier {
   }
 
   void previewMaterialAtNormalized(String presetId, double nx, double ny) {
-    if (_viewId == null || !_draggingMaterial) return;
-    // DragTarget emits high-frequency pointer moves. Coalesce both by time
-    // and distance and skip overlapping picks while one is in flight.
-    final nowMs = DateTime.now().millisecondsSinceEpoch;
-    final samePreset = _materialPreviewPreset == presetId;
-    if (_materialPreviewInFlight) return;
-    if (samePreset && (nowMs - _lastMaterialPreviewMs) < 45) return;
-    if (samePreset &&
-        (_materialPreviewX - nx).abs() < 0.012 &&
-        (_materialPreviewY - ny).abs() < 0.012) {
-      return;
+    if (_viewId == null || !_draggingMaterial || _materialDropPending) return;
+    // Keep floating card motion 100% decoupled from the 3D viewport: while the
+    // finger glides across the screen, skip synchronous raycasts and trigger a
+    // single background preview once the finger dwells over a surface (~85ms).
+    if (_materialPreviewShown &&
+        ((_materialPreviewActiveX - nx).abs() > 0.025 ||
+            (_materialPreviewActiveY - ny).abs() > 0.025)) {
+      _materialPreviewShown = false;
+      _materialPreviewActiveX = -1.0;
+      _materialPreviewActiveY = -1.0;
+      unawaited(
+          _gateway.invokeMaterial('cancelPreview', const <String, Object?>{}));
     }
     _materialPreviewPreset = presetId;
     _materialPreviewX = nx;
     _materialPreviewY = ny;
-    _lastMaterialPreviewMs = nowMs;
-    _materialPreviewInFlight = true;
-    unawaited(_gateway.invokeMaterial('preview', <String, Object?>{
-      'preset': presetId,
-      'x': nx,
-      'y': ny,
-    }).whenComplete(() => _materialPreviewInFlight = false));
+    _materialPreviewTimer?.cancel();
+    _materialPreviewTimer = Timer(const Duration(milliseconds: 85), () {
+      _materialPreviewTimer = null;
+      if (isDisposed ||
+          !_draggingMaterial ||
+          _materialDropPending ||
+          _viewId == null ||
+          _materialPreviewInFlight) {
+        return;
+      }
+      final targetX = _materialPreviewX;
+      final targetY = _materialPreviewY;
+      final targetPreset = _materialPreviewPreset;
+      if (targetPreset == null || targetX < 0 || targetY < 0) return;
+      _materialPreviewInFlight = true;
+      unawaited(_gateway.invokeMaterial('preview', <String, Object?>{
+        'preset': targetPreset,
+        'x': targetX,
+        'y': targetY,
+      }).then((result) {
+        if (!isDisposed && _draggingMaterial && result != null) {
+          _materialPreviewShown = true;
+          _materialPreviewActiveX = targetX;
+          _materialPreviewActiveY = targetY;
+        }
+      }).whenComplete(() => _materialPreviewInFlight = false));
+    });
   }
 
   void cancelMaterialPreview() {
+    _materialPreviewTimer?.cancel();
+    _materialPreviewTimer = null;
     _materialPreviewPreset = null;
     _materialPreviewX = -1.0;
     _materialPreviewY = -1.0;
-    if (_viewId != null) {
+    _materialPreviewActiveX = -1.0;
+    _materialPreviewActiveY = -1.0;
+    final wasShown = _materialPreviewShown;
+    _materialPreviewShown = false;
+    if (_viewId != null && (wasShown || _materialPreviewInFlight)) {
       unawaited(
           _gateway.invokeMaterial('cancelPreview', const <String, Object?>{}));
     }
   }
 
   void dropMaterialAtNormalized(String presetId, double nx, double ny) {
+    _materialPreviewTimer?.cancel();
+    _materialPreviewTimer = null;
     _materialDropPending = true;
+    _materialPreviewShown = false;
+    _materialPreviewActiveX = -1.0;
+    _materialPreviewActiveY = -1.0;
     _materialPreviewPreset = null;
     _materialPreviewX = -1.0;
     _materialPreviewY = -1.0;
@@ -1003,6 +1042,8 @@ class ViewportSessionController extends ViewerChangeNotifier {
   @override
   void dispose() {
     _cancelLightingTimer();
+    _materialPreviewTimer?.cancel();
+    _materialPreviewTimer = null;
     _materialDragListeners.clear();
     _gateway.dispose();
     super.dispose();

@@ -159,6 +159,7 @@ class _VisualizationSamplePageState extends State<_VisualizationSamplePage> {
 
   @override
   void dispose() {
+    ViewportStyle.backdropBlurSuspended.value = false;
     _projects.removeListener(_onControllerChanged);
     _projects.dispose();
     _session.dispose();
@@ -287,36 +288,38 @@ class _VisualizationSamplePageState extends State<_VisualizationSamplePage> {
           body: Stack(
             children: <Widget>[
               Positioned.fill(
-                child: PlatformViewLink(
-                  key: ValueKey<String>(active.id),
-                  viewType: 'lumen/visualization_sample',
-                  surfaceFactory: (context, controller) => AndroidViewSurface(
-                    controller: controller as AndroidViewController,
-                    gestureRecognizers: const <Factory<
-                        OneSequenceGestureRecognizer>>{
-                      Factory<OneSequenceGestureRecognizer>(
-                          EagerGestureRecognizer.new),
+                child: RepaintBoundary(
+                  child: PlatformViewLink(
+                    key: ValueKey<String>(active.id),
+                    viewType: 'lumen/visualization_sample',
+                    surfaceFactory: (context, controller) => AndroidViewSurface(
+                      controller: controller as AndroidViewController,
+                      gestureRecognizers: const <Factory<
+                          OneSequenceGestureRecognizer>>{
+                        Factory<OneSequenceGestureRecognizer>(
+                            EagerGestureRecognizer.new),
+                      },
+                      hitTestBehavior: PlatformViewHitTestBehavior.opaque,
+                    ),
+                    onCreatePlatformView: (params) {
+                      final controller =
+                          PlatformViewsService.initExpensiveAndroidView(
+                        id: params.id,
+                        viewType: 'lumen/visualization_sample',
+                        layoutDirection: TextDirection.ltr,
+                        creationParams: active.toCreationParams(widget.settings),
+                        creationParamsCodec: const StandardMessageCodec(),
+                        onFocus: () => params.onFocusChanged(true),
+                      );
+                      controller
+                        ..addOnPlatformViewCreatedListener((id) {
+                          params.onPlatformViewCreated(id);
+                          _session.attachPlatformView(active, id);
+                        })
+                        ..create();
+                      return controller;
                     },
-                    hitTestBehavior: PlatformViewHitTestBehavior.opaque,
                   ),
-                  onCreatePlatformView: (params) {
-                    final controller =
-                        PlatformViewsService.initExpensiveAndroidView(
-                      id: params.id,
-                      viewType: 'lumen/visualization_sample',
-                      layoutDirection: TextDirection.ltr,
-                      creationParams: active.toCreationParams(widget.settings),
-                      creationParamsCodec: const StandardMessageCodec(),
-                      onFocus: () => params.onFocusChanged(true),
-                    );
-                    controller
-                      ..addOnPlatformViewCreatedListener((id) {
-                        params.onPlatformViewCreated(id);
-                        _session.attachPlatformView(active, id);
-                      })
-                      ..create();
-                    return controller;
-                  },
                 ),
               ),
               Positioned.fill(
@@ -336,17 +339,26 @@ class _VisualizationSamplePageState extends State<_VisualizationSamplePage> {
                     ),
                     builder: (_, __, ___) => const SizedBox.expand(),
                   ),
-                  builder: (_, child) => IgnorePointer(
-                    ignoring:
-                        !(_session.materialsOpen && _session.draggingMaterial),
-                    child: child,
-                  ),
+                  builder: (_, child) {
+                    final activeDrag =
+                        _session.materialsOpen && _session.draggingMaterial;
+                    final suspend = activeDrag || _session.draggingLibrary;
+                    if (ViewportStyle.backdropBlurSuspended.value != suspend) {
+                      ViewportStyle.backdropBlurSuspended.value = suspend;
+                    }
+                    return IgnorePointer(ignoring: !activeDrag, child: child);
+                  },
                 ),
               ),
               Positioned.fill(
                 child: ListenableBuilder(
                   listenable: _sessionListenable,
                   builder: (context, _) {
+                    final suspend =
+                        _session.draggingMaterial || _session.draggingLibrary;
+                    if (ViewportStyle.backdropBlurSuspended.value != suspend) {
+                      ViewportStyle.backdropBlurSuspended.value = suspend;
+                    }
                     if (!_session.libraryOpen || !_session.draggingLibrary) {
                       return const SizedBox.shrink();
                     }
@@ -366,21 +378,23 @@ class _VisualizationSamplePageState extends State<_VisualizationSamplePage> {
                 ),
               ),
               Positioned.fill(
-                child: SafeArea(
-                  minimum: const EdgeInsets.all(12),
-                  child: Theme(
-                    data: ViewportStyle.overlayTheme(context),
-                    child: ListenableBuilder(
-                      listenable: _sessionListenable,
-                      builder: (context, _) => LayoutBuilder(
-                        builder: (context, constraints) =>
-                            VisualizationViewportOverlay(
-                          active: active,
-                          session: _session,
-                          compact: constraints.maxWidth < 820,
-                          materialShelfKey: _materialShelfKey,
-                          libraryShelfKey: _libraryShelfKey,
-                          onCloseProject: _closeProject,
+                child: RepaintBoundary(
+                  child: SafeArea(
+                    minimum: const EdgeInsets.all(12),
+                    child: Theme(
+                      data: ViewportStyle.overlayTheme(context),
+                      child: ListenableBuilder(
+                        listenable: _sessionListenable,
+                        builder: (context, _) => LayoutBuilder(
+                          builder: (context, constraints) =>
+                              VisualizationViewportOverlay(
+                            active: active,
+                            session: _session,
+                            compact: constraints.maxWidth < 820,
+                            materialShelfKey: _materialShelfKey,
+                            libraryShelfKey: _libraryShelfKey,
+                            onCloseProject: _closeProject,
+                          ),
                         ),
                       ),
                     ),

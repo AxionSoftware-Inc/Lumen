@@ -27,6 +27,11 @@ abstract final class ViewportStyle {
   static const warning = Color(0xFFF87171);
   static const sun = Color(0xFFFBBF24);
 
+  /// Suspends expensive live BackdropFilter re-blurs while dragging cards over
+  /// the 3D PlatformView so floating drag sprites glide smoothly at 120Hz.
+  static final ValueNotifier<bool> backdropBlurSuspended =
+      ValueNotifier<bool>(false);
+
   static const gap = 8.0;
   static const radius = 20.0;
   static const panelWidth = 276.0;
@@ -151,8 +156,8 @@ class ViewportPanel extends StatelessWidget {
         ),
         child: ClipRRect(
           borderRadius: BorderRadius.circular(ViewportStyle.radius),
-          child: BackdropFilter(
-            filter: ImageFilter.blur(sigmaX: 28, sigmaY: 28),
+          child: ValueListenableBuilder<bool>(
+            valueListenable: ViewportStyle.backdropBlurSuspended,
             child: DecoratedBox(
               decoration: BoxDecoration(
                 borderRadius: BorderRadius.circular(ViewportStyle.radius),
@@ -164,8 +169,8 @@ class ViewportPanel extends StatelessWidget {
                   begin: Alignment.topLeft,
                   end: Alignment.bottomRight,
                   colors: [
-                    Color(0x82171D2A),
-                    Color(0x660B0F17),
+                    Color(0x9A171D2A),
+                    Color(0x880B0F17),
                   ],
                 ),
               ),
@@ -188,6 +193,15 @@ class ViewportPanel extends StatelessWidget {
                 ),
               ),
             ),
+            builder: (_, suspended, inner) => suspended
+                ? DecoratedBox(
+                    decoration: const BoxDecoration(color: Color(0xD8111622)),
+                    child: inner,
+                  )
+                : BackdropFilter(
+                    filter: ImageFilter.blur(sigmaX: 12, sigmaY: 12),
+                    child: inner,
+                  ),
           ),
         ),
       );
@@ -317,8 +331,8 @@ class ViewportDock extends StatelessWidget {
         ),
         child: ClipRRect(
           borderRadius: BorderRadius.circular(999),
-          child: BackdropFilter(
-            filter: ImageFilter.blur(sigmaX: 24, sigmaY: 24),
+          child: ValueListenableBuilder<bool>(
+            valueListenable: ViewportStyle.backdropBlurSuspended,
             child: DecoratedBox(
               decoration: BoxDecoration(
                 borderRadius: BorderRadius.circular(999),
@@ -330,8 +344,8 @@ class ViewportDock extends StatelessWidget {
                   begin: Alignment.topCenter,
                   end: Alignment.bottomCenter,
                   colors: [
-                    Color(0x7C181F2D),
-                    Color(0x660B0F18),
+                    Color(0x94181F2D),
+                    Color(0x820B0F18),
                   ],
                 ),
               ),
@@ -341,6 +355,15 @@ class ViewportDock extends StatelessWidget {
                 child: Row(mainAxisSize: MainAxisSize.min, children: tools),
               ),
             ),
+            builder: (_, suspended, inner) => suspended
+                ? DecoratedBox(
+                    decoration: const BoxDecoration(color: Color(0xD4121723)),
+                    child: inner,
+                  )
+                : BackdropFilter(
+                    filter: ImageFilter.blur(sigmaX: 12, sigmaY: 12),
+                    child: inner,
+                  ),
           ),
         ),
       );

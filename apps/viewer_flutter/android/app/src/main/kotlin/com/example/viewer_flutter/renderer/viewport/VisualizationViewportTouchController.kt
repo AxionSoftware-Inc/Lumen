@@ -261,41 +261,70 @@ internal class VisualizationViewportTouchController(
     val origin = floatArrayOf(model[12], model[13], model[14], 1f)
     val ray = FloatArray(4)
     computeCameraRay(x, y, viewportWidth, viewportHeight, model, ray)
-    // Synchronous CPU raycast bypasses ShadowProxy renderables and avoids GPU readback stalls.
-    asset.selectMaterialAtRay(origin, ray, updateSelection = updateSelection)?.let { hitSelection ->
-      bumpPickGeneration()
-      onRequestPickRender()
-      selected(hitSelection)
-      return
-    }
-
     val near = camera.near
     val generation = ++pickGeneration
-    view.pick(x, viewportHeight - 1 - y, pickHandler) { hit ->
+
+    asset.selectMaterialAtRayAsync(
+      origin = origin,
+      direction = ray,
+      updateSelection = updateSelection,
+      handler = pickHandler,
+      isStale = { isDisposed() || !cameraRig.control.materialMode || generation != pickGeneration || sampleProvider() !== asset },
+    ) { hitSelection ->
       if (isDisposed() || !cameraRig.control.materialMode || generation != pickGeneration || sampleProvider() !== asset) {
         cancelled()
-        return@pick
+        return@selectMaterialAtRayAsync
       }
-      val depth = if (hit.depth > 0f) near / hit.depth else Float.POSITIVE_INFINITY
-      selected(asset.selectMaterial(hit.renderable, origin, ray, depth, updateSelection = updateSelection))
+      if (hitSelection != null) {
+        onRequestPickRender()
+        selected(hitSelection)
+        return@selectMaterialAtRayAsync
+      }
+      // GPU fallback only when CPU triangle intersection has no hit (e.g. compressed primitives).
+      view.pick(x, viewportHeight - 1 - y, pickHandler) { hit ->
+        if (isDisposed() || !cameraRig.control.materialMode || generation != pickGeneration || sampleProvider() !== asset) {
+          cancelled()
+          return@pick
+        }
+        val depth = if (hit.depth > 0f) near / hit.depth else Float.POSITIVE_INFINITY
+        selected(asset.selectMaterial(hit.renderable, origin, ray, depth, updateSelection = updateSelection))
+      }
+      onRequestPickRender()
     }
-    onRequestPickRender()
   }
 
-  fun previewMaterialAt(x: Int, y: Int, applyPreview: (Int) -> Map<String, Any>?): Map<String, Any>? {
-    val asset = sampleProvider()?.takeUnless { it.isLoading } ?: return null
+  fun previewMaterialAtAsync(
+    x: Int,
+    y: Int,
+    applyPreview: (Int) -> Map<String, Any>?,
+    completed: (Map<String, Any>?) -> Unit,
+  ) {
+    val asset = sampleProvider()?.takeUnless { it.isLoading }
     val (viewportWidth, viewportHeight) = viewportSizeProvider()
-    if (!hasSwapChain() || !canDropMaterialPick() || x !in 0 until viewportWidth || y !in 0 until viewportHeight) {
-      return null
+    if (asset == null || !hasSwapChain() || !canDropMaterialPick() || x !in 0 until viewportWidth || y !in 0 until viewportHeight) {
+      completed(null)
+      return
     }
     onApplyCameraNow()
     val model = camera.getModelMatrix(FloatArray(16))
     val origin = floatArrayOf(model[12], model[13], model[14], 1f)
     val ray = FloatArray(4)
     computeCameraRay(x, y, viewportWidth, viewportHeight, model, ray)
-    val selection = asset.selectMaterialAtRay(origin, ray, updateSelection = false) ?: return null
-    val id = selection["id"] as? Int ?: return null
-    return applyPreview(id)
+    val generation = ++pickGeneration
+    asset.selectMaterialAtRayAsync(
+      origin = origin,
+      direction = ray,
+      updateSelection = false,
+      handler = pickHandler,
+      isStale = { isDisposed() || !cameraRig.control.materialMode || generation != pickGeneration || sampleProvider() !== asset },
+    ) { selection ->
+      if (isDisposed() || !cameraRig.control.materialMode || generation != pickGeneration || sampleProvider() !== asset) {
+        completed(null)
+        return@selectMaterialAtRayAsync
+      }
+      val id = selection?.get("id") as? Int
+      completed(id?.let(applyPreview))
+    }
   }
 
   fun dropMaterialAt(

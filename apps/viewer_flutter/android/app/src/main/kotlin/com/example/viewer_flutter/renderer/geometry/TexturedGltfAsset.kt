@@ -311,6 +311,7 @@ internal class TexturedGltfAsset private constructor(
       if (userTransformOffset.any { it != 0f }) {
         applyUserTransformInternal()
       }
+      materialLibrary.prewarmBundledBitmapsAsync()
     }
   }
 
@@ -410,6 +411,22 @@ internal class TexturedGltfAsset private constructor(
     direction: FloatArray,
     updateSelection: Boolean = true,
   ): Map<String, Any>? = materialEditor?.selectAtRay(origin, direction, updateSelection)
+
+  fun selectMaterialAtRayAsync(
+    origin: FloatArray,
+    direction: FloatArray,
+    updateSelection: Boolean,
+    handler: android.os.Handler,
+    isStale: () -> Boolean,
+    onResolved: (Map<String, Any>?) -> Unit,
+  ) {
+    val editor = materialEditor
+    if (editor == null) {
+      onResolved(null)
+      return
+    }
+    editor.selectAtRayAsync(origin, direction, updateSelection, handler, isStale, onResolved)
+  }
 
   fun selectMaterial(
     entity: Int,

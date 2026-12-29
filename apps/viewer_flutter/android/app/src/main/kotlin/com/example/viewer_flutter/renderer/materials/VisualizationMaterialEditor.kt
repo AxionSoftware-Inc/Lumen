@@ -2,6 +2,7 @@ package com.example.viewer_flutter.renderer.materials
 
 import android.content.SharedPreferences
 import android.opengl.Matrix
+import android.os.Handler
 import android.util.Log
 import com.google.android.filament.Box
 import com.google.android.filament.Engine
@@ -10,6 +11,8 @@ import com.google.android.filament.MaterialInstance
 import com.google.android.filament.VertexBuffer
 import com.google.android.filament.gltfio.FilamentAsset
 import org.json.JSONObject
+import java.util.concurrent.ExecutorService
+import java.util.concurrent.Executors
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
@@ -79,6 +82,10 @@ internal class VisualizationMaterialEditor(
   private var selectedSurfaceId: Int? = null
   private var selectedPulseStartNs: Long = 0L
   private var materialModeActive: Boolean = false
+  @Volatile private var destroyed = false
+  private val pickExecutor: ExecutorService = Executors.newSingleThreadExecutor { runnable ->
+    Thread(runnable, "lumen-mat-pick").apply { isDaemon = true }
+  }
 
   init {
     val saved = preferences?.getString(key, null)
@@ -233,26 +240,29 @@ internal class VisualizationMaterialEditor(
     }
   }
 
-  fun selectAtRay(
-    origin: FloatArray,
-    direction: FloatArray,
-    updateSelection: Boolean = true,
-  ): Map<String, Any>? {
+  private class RayCandidate(
+    val entity: Int,
+    val tBox: Float,
+    val world: FloatArray,
+    val localBox: FloatArray?,
+    val slots: List<Slot>,
+  )
+
+  private class RayPickSnapshot(
+    val orig: FloatArray,
+    val dir: FloatArray,
+    val candidates: List<RayCandidate>,
+  )
+
+  private class RayHit(val slot: Slot, val t: Float)
+
+  private fun captureRayPickSnapshot(origin: FloatArray, direction: FloatArray): RayPickSnapshot? {
     val dirLen = sqrt(direction[0] * direction[0] + direction[1] * direction[1] + direction[2] * direction[2])
     if (!dirLen.isFinite() || dirLen < 1e-6f) return null
     val dir = floatArrayOf(direction[0] / dirLen, direction[1] / dirLen, direction[2] / dirLen, 0f)
     val orig = floatArrayOf(origin[0], origin[1], origin[2], 1f)
-
-    var bestT = Float.POSITIVE_INFINITY
-    var bestSlot: Slot? = null
     val world = FloatArray(16)
-    val inverse = FloatArray(16)
-    val localOrigin = FloatArray(4)
-    val localDir = FloatArray(4)
-
-    class Candidate(val entity: Int, val tBox: Float, val world: FloatArray, val slots: List<Slot>)
-    val candidates = ArrayList<Candidate>(16)
-
+    val candidates = ArrayList<RayCandidate>(16)
     for ((entity, slots) in entities) {
       if (slots.isEmpty() || !isEntityVisible(entity)) continue
       val ri = renderables.getInstance(entity)
@@ -260,23 +270,30 @@ internal class VisualizationMaterialEditor(
       val lb = entityLocalBoxes[entity] ?: continue
       val ti = transforms.getInstance(entity)
       if (ti != 0) transforms.getWorldTransform(ti, world) else Matrix.setIdentityM(world, 0)
-      val tBox = rayIntersectsTransformedBox(orig, dir, lb, world, bestT)
+      val tBox = rayIntersectsTransformedBox(orig, dir, lb, world, Float.POSITIVE_INFINITY)
       if (tBox < Float.POSITIVE_INFINITY) {
-        candidates.add(Candidate(entity, tBox, world.copyOf(), slots))
+        candidates.add(RayCandidate(entity, tBox, world.copyOf(), lb, slots))
       }
     }
     if (candidates.size > 1) candidates.sortBy { it.tBox }
+    return RayPickSnapshot(orig, dir, candidates)
+  }
 
-    for (cand in candidates) {
+  private fun resolveRayPickSnapshot(snapshot: RayPickSnapshot): RayHit? {
+    var bestT = Float.POSITIVE_INFINITY
+    var bestSlot: Slot? = null
+    val inverse = FloatArray(16)
+    val localOrigin = FloatArray(4)
+    val localDir = FloatArray(4)
+    for (cand in snapshot.candidates) {
       if (cand.tBox >= bestT) break
       if (!Matrix.invertM(inverse, 0, cand.world, 0)) continue
-      Matrix.multiplyMV(localOrigin, 0, inverse, 0, orig, 0)
-      Matrix.multiplyMV(localDir, 0, inverse, 0, dir, 0)
-      val localBox = entityLocalBoxes[cand.entity]
+      Matrix.multiplyMV(localOrigin, 0, inverse, 0, snapshot.orig, 0)
+      Matrix.multiplyMV(localDir, 0, inverse, 0, snapshot.dir, 0)
       for (slot in cand.slots) {
         val tHit = layout.hit(slot.primitive, localOrigin, localDir, Float.POSITIVE_INFINITY, maxT = bestT)
-          ?: if (slot.primitive.positions == null && localBox != null) {
-            rayIntersectsLocalBoxT(localOrigin, localDir, localBox, bestT)
+          ?: if (slot.primitive.positions == null && cand.localBox != null) {
+            rayIntersectsLocalBoxT(localOrigin, localDir, cand.localBox, bestT)
           } else null
         if (tHit != null && tHit > 0f && tHit < bestT) {
           bestT = tHit
@@ -284,19 +301,65 @@ internal class VisualizationMaterialEditor(
         }
       }
     }
+    return bestSlot?.let { RayHit(it, bestT) }
+  }
 
-    val winner = bestSlot ?: return null
-    val id = winner.primitive.material
-    lastHitEntities[id] = winner.entity
+  private fun applyRayHit(snapshot: RayPickSnapshot, hit: RayHit?, updateSelection: Boolean): Map<String, Any>? {
+    val winner = hit ?: return null
+    if (winner.slot.primitive.material !in groups) return null
+    val id = winner.slot.primitive.material
+    lastHitEntities[id] = winner.slot.entity
     lastHitPoints[id] = floatArrayOf(
-      orig[0] + dir[0] * bestT,
-      orig[1] + dir[1] * bestT,
-      orig[2] + dir[2] * bestT,
+      snapshot.orig[0] + snapshot.dir[0] * winner.t,
+      snapshot.orig[1] + snapshot.dir[1] * winner.t,
+      snapshot.orig[2] + snapshot.dir[2] * winner.t,
     )
     if (updateSelection) {
       setSelectedSurface(id)
     }
     return selection(id)
+  }
+
+  fun selectAtRay(
+    origin: FloatArray,
+    direction: FloatArray,
+    updateSelection: Boolean = true,
+  ): Map<String, Any>? {
+    val snapshot = captureRayPickSnapshot(origin, direction) ?: return null
+    return applyRayHit(snapshot, resolveRayPickSnapshot(snapshot), updateSelection)
+  }
+
+  fun selectAtRayAsync(
+    origin: FloatArray,
+    direction: FloatArray,
+    updateSelection: Boolean,
+    handler: Handler,
+    isStale: () -> Boolean,
+    onResolved: (Map<String, Any>?) -> Unit,
+  ) {
+    val snapshot = captureRayPickSnapshot(origin, direction)
+    if (snapshot == null || destroyed || snapshot.candidates.isEmpty()) {
+      onResolved(null)
+      return
+    }
+    runCatching {
+      pickExecutor.execute {
+        if (destroyed || isStale()) {
+          handler.post { onResolved(null) }
+          return@execute
+        }
+        val hit = resolveRayPickSnapshot(snapshot)
+        handler.post {
+          if (destroyed || isStale()) {
+            onResolved(null)
+          } else {
+            onResolved(applyRayHit(snapshot, hit, updateSelection))
+          }
+        }
+      }
+    }.onFailure {
+      onResolved(null)
+    }
   }
 
   fun select(
@@ -487,7 +550,6 @@ internal class VisualizationMaterialEditor(
       val prevId = current.id
       attach(prevId, overrides[prevId]?.instance ?: ownedOrigins[prevId])
       setGroupHighlight(prevId, 0f, 0f)
-      updateShadows(prevId)
       if (selectedSurfaceId != null && selectedSurfaceId != id) {
         setGroupHighlight(selectedSurfaceId!!, 0f, 0f)
       }
@@ -495,7 +557,6 @@ internal class VisualizationMaterialEditor(
       attach(id, current.instance)
       library.setWave(current.instance, 1f, 1f, 1f, null, active = false)
       library.setHighlight(current.instance, 0.55f, 0.45f, null)
-      updateShadows(id)
       return selection(id)
     }
     cancelPreview()
@@ -513,7 +574,6 @@ internal class VisualizationMaterialEditor(
     attach(id, material)
     library.setWave(material, 1f, 1f, 1f, null, active = false)
     library.setHighlight(material, 0.55f, 0.45f, null)
-    updateShadows(id)
     return selection(id)
   }
 
@@ -820,6 +880,8 @@ internal class VisualizationMaterialEditor(
   }
 
   fun destroy() {
+    destroyed = true
+    pickExecutor.shutdownNow()
     preview?.let { library.releasePreview(it.instance, it.preset) }
     overrides.values.forEach { library.release(it.instance, it.preset, it.finish) }
     ownedOrigins.values.forEach(engine::destroyMaterialInstance)

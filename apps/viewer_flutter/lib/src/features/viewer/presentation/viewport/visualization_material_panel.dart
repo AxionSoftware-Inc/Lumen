@@ -138,10 +138,11 @@ class VisualizationMaterialPanel extends StatefulWidget {
 class _VisualizationMaterialPanelState
     extends State<VisualizationMaterialPanel> {
   final TextEditingController _searchController = TextEditingController();
+  late final ValueNotifier<String?> _selectedPresetNotifier =
+      ValueNotifier<String?>(widget.selection?.preset);
   String _query = '';
   String _category = 'Hammasi';
   String _tab = 'catalog';
-  String? _selectedPresetId;
 
   static const _categoryItems = <({String label, IconData icon})>[
     (label: 'Hammasi', icon: Icons.apps_rounded),
@@ -161,7 +162,7 @@ class _VisualizationMaterialPanelState
   @override
   void initState() {
     super.initState();
-    _selectedPresetId = widget.selection?.preset;
+    _selectedPresetNotifier.value = widget.selection?.preset;
   }
 
   @override
@@ -175,10 +176,10 @@ class _VisualizationMaterialPanelState
     final prevPreset = oldWidget.selection?.preset;
     if (nextPreset != prevPreset) {
       if (nextPreset != null) {
-        _selectedPresetId = nextPreset;
+        _selectedPresetNotifier.value = nextPreset;
       } else if (oldWidget.selection?.id == widget.selection?.id &&
           prevPreset != null) {
-        _selectedPresetId = null;
+        _selectedPresetNotifier.value = null;
       }
     }
   }
@@ -193,7 +194,7 @@ class _VisualizationMaterialPanelState
 
   void _selectPreset(VisualizationMaterialPreset preset) {
     HapticFeedback.selectionClick();
-    setState(() => _selectedPresetId = preset.id);
+    _selectedPresetNotifier.value = preset.id;
     if (widget.selection != null) {
       widget.onApply(preset.id);
     }
@@ -201,6 +202,7 @@ class _VisualizationMaterialPanelState
 
   @override
   void dispose() {
+    _selectedPresetNotifier.dispose();
     _searchController.dispose();
     super.dispose();
   }
@@ -392,30 +394,38 @@ class _VisualizationMaterialPanelState
                       ],
                     ),
                   ),
-                  if (_selectedPresetId != null &&
-                      selected.preset != _selectedPresetId) ...[
-                    const SizedBox(width: 6),
-                    InkWell(
-                      onTap: () => widget.onApply(_selectedPresetId),
-                      borderRadius: BorderRadius.circular(7),
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(
-                            horizontal: 8, vertical: 5),
-                        decoration: BoxDecoration(
-                          color: ViewportStyle.accent,
+                  ValueListenableBuilder<String?>(
+                    valueListenable: _selectedPresetNotifier,
+                    builder: (_, selectedPresetId, __) {
+                      if (selectedPresetId == null ||
+                          selected.preset == selectedPresetId) {
+                        return const SizedBox.shrink();
+                      }
+                      return Padding(
+                        padding: const EdgeInsets.only(left: 6),
+                        child: InkWell(
+                          onTap: () => widget.onApply(selectedPresetId),
                           borderRadius: BorderRadius.circular(7),
-                        ),
-                        child: const Text(
-                          'Qo‘llash',
-                          style: TextStyle(
-                            color: ViewportStyle.ink,
-                            fontSize: 10.5,
-                            fontWeight: FontWeight.w700,
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 8, vertical: 5),
+                            decoration: BoxDecoration(
+                              color: ViewportStyle.accent,
+                              borderRadius: BorderRadius.circular(7),
+                            ),
+                            child: const Text(
+                              'Qo‘llash',
+                              style: TextStyle(
+                                color: ViewportStyle.ink,
+                                fontSize: 10.5,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
                           ),
                         ),
-                      ),
-                    ),
-                  ],
+                      );
+                    },
+                  ),
                   if (selected.preset != null) ...[
                     const SizedBox(width: 6),
                     InkWell(
@@ -452,44 +462,53 @@ class _VisualizationMaterialPanelState
                 ],
               ),
             ),
-          ] else if (_presetById(_selectedPresetId) case final activePreset?) ...[
-            const SizedBox(height: 8),
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 6),
-              decoration: BoxDecoration(
-                color: ViewportStyle.accent.withAlpha(24),
-                borderRadius: BorderRadius.circular(9),
-                border: Border.all(
-                    color: ViewportStyle.accent.withAlpha(120)),
-              ),
-              child: Row(
-                children: [
-                  Container(
-                    width: 14,
-                    height: 14,
+          ] else
+            ValueListenableBuilder<String?>(
+              valueListenable: _selectedPresetNotifier,
+              builder: (_, selectedPresetId, __) {
+                final activePreset = _presetById(selectedPresetId);
+                if (activePreset == null) return const SizedBox.shrink();
+                return Padding(
+                  padding: const EdgeInsets.only(top: 8),
+                  child: Container(
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 9, vertical: 6),
                     decoration: BoxDecoration(
-                      color: activePreset.color,
-                      shape: BoxShape.circle,
-                      border: Border.all(color: Colors.white54, width: 1),
+                      color: ViewportStyle.accent.withAlpha(24),
+                      borderRadius: BorderRadius.circular(9),
+                      border:
+                          Border.all(color: ViewportStyle.accent.withAlpha(120)),
+                    ),
+                    child: Row(
+                      children: [
+                        Container(
+                          width: 14,
+                          height: 14,
+                          decoration: BoxDecoration(
+                            color: activePreset.color,
+                            shape: BoxShape.circle,
+                            border: Border.all(color: Colors.white54, width: 1),
+                          ),
+                        ),
+                        const SizedBox(width: 7),
+                        Expanded(
+                          child: Text(
+                            'Tanlangan: ${activePreset.title} — yuzaga sudrang',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              color: ViewportStyle.accentGlow,
+                              fontSize: 11,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ),
+                      ],
                     ),
                   ),
-                  const SizedBox(width: 7),
-                  Expanded(
-                    child: Text(
-                      'Tanlangan: ${activePreset.title} — yuzaga sudrang',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        color: ViewportStyle.accentGlow,
-                        fontSize: 11,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                  ),
-                ],
-              ),
+                );
+              },
             ),
-          ],
           if (finish != null) ...[
             const SizedBox(height: 8),
             ViewportSegmentedControl(
@@ -621,24 +640,21 @@ class _VisualizationMaterialPanelState
 
   Widget _draggable(VisualizationMaterialPreset preset,
       VisualizationMaterialSelection? selected) {
-    final activeId = _selectedPresetId ?? selected?.preset;
-    final isSelected = activeId == preset.id;
     return LongPressDraggable<VisualizationMaterialPreset>(
       key: ValueKey(preset.id),
       data: preset,
-      delay: const Duration(milliseconds: 55),
+      delay: const Duration(milliseconds: 45),
       hapticFeedbackOnStart: true,
       maxSimultaneousDrags: 1,
       dragAnchorStrategy: pointerDragAnchorStrategy,
       onDragStarted: () {
         FocusScope.of(context).unfocus();
-        setState(() => _selectedPresetId = preset.id);
+        _selectedPresetNotifier.value = preset.id;
         widget.onDragActivity(true);
       },
       onDragEnd: (_) => widget.onDragActivity(false),
       onDraggableCanceled: (_, __) => widget.onDragActivity(false),
-      feedback: Material(
-        color: Colors.transparent,
+      feedback: RepaintBoundary(
         child: Stack(
           clipBehavior: Clip.none,
           children: [
@@ -665,24 +681,29 @@ class _VisualizationMaterialPanelState
               ),
             ),
             Transform.translate(
-              offset: const Offset(16, -112),
-              child: SizedBox(
-                width: 124,
-                height: 118,
-                child: _MaterialTile(preset: preset, selected: true),
-              ),
+              offset: const Offset(16, -98),
+              child: _DragFeedbackCard(preset: preset),
             ),
           ],
         ),
       ),
-      childWhenDragging: Opacity(
-        opacity: .36,
-        child: _MaterialTile(preset: preset, selected: isSelected),
+      childWhenDragging: ValueListenableBuilder<String?>(
+        valueListenable: _selectedPresetNotifier,
+        builder: (_, selectedId, __) => Opacity(
+          opacity: .36,
+          child: _MaterialTile(
+            preset: preset,
+            selected: (selectedId ?? selected?.preset) == preset.id,
+          ),
+        ),
       ),
-      child: _MaterialTile(
-        preset: preset,
-        selected: isSelected,
-        onTap: () => _selectPreset(preset),
+      child: ValueListenableBuilder<String?>(
+        valueListenable: _selectedPresetNotifier,
+        builder: (_, selectedId, __) => _MaterialTile(
+          preset: preset,
+          selected: (selectedId ?? selected?.preset) == preset.id,
+          onTap: () => _selectPreset(preset),
+        ),
       ),
     );
   }
@@ -1081,6 +1102,62 @@ class _FinishControlsState extends State<_FinishControls> {
                   _scheduleLiveUpdate(key, v);
                 },
           onChangeEnd: (v) => _commit(key, v),
+        ),
+      ),
+    );
+  }
+}
+
+class _DragFeedbackCard extends StatelessWidget {
+  const _DragFeedbackCard({required this.preset});
+
+  final VisualizationMaterialPreset preset;
+
+  @override
+  Widget build(BuildContext context) {
+    final preview = preset.preview;
+    return DefaultTextStyle(
+      style: const TextStyle(decoration: TextDecoration.none),
+      child: Container(
+        width: 116,
+        height: 102,
+        clipBehavior: Clip.antiAlias,
+        decoration: BoxDecoration(
+          color: const Color(0xEC121723),
+          borderRadius: BorderRadius.circular(11),
+          border: Border.all(color: ViewportStyle.accent, width: 1.6),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Expanded(
+              child: preview == null
+                  ? ColoredBox(color: preset.color)
+                  : Image.asset(
+                      preview,
+                      fit: BoxFit.cover,
+                      cacheWidth: 220,
+                      gaplessPlayback: true,
+                      filterQuality: FilterQuality.low,
+                      excludeFromSemantics: true,
+                      errorBuilder: (_, __, ___) =>
+                          ColoredBox(color: preset.color),
+                    ),
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(7, 5, 7, 5),
+              child: Text(
+                preset.title,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(
+                  color: Colors.white,
+                  fontSize: 11.5,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ),
+          ],
         ),
       ),
     );

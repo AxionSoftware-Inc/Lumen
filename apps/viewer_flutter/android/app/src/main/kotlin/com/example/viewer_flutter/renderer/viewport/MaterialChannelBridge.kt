@@ -101,14 +101,16 @@ internal class MaterialChannelBridge(
             host.cancelMaterialPreview()
             result.success(null)
           } else {
-            val previewResult = host.touchController.previewMaterialAt(
-              (x * host.viewportWidth).toInt(),
-              (y * host.viewportHeight).toInt(),
-            ) { id -> host.previewMaterialChange(id, preset) }
-            if (previewResult == null) {
-              host.cancelMaterialPreview()
+            host.touchController.previewMaterialAtAsync(
+              x = (x * host.viewportWidth).toInt(),
+              y = (y * host.viewportHeight).toInt(),
+              applyPreview = { id -> host.previewMaterialChange(id, preset) },
+            ) { previewResult ->
+              if (previewResult == null) {
+                host.cancelMaterialPreview()
+              }
+              result.success(previewResult)
             }
-            result.success(previewResult)
           }
         }
         "drop" -> {

@@ -77,16 +77,14 @@ internal class SceneLifecycle(
           if (!isDisposed() && !LumenMaterialCache.hasUrgentWaiter()) {
             ViewportMaterial.prewarmShaders(featureLevel)
           }
-          if (isExterior) {
-            if (!isDisposed() && !LumenMaterialCache.hasUrgentWaiter()) {
-              VisualizationAutoFacade.prewarmShaders(featureLevel)
-            }
-            if (!isDisposed() && !LumenMaterialCache.hasUrgentWaiter()) {
-              ViewportMaterial.prewarmBundledEtc2(
-                openAsset = { path -> context.assets.open("flutter_assets/$path") },
-                presets = listOf(ViewportMaterial.ASPHALT, ViewportMaterial.CONCRETE, ViewportMaterial.LIMESTONE),
-              )
-            }
+          if (isExterior && !isDisposed() && !LumenMaterialCache.hasUrgentWaiter()) {
+            VisualizationAutoFacade.prewarmShaders(featureLevel)
+          }
+          if (!isDisposed() && !LumenMaterialCache.hasUrgentWaiter()) {
+            ViewportMaterial.prewarmBundledEtc2(
+              openAsset = { path -> context.assets.open("flutter_assets/$path") },
+              presets = ViewportMaterial.entries.filter { it.textureMeters != null },
+            )
           }
         }, "lumen-mat-prewarm").apply {
           isDaemon = true
