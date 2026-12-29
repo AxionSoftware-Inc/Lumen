@@ -22,6 +22,17 @@ internal object AtmosphereFogController {
     else -> SeasonGrading(0.04f, 0.00f, 1.12f, 1.10f)
   }
 
+  internal fun interiorExposureScale(preset: String, altitudeDegrees: Double): Float {
+    val dayT = ((altitudeDegrees + 2.0) / 22.0).coerceIn(0.0, 1.0).toFloat()
+    return when (preset) {
+      "night" -> 4.25f
+      "evening" -> 4.45f
+      "golden" -> 4.95f
+      "studio" -> 5.35f
+      else -> 4.50f + 0.95f * dayT
+    }
+  }
+
   fun applyExposureAndFog(
     view: View,
     camera: Camera,
@@ -34,9 +45,11 @@ internal object AtmosphereFogController {
     iblIntensity: Float,
     horizon: FloatArray?,
     groundY: Float,
+    preset: String = "daylight",
+    altitudeDegrees: Double = 28.0,
   ) {
     val evMult = Math.pow(2.0, exposureBias).toFloat().coerceIn(0.25f, 4.0f)
-    val sensitivity = baseSensitivity * evMult * if (isExterior) 1f else 4.10f
+    val sensitivity = baseSensitivity * evMult * if (isExterior) 1f else interiorExposureScale(preset, altitudeDegrees)
     camera.setExposure(16f, 1f / 125f, sensitivity)
     view.fogOptions = View.FogOptions().apply {
       enabled = isExterior

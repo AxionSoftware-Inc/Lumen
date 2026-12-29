@@ -91,16 +91,16 @@ internal class VisualizationPostProcessing(
       val shadowGamma = when (preset) {
         "night" -> 0.88f
         "evening" -> 0.91f
-        "golden" -> 1.00f
-        else -> 1.04f
+        "golden" -> 1.02f
+        else -> 1.09f
       }
       val look = when (preset) {
         "golden" -> ToneMapper.Agx.AgxLook.GOLDEN
         else -> ToneMapper.Agx.AgxLook.NONE
       }
-      val liftR = 0.0007f
-      val liftG = 0.0007f
-      val liftB = 0.0007f
+      val liftR = 0.0008f
+      val liftG = 0.0008f
+      val liftB = 0.0008f
       ColorGrading.Builder()
         .quality(ColorGrading.QualityLevel.HIGH)
         .toneMapper(ToneMapper.Agx(look))
@@ -113,7 +113,7 @@ internal class VisualizationPostProcessing(
         )
         .curves(FloatArray(3) { shadowGamma }, FloatArray(3) { 0.18f }, FloatArray(3) { 1.0f })
         .whiteBalance(wbTemp * 0.35f + warmth, wbTint * 0.35f)
-        .contrast(1.07f + (seasonContrast - 1.0f) * 0.18f - if (dusk) 0.04f else 0.0f)
+        .contrast(1.06f + (seasonContrast - 1.0f) * 0.18f - if (dusk) 0.04f else 0.0f)
         .vibrance(1.06f)
         .saturation(1.03f + (seasonSaturation - 1.0f) * 0.20f - if (dusk) 0.04f else 0.0f)
         .build(engine)

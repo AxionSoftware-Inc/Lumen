@@ -7,6 +7,7 @@ import android.util.Log
 import com.example.viewer_flutter.renderer.city.VisualizationBackgroundCity
 import com.example.viewer_flutter.renderer.contracts.InteriorLightSpec
 import com.example.viewer_flutter.renderer.contracts.VisualizationCameraPose
+import com.example.viewer_flutter.renderer.contracts.WindowPortal
 import com.example.viewer_flutter.renderer.environment.VisualizationEnvironment
 import com.example.viewer_flutter.renderer.environment.VisualizationWaterReflection
 import com.example.viewer_flutter.renderer.geometry.InteriorRoomBoundsAnalyzer
@@ -165,7 +166,7 @@ internal class SceneLightingDirector(
     )
     ibl = daylight.indirectLight
     iblTexture = daylight.cubemap
-    val initialIblIntensity = if (isExterior) 55000f else 1600f
+    val initialIblIntensity = if (isExterior) 55000f else 4200f
     val giLight = globalIllumination.updateIndirectLight(
       reflectionCubemap = iblTexture,
       intensity = initialIblIntensity,
@@ -236,7 +237,7 @@ internal class SceneLightingDirector(
     } else {
       (half[1] * 0.25f).coerceIn(0.24f, 0.40f)
     }
-    aoIntensity = if (isExterior) 0.76f else 0.56f
+    aoIntensity = if (isExterior) 0.76f else 0.58f
     globalIllumination.applyGtao(
       view = view,
       enabled = true,
@@ -382,8 +383,15 @@ internal class SceneLightingDirector(
     val exteriorEnv = exteriorEnvironmentProvider()
     val outdoorLight = VisualizationLightingAnimator.outdoorLightFactor(altitude, exteriorEnv != null)
     val sunIntensity = VisualizationLightingAnimator.sunIntensityFor(state, exteriorEnv != null)
-    val environmentScale = if (isExterior) (1.0f - exteriorRoomEnclosure * 0.82f) else 0.045f
-    val nightBounceFloor = if (!isExterior && (preset == "night" || preset == "evening")) 0.22f else 0.11f
+    val envFootprint = interiorEnvelopeBounds?.let {
+      (it.halfExtent[0] * 2f * it.halfExtent[2] * 2f).coerceAtLeast(6f)
+    } ?: 24f
+    val environmentScale = if (isExterior) {
+      1.0f - exteriorRoomEnclosure * 0.82f
+    } else {
+      resolveInteriorEnvironmentScale(preset, interiorGi.portals, envFootprint)
+    }
+    val nightBounceFloor = if (!isExterior && (preset == "night" || preset == "evening")) 0.22f else 0.14f
     val rawIbl = state.iblBaseIntensity * state.seasonIblScale * (nightBounceFloor + (1.0f - nightBounceFloor) * outdoorLight)
     if (isExterior) lastExteriorIblUnattenuated = rawIbl
     val hdriExposure = if (activeHdriId == VisualizationHdriCatalog.PROCEDURAL_ID) {
@@ -408,11 +416,16 @@ internal class SceneLightingDirector(
     updateBloom()
     if (buildingLighting.isAnimating) requestRender()
 
-    val sunReachesInteriorNow = if (!isExterior) {
+    val sunReachesInteriorNow: Boolean
+    val interiorSunCoverage: Float
+    if (!isExterior) {
+      val sunDir = floatArrayOf(dx, dy, dz)
       interiorLightRig.evaluateSunCoupling(dx, dy, dz)
-      interiorGi.sunReachesInterior(floatArrayOf(dx, dy, dz))
+      interiorSunCoverage = interiorGi.sunCoverage(sunDir)
+      sunReachesInteriorNow = interiorGi.sunReachesInterior(sunDir)
     } else {
-      true
+      interiorSunCoverage = 1f
+      sunReachesInteriorNow = true
     }
     val shadowPlan = ShadowSystemModule.resolveShadowPlan(
       ShadowSystemModule.ShadowSceneContext(
@@ -471,6 +484,7 @@ internal class SceneLightingDirector(
         lampWarmth = buildingLighting.warmth,
         sunEntersPortal = shadowPlan.sunCastShadows,
         hasDedicatedFixtureRig = hasFixtures,
+        sunCoverage = interiorSunCoverage,
       )
       val nextSig =
         artificialLights.activeFixturePositions.size * 31 + artificialLights.activeShadowCasterCount
@@ -500,6 +514,7 @@ internal class SceneLightingDirector(
       lampIntensity = buildingLighting.intensity,
       lampWarmth = buildingLighting.warmth,
       hasDedicatedFixtureRig = !isExterior && artificialLights.hasActiveFixtures,
+      sunCoverage = interiorSunCoverage,
     )
     val baseSceneDistance = baseSceneDistanceProvider()
     if (interactive) {
@@ -567,6 +582,8 @@ internal class SceneLightingDirector(
       iblIntensity = iblIntensity,
       horizon = horizon,
       groundY = exteriorEnv?.groundY ?: 0f,
+      preset = preset,
+      altitudeDegrees = altitude,
     )
     exteriorEnv?.updateAtmosphere(
       altitude, cloudCover.toDouble(), skyHaze.toDouble(), preset == "golden", lightingPreview,
@@ -965,5 +982,33 @@ internal class SceneLightingDirector(
   fun destroyPostProcessing() {
     view.colorGrading = null
     postProcessing.destroy()
+  }
+
+  companion object {
+    /**
+     * Resolves interior IBL multiplier from active glazing/portal aperture area relative to room
+     * footprint and time-of-day preset, so bright daylight rooms with large glass walls receive
+     * realistic sky-bounce ambient illumination while closed or evening/night rooms remain moody.
+     */
+    internal fun resolveInteriorEnvironmentScale(
+      preset: String,
+      portals: List<WindowPortal>,
+      roomFootprintArea: Float = 24f,
+    ): Float {
+      val openRatio = if (portals.isEmpty()) {
+        0.25f
+      } else {
+        val effectiveArea = portals
+          .sumOf { (it.area * (0.35f + 0.65f * it.skyVisibility)).toDouble() }
+          .toFloat()
+        (effectiveArea / roomFootprintArea.coerceAtLeast(6f)).coerceIn(0.08f, 0.85f)
+      }
+      return when (preset) {
+        "night" -> 0.045f + 0.030f * openRatio
+        "evening" -> 0.055f + 0.045f * openRatio
+        "golden" -> 0.085f + 0.070f * openRatio
+        else -> 0.095f + 0.105f * openRatio
+      }
+    }
   }
 }

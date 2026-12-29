@@ -502,48 +502,80 @@ internal object InteriorWindowPortalDetector {
     return result
   }
 
-  private fun computeSkyVisibility(
+  internal fun computeSkyVisibility(
     portal: WindowPortal,
     obstacles: List<FloatArray>,
   ): Float {
     if (portal.isSkylight) return 1.0f
     val ox = -portal.inwardNormal[0]
     val oz = -portal.inwardNormal[2]
+    val tx = portal.tangentRight[0]
+    val tz = portal.tangentRight[2]
     val startX = portal.center[0] + ox * 0.55f
     val startY = portal.center[1] + 0.15f
     val startZ = portal.center[2] + oz * 0.55f
-    val elevations = floatArrayOf(18f, 34f, 52f)
-    var unoccluded = 0
-    for (deg in elevations) {
-      val rad = Math.toRadians(deg.toDouble())
-      val cosE = cos(rad).toFloat()
-      val sinE = sin(rad).toFloat()
-      val dx = ox * cosE
+
+    fun firstBlockDistance(yawOffsetDeg: Float, elevDeg: Float): Float {
+      val elevRad = Math.toRadians(elevDeg.toDouble())
+      val yawRad = Math.toRadians(yawOffsetDeg.toDouble())
+      val cosE = cos(elevRad).toFloat()
+      val sinE = sin(elevRad).toFloat()
+      val cosY = cos(yawRad).toFloat()
+      val sinY = sin(yawRad).toFloat()
+      val horizX = ox * cosY + tx * sinY
+      val horizZ = oz * cosY + tz * sinY
+      val dx = horizX * cosE
       val dy = sinE
-      val dz = oz * cosE
-      var blocked = false
+      val dz = horizZ * cosE
+      var closest = Float.POSITIVE_INFINITY
       for (box in obstacles) {
         val containsStart = startX in box[0]..box[3] && startY in box[1]..box[4] && startZ in box[2]..box[5]
         // Only skip a self-wall box at the portal opening itself; keep overhead roof/overhang slabs active.
         val isOwnWallSlice = containsStart && box[4] <= portal.center[1] + portal.height * 0.65f
         if (isOwnWallSlice) continue
-        if (rayIntersectsAabb(startX, startY, startZ, dx, dy, dz, box, 0.35f, 90.0f)) {
-          blocked = true
-          break
-        }
+        val tHit = rayAabbHitT(startX, startY, startZ, dx, dy, dz, box, 0.35f, 90.0f)
+        if (tHit != null && tHit < closest) closest = tHit
       }
-      if (!blocked) unoccluded++
+      return closest
     }
-    return (unoccluded / 3f).coerceIn(0.20f, 1.0f)
+
+    // 1. Direct zenith/overhead sky visibility (blocked by balconies, soffits, and roof overhangs).
+    val zenithElevations = floatArrayOf(20f, 38f, 56f)
+    var zenithSum = 0f
+    for (deg in zenithElevations) {
+      if (!firstBlockDistance(0f, deg).isFinite()) zenithSum += 1f
+    }
+    val zenithVis = zenithSum / zenithElevations.size
+
+    // 2. Diffuse terrace/courtyard horizon visibility: even under a covered porch/overhang,
+    // unobstructed horizon & lateral daylight past >= 4.5m still floods the glass aperture.
+    val horizonRays = arrayOf(
+      0f to 4f,
+      0f to 12f,
+      -30f to 8f,
+      30f to 8f,
+    )
+    var horizonSum = 0f
+    for ((yawOff, elev) in horizonRays) {
+      val hitDist = firstBlockDistance(yawOff, elev)
+      horizonSum += when {
+        !hitDist.isFinite() -> 1.0f
+        hitDist >= 12.0f -> 0.80f
+        hitDist >= 4.5f -> 0.55f
+        else -> 0f
+      }
+    }
+    val horizonVis = horizonSum / horizonRays.size
+    return (horizonVis * 0.58f + zenithVis * 0.42f).coerceIn(0.20f, 1.0f)
   }
 
-  private fun rayIntersectsAabb(
+  private fun rayAabbHitT(
     ox: Float, oy: Float, oz: Float,
     dx: Float, dy: Float, dz: Float,
     box: FloatArray,
     tMinLimit: Float,
     tMaxLimit: Float,
-  ): Boolean {
+  ): Float? {
     var tMin = tMinLimit
     var tMax = tMaxLimit
     val origins = floatArrayOf(ox, oy, oz)
@@ -554,7 +586,7 @@ internal object InteriorWindowPortalDetector {
       val lo = box[axis]
       val hi = box[axis + 3]
       if (abs(d) < 1e-6f) {
-        if (o < lo || o > hi) return false
+        if (o < lo || o > hi) return null
       } else {
         val inv = 1f / d
         var t1 = (lo - o) * inv
@@ -562,10 +594,10 @@ internal object InteriorWindowPortalDetector {
         if (t1 > t2) { val tmp = t1; t1 = t2; t2 = tmp }
         tMin = max(tMin, t1)
         tMax = min(tMax, t2)
-        if (tMin > tMax) return false
+        if (tMin > tMax) return null
       }
     }
-    return true
+    return tMin
   }
 
   private fun rayIntersectsTriangleHoriz(

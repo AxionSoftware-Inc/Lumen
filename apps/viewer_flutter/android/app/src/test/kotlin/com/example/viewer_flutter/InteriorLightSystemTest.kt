@@ -2,8 +2,13 @@ package com.example.viewer_flutter
 
 import com.example.viewer_flutter.renderer.binary.GlbBinaryPacker
 import com.example.viewer_flutter.renderer.contracts.InteriorLightSpec
+import com.example.viewer_flutter.renderer.contracts.WindowPortal
+import com.example.viewer_flutter.renderer.lighting.AtmosphereFogController
 import com.example.viewer_flutter.renderer.lighting.InteriorArtificialLightSystem
+import com.example.viewer_flutter.renderer.lighting.InteriorGiSolver
 import com.example.viewer_flutter.renderer.lighting.InteriorLightShadowPlanner
+import com.example.viewer_flutter.renderer.lighting.InteriorWindowPortalDetector
+import com.example.viewer_flutter.renderer.lighting.SceneLightingDirector
 import com.example.viewer_flutter.renderer.lighting.VisualizationGlobalIllumination
 import com.example.viewer_flutter.renderer.optimizer.GlbDrawCallConsolidator
 import com.example.viewer_flutter.renderer.optimizer.InteriorLightExtractor
@@ -407,5 +412,146 @@ class InteriorLightSystemTest {
         roomHalfZ = 4.0f,
       ),
     )
+  }
+
+  @Test
+  fun windowPortalSkyVisibilityPreservesOverhangHorizonWhileClampingWalledBoxes() {
+    val portal = WindowPortal(
+      center = floatArrayOf(-3.2f, 2.2f, 0f),
+      inwardNormal = floatArrayOf(1f, 0f, 0f),
+      tangentRight = floatArrayOf(0f, 0f, 1f),
+      width = 4.0f,
+      height = 3.0f,
+      area = 12.0f,
+      isSkylight = false,
+    )
+    // Porch/balcony overhang slab above the glass door blocking overhead zenith rays (20..56 deg)
+    // while keeping the horizon daylight view unobstructed past the terrace edge.
+    val overhangOnly = listOf(
+      floatArrayOf(-9.5f, 3.6f, -6.0f, -3.4f, 4.1f, 6.0f),
+    )
+    val overhangSkyVis = InteriorWindowPortalDetector.computeSkyVisibility(portal, overhangOnly)
+    assertTrue(
+      "Overhang with open horizon must keep strong diffuse sky visibility (was $overhangSkyVis)",
+      overhangSkyVis >= 0.45f && overhangSkyVis < 0.80f,
+    )
+
+    // Tight exterior blank wall 2.0m outside the glass door blocks both zenith and horizon (<4.5m).
+    val walledIn = overhangOnly + listOf(
+      floatArrayOf(-5.6f, 0.0f, -6.0f, -5.0f, 10.0f, 6.0f),
+    )
+    val walledSkyVis = InteriorWindowPortalDetector.computeSkyVisibility(portal, walledIn)
+    assertEquals(0.20f, walledSkyVis, 0.01f)
+  }
+
+  @Test
+  fun interiorGiSunThresholdIgnoresSmallEdgeGrazeAndTracksCoverage() {
+    val portal = WindowPortal(
+      center = floatArrayOf(0f, 1.5f, 0f),
+      inwardNormal = floatArrayOf(1f, 0f, 0f),
+      tangentRight = floatArrayOf(0f, 0f, 1f),
+      width = 2.0f,
+      height = 2.4f,
+      area = 4.8f,
+      skyVisibility = 0.72f,
+    )
+    val solver = InteriorGiSolver()
+    // 64 floor patches facing upward (+Y); sun shines in +X / -Y diagonal through x=0 window.
+    // 4 patches near window + 60 deeper patches blocked by an interior half-wall for the small-graze test.
+    for (i in 0 until 64) {
+      val x = if (i < 4) 0.8f else 3.2f + (i - 4) * 0.05f
+      solver.transport.triangle(
+        x, 0f, -0.2f + (i % 4) * 0.12f,
+        0.1f, 0f, 0f,
+        0f, 0f, 0.1f,
+        0f, 1f, 0f,
+        0.01f, 0.005f, 0.7f, 0.7f, 0.7f,
+      )
+    }
+    // Blocker at x=2.0 intercepts rays to deep patches (x>=3.2) but not x=0.8 (u x v aligns with +X).
+    solver.transport.triangle(
+      2.0f, -1f, -6f,
+      0f, 12f, 0f,
+      0f, 0f, 12f,
+      1f, 0f, 0f,
+      144f, 72f, 0f, 0f, 0f,
+    )
+    solver.transport.prepare()
+    val sunDir = floatArrayOf(0.8f, -0.6f, 0f)
+    assertFalse(
+      "Tiny 6% windowsill graze should not suppress diffuse window portal shadows",
+      solver.sunReachesInterior(sunDir, listOf(portal)),
+    )
+    val lowCov = solver.sunCoverageFraction(sunDir, listOf(portal))
+    assertTrue("Expected low coverage fraction around 4/65, got $lowCov", lowCov in 0.04f..0.10f)
+
+    // Now simulate an unobstructed room where 16 of 32 surfels see direct sun (50%).
+    val openSolver = InteriorGiSolver()
+    for (i in 0 until 32) {
+      val x = 0.6f + (i % 16) * 0.05f
+      val z = if (i < 16) (-0.5f + (i % 4) * 0.3f) else (2.5f + (i % 4) * 0.3f)
+      openSolver.transport.triangle(
+        x, 0f, z,
+        0.1f, 0f, 0f,
+        0f, 0f, 0.1f,
+        0f, 1f, 0f,
+        0.01f, 0.005f, 0.7f, 0.7f, 0.7f,
+      )
+    }
+    openSolver.transport.prepare()
+    assertTrue(
+      "Half-lit room must trigger real sun shadow mode",
+      openSolver.sunReachesInterior(sunDir, listOf(portal)),
+    )
+    val highCov = openSolver.sunCoverageFraction(sunDir, listOf(portal))
+    assertTrue("Expected significant sun coverage fraction, got $highCov", highCov >= 0.40f)
+  }
+
+  @Test
+  fun interiorEnvironmentScaleAndExposureRespondToApertureAndTimeOfDay() {
+    val openDualGlazing = listOf(
+      WindowPortal(
+        center = floatArrayOf(-3f, 2f, 0f),
+        inwardNormal = floatArrayOf(1f, 0f, 0f),
+        tangentRight = floatArrayOf(0f, 0f, 1f),
+        width = 4.0f,
+        height = 3.0f,
+        area = 12.0f,
+        skyVisibility = 0.65f,
+      ),
+      WindowPortal(
+        center = floatArrayOf(0f, 2f, 2.5f),
+        inwardNormal = floatArrayOf(0f, 0f, -1f),
+        tangentRight = floatArrayOf(1f, 0f, 0f),
+        width = 2.3f,
+        height = 3.0f,
+        area = 6.9f,
+        skyVisibility = 0.62f,
+      ),
+    )
+    val smallWindow = listOf(
+      WindowPortal(
+        center = floatArrayOf(-3f, 2f, 0f),
+        inwardNormal = floatArrayOf(1f, 0f, 0f),
+        tangentRight = floatArrayOf(0f, 0f, 1f),
+        width = 1.2f,
+        height = 1.4f,
+        area = 1.68f,
+        skyVisibility = 0.45f,
+      ),
+    )
+
+    val dayOpenScale = SceneLightingDirector.resolveInteriorEnvironmentScale("daylight", openDualGlazing, 30f)
+    val daySmallScale = SceneLightingDirector.resolveInteriorEnvironmentScale("daylight", smallWindow, 30f)
+    val nightOpenScale = SceneLightingDirector.resolveInteriorEnvironmentScale("night", openDualGlazing, 30f)
+    assertTrue("Large dual glazing daylight IBL should scale well above 0.045 ($dayOpenScale)", dayOpenScale >= 0.135f)
+    assertTrue("Open glazing must receive more daylight IBL than small slit", dayOpenScale > daySmallScale + 0.025f)
+    assertTrue("Night preset must stay much dimmer than daylight", nightOpenScale < 0.075f)
+
+    val dayExp = AtmosphereFogController.interiorExposureScale("daylight", 32.0)
+    val goldenExp = AtmosphereFogController.interiorExposureScale("golden", 12.0)
+    val eveningExp = AtmosphereFogController.interiorExposureScale("evening", 2.0)
+    val nightExp = AtmosphereFogController.interiorExposureScale("night", -10.0)
+    assertTrue("Daylight exposure ($dayExp) > golden ($goldenExp) > evening ($eveningExp) > night ($nightExp)", dayExp > goldenExp && goldenExp > eveningExp && eveningExp > nightExp)
   }
 }

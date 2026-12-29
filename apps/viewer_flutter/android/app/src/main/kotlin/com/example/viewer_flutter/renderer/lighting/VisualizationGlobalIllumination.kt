@@ -252,8 +252,8 @@ internal class VisualizationGlobalIllumination(
     // walls & lower hemisphere carry warm floor/wall GI bounce inside shadows.
     val shScale = when {
       isExterior -> 1.0f
-      preset == "daylight" || preset == "studio" -> 0.90f
-      preset == "golden" -> 0.82f
+      preset == "daylight" || preset == "studio" -> 1.04f
+      preset == "golden" -> 0.92f
       preset == "evening" -> 0.80f
       else -> 0.78f
     }
@@ -451,7 +451,7 @@ internal class VisualizationGlobalIllumination(
         }
         if (preset != "night" && preset != "evening") {
           // Keep interior ceilings airy while preserving warm-vs-cool chromatic separation.
-          val floorFloor = (skyR + skyG + skyB) * 0.24f
+          val floorFloor = (skyR + skyG + skyB) * 0.28f
           val curGround = ((groundR + groundG + groundB) / 3f).coerceAtLeast(0.05f)
           if (curGround < floorFloor) {
             val boost = floorFloor / curGround

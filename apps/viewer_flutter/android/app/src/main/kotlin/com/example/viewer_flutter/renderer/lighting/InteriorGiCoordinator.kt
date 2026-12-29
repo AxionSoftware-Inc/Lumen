@@ -230,6 +230,9 @@ internal class InteriorGiCoordinator(
     }
   }
 
+  fun sunCoverage(sunDirection: FloatArray): Float =
+    giSolver.sunCoverageFraction(sunDirection, portals)
+
   fun sunReachesInterior(sunDirection: FloatArray): Boolean =
     giSolver.sunReachesInterior(sunDirection, portals)
 

@@ -32,11 +32,19 @@ internal class VisualizationBounceRig(
   private val fixturePools = mutableListOf<Int>()
   private var refD2: Float = 1f
   private var totalPortalArea: Float = 6.0f
+  private var effectivePortalArea: Float = 6.0f
+  private var roomFootprint: Float = 24.0f
   private val entities = mutableListOf<Int>()
   private val attachedEntities = HashSet<Int>()
   private var dragLod = false
   private var centerBaseIntensity = 4200f
   private var lastGiSolution: InteriorGiSolver.GiSolution? = null
+  private var lastPreset: String = "daylight"
+  private var lastAltitudeDegrees: Double = 38.0
+  private var lastLampIntensity: Float = 1.0f
+  private var lastLampWarmth: Float = 0.72f
+  private var lastHasDedicatedFixtureRig: Boolean = false
+  private var lastSunCoverage: Float = 0.0f
 
   val isInstalled: Boolean
     get() = entities.isNotEmpty()
@@ -56,6 +64,7 @@ internal class VisualizationBounceRig(
     val refDist = half[1].coerceAtLeast(0.5f)
     refD2 = refDist * refDist
     val span = max(half[0], max(half[1], half[2])).coerceAtLeast(1.5f)
+    roomFootprint = (half[0] * 2.0f * half[2] * 2.0f).coerceAtLeast(6.0f)
 
     // 1. Lean Spatial GI bounce lights with natural window-to-depth falloff
     val primaryPortal = portals.firstOrNull { !it.isSkylight } ?: portals.firstOrNull()
@@ -83,33 +92,74 @@ internal class VisualizationBounceRig(
     )
     wallBounce = 0
 
-    // 2. Window Area Portal Emitter (1 wide cosine emitter on primary opening)
+    // 2. Window Area Portal Array (up to 3 spatially distinct openings for cross-room daylight)
     if (portals.isNotEmpty()) {
       totalPortalArea = portals.sumOf { it.area.toDouble() }.toFloat().coerceIn(2.0f, 32.0f)
-      val portal = portals.first()
-      val portalShare = 1.0f
-      val aimLen = sqrt(
-        portal.inwardNormal[0] * portal.inwardNormal[0] +
-          0.18f * 0.18f +
-          portal.inwardNormal[2] * portal.inwardNormal[2],
-      )
-      val ax = portal.inwardNormal[0] / aimLen
-      val ay = -0.18f / aimLen
-      val az = portal.inwardNormal[2] / aimLen
-      val py = portal.center[1] + portal.height * 0.08f
-      val px = portal.center[0] + portal.inwardNormal[0] * 0.16f
-      val pz = portal.center[2] + portal.inwardNormal[2] * 0.16f
-      val spot = createPortalSpot(
-        x = px, y = py, z = pz,
-        dx = ax, dy = ay, dz = az,
-        r = 0.90f, g = 0.95f, b = 1.0f,
-        intensity = 34000f * refD2 * portalShare,
-        falloff = span * 4.0f,
-      )
-      portalLights.add(spot)
-      portalWeights.add(portalShare)
+      effectivePortalArea = portals
+        .sumOf { (it.area * (0.35f + 0.65f * it.skyVisibility)).toDouble() }
+        .toFloat()
+        .coerceIn(1.5f, 40.0f)
+      val minSeparationSq = (span * 0.40f).let { it * it }
+      val ranked = portals.sortedByDescending { it.area * (0.35f + 0.65f * it.skyVisibility) }
+      val selected = mutableListOf<WindowPortal>()
+      for (candidate in ranked) {
+        if (selected.size >= 3) break
+        val isDistinct = selected.none { prev ->
+          val ddx = candidate.center[0] - prev.center[0]
+          val ddz = candidate.center[2] - prev.center[2]
+          val nDot = candidate.inwardNormal[0] * prev.inwardNormal[0] +
+            candidate.inwardNormal[2] * prev.inwardNormal[2]
+          (ddx * ddx + ddz * ddz) < minSeparationSq && nDot > 0.65f
+        }
+        if (isDistinct) selected.add(candidate)
+      }
+      if (selected.isEmpty()) selected.add(ranked.first())
+      val rawWeights = selected.map { p ->
+        (p.area * (0.35f + 0.65f * p.skyVisibility)).coerceAtLeast(0.4f)
+      }
+      val weightSum = rawWeights.sum().coerceAtLeast(0.01f)
+      for (i in selected.indices) {
+        val portal = selected[i]
+        val portalShare = rawWeights[i] / weightSum
+        val ax: Float
+        val ay: Float
+        val az: Float
+        val px: Float
+        val py: Float
+        val pz: Float
+        if (portal.isSkylight) {
+          ax = portal.inwardNormal[0] * 0.14f
+          ay = -0.98f
+          az = portal.inwardNormal[2] * 0.14f
+          px = portal.center[0]
+          py = portal.center[1] - 0.14f
+          pz = portal.center[2]
+        } else {
+          val aimLen = sqrt(
+            portal.inwardNormal[0] * portal.inwardNormal[0] +
+              0.22f * 0.22f +
+              portal.inwardNormal[2] * portal.inwardNormal[2],
+          ).coerceAtLeast(0.001f)
+          ax = portal.inwardNormal[0] / aimLen
+          ay = -0.22f / aimLen
+          az = portal.inwardNormal[2] / aimLen
+          py = portal.center[1] + portal.height * 0.08f
+          px = portal.center[0] + portal.inwardNormal[0] * 0.20f
+          pz = portal.center[2] + portal.inwardNormal[2] * 0.20f
+        }
+        val spot = createPortalSpot(
+          x = px, y = py, z = pz,
+          dx = ax, dy = ay, dz = az,
+          r = 0.90f, g = 0.95f, b = 1.0f,
+          intensity = 34000f * refD2 * portalShare,
+          falloff = span * 4.2f,
+        )
+        portalLights.add(spot)
+        portalWeights.add(portalShare)
+      }
     } else {
       totalPortalArea = 6.0f
+      effectivePortalArea = 4.5f
       val portalX = center[0] + (cos(windowYaw) * half[0] * 0.78).toFloat()
       val portalZ = center[2] + (sin(windowYaw) * half[2] * 0.78).toFloat()
       val nx = -cos(windowYaw).toFloat()
@@ -154,45 +204,32 @@ internal class VisualizationBounceRig(
     lastGiSolution = solution
     if (!isInstalled) return
     val lm = engine.lightManager
-    val daylight = ((altitudeDegrees + 4.0) / 28.0).coerceIn(0.0, 1.0).toFloat()
-    val moodMult = when (preset) {
-      "night" -> if (hasDedicatedFixtureRig) 0.52f else 0.35f
-      "evening" -> if (hasDedicatedFixtureRig) 0.62f else 0.55f
-      "golden" -> 1.05f
-      else -> 0.80f + 0.35f * daylight
-    }
     if (floorBounce != 0) {
       val inst = lm.getInstance(floorBounce)
-      val intensity = 150f * refD2 * solution.floorBleedPower * moodMult
-      syncScenePresence(floorBounce, intensity > 0.01f)
       if (inst != 0) {
         lm.setPosition(inst, solution.floorBleedPos[0], solution.floorBleedPos[1], solution.floorBleedPos[2])
-        lm.setColor(inst, solution.floorBleedRgb[0], solution.floorBleedRgb[1], solution.floorBleedRgb[2])
-        lm.setIntensity(inst, intensity)
       }
     }
     if (wallBounce != 0) {
       val inst = lm.getInstance(wallBounce)
-      val intensity = 110f * refD2 * solution.wallBleedPower * moodMult
-      syncScenePresence(wallBounce, intensity > 0.01f)
       if (inst != 0) {
         lm.setPosition(inst, solution.wallBleedPos[0], solution.wallBleedPos[1], solution.wallBleedPos[2])
-        lm.setColor(inst, solution.wallBleedRgb[0], solution.wallBleedRgb[1], solution.wallBleedRgb[2])
-        lm.setIntensity(inst, intensity)
       }
     }
     if (centerBounce != 0) {
       val inst = lm.getInstance(centerBounce)
-      val lum = 105f * refD2 * solution.deepFillPower * moodMult
-      centerBaseIntensity = lum
-      val eff = lum * if (dragLod) 1.60f else 1.0f
-      syncScenePresence(centerBounce, eff > 0.01f)
       if (inst != 0) {
         lm.setPosition(inst, solution.deepFillPos[0], solution.deepFillPos[1], solution.deepFillPos[2])
-        lm.setColor(inst, solution.deepFillRgb[0], solution.deepFillRgb[1], solution.deepFillRgb[2])
-        lm.setIntensity(inst, eff)
       }
     }
+    updateMood(
+      preset = preset,
+      altitudeDegrees = altitudeDegrees,
+      lampIntensity = lastLampIntensity,
+      lampWarmth = lastLampWarmth,
+      hasDedicatedFixtureRig = hasDedicatedFixtureRig,
+      sunCoverage = lastSunCoverage,
+    )
   }
 
   /** Adapts warm fixtures, window portal emitters, and GI bounce to the active lighting mood. */
@@ -202,14 +239,23 @@ internal class VisualizationBounceRig(
     lampIntensity: Float = 1.0f,
     lampWarmth: Float = 0.72f,
     hasDedicatedFixtureRig: Boolean = false,
+    sunCoverage: Float = 0.0f,
   ) {
+    lastPreset = preset
+    lastAltitudeDegrees = altitudeDegrees
+    lastLampIntensity = lampIntensity
+    lastLampWarmth = lampWarmth
+    lastHasDedicatedFixtureRig = hasDedicatedFixtureRig
+    lastSunCoverage = sunCoverage
     if (!isInstalled) return
     val lm = engine.lightManager
     val d2 = refD2
     val scale = lampIntensity.coerceIn(0f, 2.2f)
     val w = lampWarmth.coerceIn(0f, 1f)
     val daylight = ((altitudeDegrees + 4.0) / 28.0).coerceIn(0.0, 1.0).toFloat()
-    val areaGain = sqrt(totalPortalArea / 6.0f).coerceIn(0.70f, 1.65f)
+    val apertureFactor = sqrt(effectivePortalArea / (roomFootprint * 0.25f).coerceAtLeast(1.5f))
+      .coerceIn(0.75f, 1.55f)
+    val portalSunAtten = 1.0f - 0.35f * sunCoverage.coerceIn(0f, 1f)
 
     // 2700K–3000K warm architectural tungsten tint
     val warmR = 1.0f
@@ -217,23 +263,23 @@ internal class VisualizationBounceRig(
     val warmB = 0.66f - 0.32f * w
     val fixDiv = if (fixturePools.isNotEmpty()) sqrt(fixturePools.size.toFloat()) else 1f
     val poolScale = if (hasDedicatedFixtureRig) 0f else 1f
-
     val gi = lastGiSolution
     val cRgb = gi?.deepFillRgb ?: floatArrayOf(1.0f, 0.92f, 0.84f)
     val fRgb = gi?.floorBleedRgb ?: floatArrayOf(1.0f, 0.90f, 0.78f)
+    val deepPower = (gi?.deepFillPower ?: 1.0f).coerceIn(0.65f, 1.65f)
+    val floorPower = (gi?.floorBleedPower ?: 1.0f).coerceIn(0.65f, 1.65f)
 
     when (preset) {
       "golden" -> {
-        setLight(lm, centerBounce, cRgb[0], cRgb[1] * 0.90f, cRgb[2] * 0.76f, 90f * d2 * scale)
-        setLight(lm, floorBounce, fRgb[0], fRgb[1] * 0.88f, fRgb[2] * 0.72f, 110f * d2)
-        // Keep shadowless portal spot off during daylight/golden/studio so real portal shadows stay crisp.
-        setPortals(lm, 1.0f, 0.82f, 0.60f, 0f)
+        setLight(lm, centerBounce, cRgb[0], cRgb[1] * 0.90f, cRgb[2] * 0.76f, 780f * d2 * apertureFactor * deepPower)
+        setLight(lm, floorBounce, fRgb[0], fRgb[1] * 0.88f, fRgb[2] * 0.72f, 960f * d2 * apertureFactor * floorPower)
+        setPortals(lm, 1.0f, 0.84f, 0.62f, 82000f * d2 * apertureFactor * portalSunAtten)
         for (f in fixturePools) setLight(lm, f, warmR, warmG, warmB, (80f * d2 * scale * poolScale) / fixDiv)
       }
       "studio" -> {
-        setLight(lm, centerBounce, 0.99f, 0.99f, 1.0f, 90f * d2 * scale)
-        setLight(lm, floorBounce, fRgb[0], fRgb[1], fRgb[2], 110f * d2)
-        setPortals(lm, 0.94f, 0.97f, 1.0f, 0f)
+        setLight(lm, centerBounce, 0.99f, 0.99f, 1.0f, 980f * d2 * apertureFactor * deepPower)
+        setLight(lm, floorBounce, fRgb[0], fRgb[1], fRgb[2], 1150f * d2 * apertureFactor * floorPower)
+        setPortals(lm, 0.96f, 0.98f, 1.0f, 125000f * d2 * apertureFactor * portalSunAtten)
         for (f in fixturePools) setLight(lm, f, warmR, warmG, warmB, (80f * d2 * scale * poolScale) / fixDiv)
       }
       "evening" -> {
@@ -241,7 +287,7 @@ internal class VisualizationBounceRig(
         val floorScale = if (hasDedicatedFixtureRig) 0.14f else 1.0f
         setLight(lm, centerBounce, cRgb[0] * warmR, cRgb[1] * warmG, cRgb[2] * warmB, 3800f * d2 * scale * centerScale)
         setLight(lm, floorBounce, fRgb[0], fRgb[1] * 0.90f, fRgb[2] * 0.78f, 1800f * d2 * scale * floorScale)
-        setPortals(lm, 0.38f, 0.58f, 1.0f, 0f)
+        setPortals(lm, 0.42f, 0.62f, 1.0f, if (hasDedicatedFixtureRig) 7000f * d2 else 14000f * d2)
         for (f in fixturePools) setLight(lm, f, warmR, warmG * 0.95f, warmB * 0.88f, (19000f * d2 * scale * poolScale) / fixDiv)
       }
       "night" -> {
@@ -249,14 +295,14 @@ internal class VisualizationBounceRig(
         val floorScale = if (hasDedicatedFixtureRig) 0.13f else 1.0f
         setLight(lm, centerBounce, cRgb[0] * warmR, cRgb[1] * warmG, cRgb[2] * warmB, 3400f * d2 * scale * centerScale)
         setLight(lm, floorBounce, fRgb[0], fRgb[1] * 0.86f, fRgb[2] * 0.74f, 1400f * d2 * scale * floorScale)
-        setPortals(lm, 0.28f, 0.48f, 0.96f, 0f)
+        setPortals(lm, 0.28f, 0.48f, 0.96f, if (hasDedicatedFixtureRig) 2500f * d2 else 5500f * d2)
         for (f in fixturePools) setLight(lm, f, warmR, warmG * 0.92f, warmB * 0.80f, (23000f * d2 * scale * poolScale) / fixDiv)
       }
       else -> {
-        val dayGain = 0.78f + 0.35f * daylight
-        setLight(lm, centerBounce, cRgb[0], cRgb[1], cRgb[2], 105f * d2 * dayGain)
-        setLight(lm, floorBounce, fRgb[0], fRgb[1], fRgb[2], 145f * d2 * dayGain)
-        setPortals(lm, 0.88f, 0.94f, 1.0f, 0f)
+        val dayGain = (0.78f + 0.35f * daylight) * apertureFactor
+        setLight(lm, centerBounce, cRgb[0], cRgb[1], cRgb[2], 950f * d2 * dayGain * deepPower)
+        setLight(lm, floorBounce, fRgb[0], fRgb[1], fRgb[2], 1150f * d2 * dayGain * floorPower)
+        setPortals(lm, 0.92f, 0.96f, 1.0f, 120000f * d2 * (0.76f + 0.34f * daylight) * apertureFactor * portalSunAtten)
         for (f in fixturePools) setLight(lm, f, warmR, warmG, warmB, (80f * d2 * scale * poolScale) / fixDiv)
       }
     }

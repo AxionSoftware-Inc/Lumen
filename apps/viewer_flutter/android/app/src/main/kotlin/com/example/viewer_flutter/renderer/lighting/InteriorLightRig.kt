@@ -43,6 +43,8 @@ internal class InteriorLightRig(
   private var fixedSecondPortal: Boolean = false
   private var roomMaxHoriz: Float = 4.0f
   private var primaryIsSkylight: Boolean = false
+  private var installedRoomFootprint: Float = 24.0f
+  private var totalEffectivePortalArea: Float = 6.0f
 
   private var windowShadowEnabled = true
   private var secondaryWindowShadowEnabled = true
@@ -79,6 +81,11 @@ internal class InteriorLightRig(
     val refDist = kotlin.math.min(roomHeight * 0.5f, 1.85f).coerceAtLeast(1.0f)
     val maxHoriz = max(half[0], half[2]).coerceAtLeast(1.0f)
     roomMaxHoriz = maxHoriz
+    installedRoomFootprint = (half[0] * 2.0f * half[2] * 2.0f).coerceAtLeast(6.0f)
+    totalEffectivePortalArea = portals
+      .sumOf { (it.area * (0.35f + 0.65f * it.skyVisibility)).toDouble() }
+      .toFloat()
+      .coerceAtLeast(if (portals.isEmpty()) 4.5f else 1.5f)
     roomCenterPos = center.clone()
     roomFloorPosY = floorY
     val ceilingY = floorY + kotlin.math.min(roomHeight * 0.66f, 3.05f)
@@ -306,6 +313,7 @@ internal class InteriorLightRig(
     lampWarmth: Float,
     sunEntersPortal: Boolean,
     hasDedicatedFixtureRig: Boolean = false,
+    sunCoverage: Float = if (sunEntersPortal) 0.5f else 0.0f,
   ) {
     if (lights.isEmpty()) return
     val lm = engine.lightManager
@@ -412,26 +420,38 @@ internal class InteriorLightRig(
       winAim
     }
     primaryShadowDir = dominantLightDir
+    val sunCov = if (sunEntersPortal) sunCoverage.coerceIn(0.05f, 1.0f) else 0f
+    val apertureFactor = sqrt(
+      totalEffectivePortalArea / (installedRoomFootprint * 0.25f).coerceAtLeast(1.5f),
+    ).coerceIn(0.80f, 1.48f)
+
+    fun applyDaylightBounceFill(r: Float, g: Float, b: Float, scale: Float) {
+      if (keyInst != 0) {
+        lm.setDirection(keyInst, keyAim[0], keyAim[1], keyAim[2])
+        lm.setColor(keyInst, r, g, b)
+        val kInt = 34000f * d2 * scale
+        lm.setIntensity(keyInst, kInt)
+        syncLightPresence(keySpot, kInt > 0.01f)
+      }
+      if (ceilInst != 0) {
+        lm.setColor(ceilInst, r, g, b)
+        val cInt = 1900f * d2 * scale
+        lm.setIntensity(ceilInst, cInt)
+        syncLightPresence(ceilingLight, cInt > 0.01f)
+      }
+    }
 
     when (preset) {
       "golden" -> {
-        val winIntensity = (if (sunEntersPortal) 76000f else 310000f) * d2 * skyGain * hemiBoost
+        val baseWin = 360000f + (140000f - 360000f) * sunCov
+        val winIntensity = baseWin * d2 * skyGain.coerceAtLeast(0.68f) * hemiBoost * apertureFactor
         // Golden amber sun beam mixed with cool twilight-blue sky wing for authentic sunset shadow edges.
         setWindow(
           1.0f, 0.80f, 0.54f,
           winIntensity, winAim,
           wingR = 0.74f, wingG = 0.80f, wingB = 1.0f,
         )
-        if (keyInst != 0) {
-          lm.setColor(keyInst, 1.0f, 0.84f, 0.66f)
-          val kInt = 220f * d2 * skyGain
-          lm.setIntensity(keyInst, kInt)
-          syncLightPresence(keySpot, kInt > 0.01f)
-        }
-        if (ceilInst != 0) {
-          lm.setIntensity(ceilInst, 0f)
-          syncLightPresence(ceilingLight, false)
-        }
+        applyDaylightBounceFill(1.0f, 0.84f, 0.64f, skyGain.coerceAtLeast(0.68f) * apertureFactor * 0.88f)
       }
       "evening" -> {
         // Blue Hour cool twilight portal contrasting against warm 2700-2900K room lamps.
@@ -482,45 +502,26 @@ internal class InteriorLightRig(
         }
       }
       "studio" -> {
-        val winIntensity = (if (sunEntersPortal) 82000f else 350000f) * d2
+        val baseWin = 410000f + (175000f - 410000f) * sunCov
+        val winIntensity = baseWin * d2 * apertureFactor
         setWindow(
           0.97f, 0.99f, 1.0f,
           winIntensity, winAim,
           wingR = 0.90f, wingG = 0.94f, wingB = 1.0f,
         )
-        if (keyInst != 0) {
-          lm.setColor(keyInst, 0.98f, 0.99f, 1.0f)
-          val kInt = 220f * d2
-          lm.setIntensity(keyInst, kInt)
-          syncLightPresence(keySpot, kInt > 0.01f)
-        }
-        if (ceilInst != 0) {
-          lm.setIntensity(ceilInst, 0f)
-          syncLightPresence(ceilingLight, false)
-        }
+        applyDaylightBounceFill(0.98f, 0.99f, 1.0f, apertureFactor)
       }
       else -> {
-        val winIntensity = if (sunEntersPortal) {
-          72000f * d2 * skyGain * hemiBoost
-        } else {
-          365000f * d2 * skyGain.coerceAtLeast(0.75f) * hemiBoost.coerceAtLeast(0.88f)
-        }
+        val baseWin = 430000f + (165000f - 430000f) * sunCov
+        val winIntensity = baseWin * d2 * skyGain.coerceAtLeast(0.75f) *
+          hemiBoost.coerceAtLeast(0.88f) * apertureFactor
         // Neutral-warm daylight beam paired with subtle azure sky penumbra wing.
         setWindow(
           0.98f, 0.97f, 0.95f,
           winIntensity, winAim,
           wingR = 0.84f, wingG = 0.93f, wingB = 1.0f,
         )
-        if (keyInst != 0) {
-          lm.setColor(keyInst, 0.98f, 0.99f, 1.0f)
-          val kInt = 180f * d2 * skyGain
-          lm.setIntensity(keyInst, kInt)
-          syncLightPresence(keySpot, kInt > 0.01f)
-        }
-        if (ceilInst != 0) {
-          lm.setIntensity(ceilInst, 0f)
-          syncLightPresence(ceilingLight, false)
-        }
+        applyDaylightBounceFill(0.98f, 0.99f, 1.0f, skyGain.coerceAtLeast(0.75f) * apertureFactor)
       }
     }
   }

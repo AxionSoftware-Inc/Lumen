@@ -26,7 +26,7 @@ internal class InteriorGiSolver {
     val avgCeilingRgb: FloatArray,
   )
 
-  private var transport = InteriorLightTransfer()
+  internal var transport = InteriorLightTransfer()
   private val surfelCount get() = transport.patches.size
 
   private var avgFloorRgb = floatArrayOf(0.45f, 0.39f, 0.32f)
@@ -359,28 +359,38 @@ internal class InteriorGiSolver {
     return solution
   }
 
-  /**
-   * Returns true if direct unoccluded sunlight actually penetrates the interior room surfels
-   * along [sunDirection] (false before geometry is sampled or when enclosed/overhang-blocked).
-   */
-  fun sunReachesInterior(sunDirection: FloatArray, portals: List<WindowPortal>): Boolean {
-    if (surfelCount == 0) return true
-    if (portals.isEmpty()) return false
+  private fun countSunlitSurfels(sunDirection: FloatArray, portals: List<WindowPortal>): Int {
+    if (surfelCount == 0 || portals.isEmpty()) return 0
     val sx = -sunDirection[0]
     val sy = -sunDirection[1]
     val sz = -sunDirection[2]
-    if (sy <= 0.02f) return false
-    val threshold = max(3, surfelCount / 48)
+    if (sy <= 0.02f) return 0
     var lit = 0
     for (p in transport.patches) {
       val cosine = p.nx * sx + p.ny * sy + p.nz * sz
       if (cosine <= 0.08f) continue
       if (portals.any { it.skyVisibility >= 0.35f && transport.sunVisible(p, sx, sy, sz, it) }) {
         lit++
-        if (lit >= threshold) return true
       }
     }
-    return false
+    return lit
+  }
+
+  /** Fraction of sampled room surfels (`0f..1f`) receiving unoccluded direct sunlight. */
+  fun sunCoverageFraction(sunDirection: FloatArray, portals: List<WindowPortal>): Float {
+    if (surfelCount == 0 || portals.isEmpty()) return 0f
+    return (countSunlitSurfels(sunDirection, portals).toFloat() / surfelCount.toFloat()).coerceIn(0f, 1f)
+  }
+
+  /**
+   * Returns true if meaningful direct sunlight enters the interior room surfels
+   * along [sunDirection] (false before geometry is sampled or when overhang/walls block sun).
+   */
+  fun sunReachesInterior(sunDirection: FloatArray, portals: List<WindowPortal>): Boolean {
+    if (surfelCount == 0) return true
+    if (portals.isEmpty()) return false
+    val threshold = max(6, surfelCount / 16)
+    return countSunlitSurfels(sunDirection, portals) >= threshold
   }
 
   fun destroy() {
