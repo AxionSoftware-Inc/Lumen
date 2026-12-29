@@ -64,6 +64,7 @@ internal class InteriorGiSolver {
     val maxTrisPerPrim = 28
     val roomSpan = max(roomHalf[0], roomHalf[2]).coerceAtLeast(1.5f)
     val maxDistSq = (roomSpan * 2.2f) * (roomSpan * 2.2f)
+    val maxBlockerDistSq = max(roomSpan * 3.8f, 18f).let { it * it }
 
     for (entity in asset.renderableEntities) {
       val rInst = rm.getInstance(entity)
@@ -125,7 +126,8 @@ internal class InteriorGiSolver {
           val mz = (waz + wbz + wcz) / 3f
           val ddx = mx - roomCenter[0]
           val ddz = mz - roomCenter[2]
-          if (ddx * ddx + ddz * ddz > maxDistSq) return@forEachShadowTriangle
+          val distSq = ddx * ddx + ddz * ddz
+          if (distSq > maxBlockerDistSq) return@forEachShadowTriangle
 
           val ux = wbx - wax; val uy = wby - way; val uz = wbz - waz
           val vx = wcx - wax; val vy = wcy - way; val vz = wcz - waz
@@ -134,6 +136,10 @@ internal class InteriorGiSolver {
           val crz = ux * vy - uy * vx
           val len = sqrt(crx * crx + cry * cry + crz * crz)
           if (!len.isFinite() || len < 1e-5f) return@forEachShadowTriangle
+          if (distSq > maxDistSq) {
+            transport.addBlockerOnly(wax, way, waz, ux, uy, uz, vx, vy, vz, crx / len, cry / len, crz / len, len)
+            return@forEachShadowTriangle
+          }
 
           // Orient large enclosing faces toward the occupied side of the room.
           // Preserve the authored normals of smaller furniture and internal partitions.
@@ -351,6 +357,30 @@ internal class InteriorGiSolver {
         "in ${elapsedMs}ms (key=$lightKey)",
     )
     return solution
+  }
+
+  /**
+   * Returns true if direct unoccluded sunlight actually penetrates the interior room surfels
+   * along [sunDirection] (false before geometry is sampled or when enclosed/overhang-blocked).
+   */
+  fun sunReachesInterior(sunDirection: FloatArray, portals: List<WindowPortal>): Boolean {
+    if (surfelCount == 0) return true
+    if (portals.isEmpty()) return false
+    val sx = -sunDirection[0]
+    val sy = -sunDirection[1]
+    val sz = -sunDirection[2]
+    if (sy <= 0.02f) return false
+    val threshold = max(3, surfelCount / 48)
+    var lit = 0
+    for (p in transport.patches) {
+      val cosine = p.nx * sx + p.ny * sy + p.nz * sz
+      if (cosine <= 0.08f) continue
+      if (portals.any { it.skyVisibility >= 0.35f && transport.sunVisible(p, sx, sy, sz, it) }) {
+        lit++
+        if (lit >= threshold) return true
+      }
+    }
+    return false
   }
 
   fun destroy() {

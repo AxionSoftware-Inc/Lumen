@@ -404,9 +404,12 @@ internal class TexturedGltfAsset private constructor(
   }
 
   fun applyMaterial(id: Int, preset: String?, finish: MaterialFinish?): Map<String, Any>? {
+    if (finish != null) {
+      return materialEditor?.apply(id, preset, finish)
+    }
     shadowProxy.beforeMaterialChange()
     return try {
-      materialEditor?.apply(id, preset, finish)?.also { if (finish == null) refreshAnimatedWater() }
+      materialEditor?.apply(id, preset, finish)?.also { refreshAnimatedWater() }
     } finally {
       shadowProxy.afterMaterialChange()
     }

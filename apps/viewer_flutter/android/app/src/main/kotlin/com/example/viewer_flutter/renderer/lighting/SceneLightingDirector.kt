@@ -1,6 +1,8 @@
 package com.example.viewer_flutter.renderer.lighting
 
 import android.content.Context
+import android.os.Handler
+import android.os.Looper
 import android.util.Log
 import com.example.viewer_flutter.renderer.city.VisualizationBackgroundCity
 import com.example.viewer_flutter.renderer.contracts.InteriorLightSpec
@@ -53,6 +55,9 @@ internal class SceneLightingDirector(
   private var iblTexture: Texture? = null
   private var environmentAssetReader: ((String) -> ByteBuffer)? = null
   private var activeHdriId: String = VisualizationHdriCatalog.PROCEDURAL_ID
+  private val mainHandler by lazy { Looper.getMainLooper()?.let(::Handler) }
+  private var pendingMaterialRefresh: Runnable? = null
+  private var destroyed = false
   private val buildingLighting = VisualizationBuildingLighting()
   private val lightingAnimator = VisualizationLightingAnimator()
   private val globalIllumination = VisualizationGlobalIllumination(engine, scene)
@@ -225,23 +230,30 @@ internal class SceneLightingDirector(
   }
 
   fun configureAoForBounds(half: FloatArray) {
-    // Tight subtle contact grounding so architectural wall/ceiling corners never turn muddy black.
+    // Ground columns, furniture legs, and wall-floor interfaces without turning room corners muddy.
     aoRadius = if (isExterior) {
       (half[1] * 0.085f).coerceIn(0.18f, 2.5f)
     } else {
-      (half[1] * 0.14f).coerceIn(0.14f, 0.22f)
+      (half[1] * 0.25f).coerceIn(0.24f, 0.40f)
     }
-    aoIntensity = if (isExterior) 0.76f else 0.24f
+    aoIntensity = if (isExterior) 0.76f else 0.56f
     globalIllumination.applyGtao(
       view = view,
       enabled = true,
       radius = aoRadius,
-      intensity = aoIntensity,
+      intensity = effectiveAoIntensity(),
       sunDirection = sunController.direction,
       sceneDistance = baseSceneDistanceProvider(),
       isExterior = isExterior,
     )
   }
+
+  private fun effectiveAoIntensity(): Float =
+    if (!isExterior && activeShadowCaster != ShadowSystemModule.RealtimeShadowCaster.SUN) {
+      (aoIntensity * 1.12f).coerceAtMost(0.74f)
+    } else {
+      aoIntensity
+    }
 
   fun setupInteriorLighting(
     asset: TexturedGltfAsset,
@@ -396,8 +408,11 @@ internal class SceneLightingDirector(
     updateBloom()
     if (buildingLighting.isAnimating) requestRender()
 
-    if (!isExterior) {
+    val sunReachesInteriorNow = if (!isExterior) {
       interiorLightRig.evaluateSunCoupling(dx, dy, dz)
+      interiorGi.sunReachesInterior(floatArrayOf(dx, dy, dz))
+    } else {
+      true
     }
     val shadowPlan = ShadowSystemModule.resolveShadowPlan(
       ShadowSystemModule.ShadowSceneContext(
@@ -413,6 +428,7 @@ internal class SceneLightingDirector(
         studioQuality = studioExportQuality,
         baseSceneDistance = baseSceneDistanceProvider(),
         aoEnabled = !lightingPreview,
+        sunReachesInterior = sunReachesInteriorNow,
       ),
     )
     val casterChanged = activeShadowCaster != shadowPlan.primaryCaster
@@ -509,7 +525,7 @@ internal class SceneLightingDirector(
         view = view,
         enabled = true,
         radius = aoRadius,
-        intensity = aoIntensity,
+        intensity = effectiveAoIntensity(),
         sunDirection = effectiveSsctDirection(),
         sceneDistance = baseSceneDistance,
         isExterior = isExterior,
@@ -601,7 +617,10 @@ internal class SceneLightingDirector(
         ceilingY = interiorCeilingY,
         resetIblSync = false,
       )
-      val primaryWall = portals.firstOrNull { !it.isSkylight }
+      val primaryWall = portals
+        .filter { !it.isSkylight && it.skyVisibility >= 0.45f }
+        .maxByOrNull { it.area * it.skyVisibility }
+        ?: portals.firstOrNull { !it.isSkylight }
       if (lastLightingPreset == "daylight" && primaryWall != null) {
         val portalAz = Math.toDegrees(
           atan2(-primaryWall.inwardNormal[2].toDouble(), -primaryWall.inwardNormal[0].toDouble()),
@@ -622,17 +641,31 @@ internal class SceneLightingDirector(
   fun onMaterialChanged(asset: TexturedGltfAsset) {
     setScreenSpaceReflections(true)
     if (!isExterior) {
-      val bounds = computeRoomBoundsIfInterior(asset, asset.bounds)
-      val env = interiorEnvelopeBounds ?: bounds
-      interiorGi.sampleSurfelsAndInvalidate(
-        asset = asset,
-        roomCenter = env.center,
-        roomHalf = env.halfExtent,
-        floorY = interiorFloorY,
-        ceilingY = interiorCeilingY,
-        resetIblSync = true,
-      )
-      syncInteriorGiAndShadows(asset, forceRebake = true)
+      val handler = mainHandler
+      pendingMaterialRefresh?.let { handler?.removeCallbacks(it) }
+      val task = Runnable {
+        pendingMaterialRefresh = null
+        if (destroyed || sampleProvider() !== asset) return@Runnable
+        val bounds = computeRoomBoundsIfInterior(asset, asset.bounds)
+        val env = interiorEnvelopeBounds ?: bounds
+        interiorGi.sampleSurfelsAndInvalidate(
+          asset = asset,
+          roomCenter = env.center,
+          roomHalf = env.halfExtent,
+          floorY = interiorFloorY,
+          ceilingY = interiorCeilingY,
+          resetIblSync = true,
+        )
+        syncInteriorGiAndShadows(asset, forceRebake = true)
+        setSettleFrames(2)
+        requestRender()
+      }
+      if (handler != null) {
+        pendingMaterialRefresh = task
+        handler.postDelayed(task, 64L)
+      } else {
+        task.run()
+      }
     }
   }
 
@@ -750,7 +783,7 @@ internal class SceneLightingDirector(
       view = view,
       enabled = aoEnabled,
       radius = aoRadius,
-      intensity = aoIntensity,
+      intensity = effectiveAoIntensity(),
       sunDirection = effectiveSsctDirection(),
       sceneDistance = baseSceneDistanceProvider(),
       isExterior = isExterior,
@@ -763,7 +796,7 @@ internal class SceneLightingDirector(
   }
 
   private fun effectiveSsctDirection(): FloatArray = when {
-    isExterior -> sunController.direction
+    isExterior || activeShadowCaster == ShadowSystemModule.RealtimeShadowCaster.SUN -> sunController.direction
     (lastLightingPreset == "night" || lastLightingPreset == "evening") && artificialLights.hasActiveFixtures ->
       artificialLights.primaryFixtureDirection
     else -> interiorLightRig.dominantLightDir
@@ -909,6 +942,10 @@ internal class SceneLightingDirector(
   }
 
   fun destroyPreAsset() {
+    destroyed = true
+    val handler = mainHandler
+    pendingMaterialRefresh?.let { handler?.removeCallbacks(it) }
+    pendingMaterialRefresh = null
     shadowModule.destroy()
     interiorGi.destroy()
   }

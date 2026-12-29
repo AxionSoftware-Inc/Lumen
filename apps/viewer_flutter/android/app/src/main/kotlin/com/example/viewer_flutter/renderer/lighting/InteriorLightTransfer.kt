@@ -27,14 +27,14 @@ internal class InteriorLightTransfer {
     val by = (nz*ux - nx*uz) / size
     val bz = (nx*uy - ny*ux) / size
 
-    fun intersects(p: Patch, dx: Float, dy: Float, dz: Float): Boolean {
+    fun intersects(ox: Float, oy: Float, oz: Float, dx: Float, dy: Float, dz: Float): Boolean {
       val d = nx*dx + ny*dy + nz*dz
       if (abs(d) < 1e-5f) return false
-      val t = (nx*(x-p.x) + ny*(y-p.y) + nz*(z-p.z)) / d
+      val t = (nx*(x-ox) + ny*(y-oy) + nz*(z-oz)) / d
       if (t <= 0.001f || t >= 0.999f) return false
-      val hx = p.x + t*dx - x
-      val hy = p.y + t*dy - y
-      val hz = p.z + t*dz - z
+      val hx = ox + t*dx - x
+      val hy = oy + t*dy - y
+      val hz = oz + t*dz - z
       val a = ax*hx + ay*hy + az*hz
       val b = bx*hx + by*hy + bz*hz
       return a >= 0f && b >= 0f && a+b <= 1f
@@ -47,13 +47,24 @@ internal class InteriorLightTransfer {
     private set
   private var weights = FloatArray(0)
 
+  fun addBlockerOnly(
+    x: Float, y: Float, z: Float, ux: Float, uy: Float, uz: Float,
+    vx: Float, vy: Float, vz: Float, nx: Float, ny: Float, nz: Float,
+    twiceArea: Float,
+  ) {
+    if (twiceArea > 0.16f && (blockers.size < 128 || twiceArea > blockers.peek().size)) {
+      if (blockers.size == 128) blockers.poll()
+      blockers.add(Blocker(x, y, z, ux, uy, uz, vx, vy, vz, nx, ny, nz, twiceArea))
+    }
+  }
+
   fun triangle(
     x: Float, y: Float, z: Float, ux: Float, uy: Float, uz: Float,
     vx: Float, vy: Float, vz: Float, nx: Float, ny: Float, nz: Float,
     twiceArea: Float, area: Float, r: Float, g: Float, b: Float, flip: Boolean = false,
   ) {
-    if (twiceArea > 0.06f && (blockers.size < 96 || twiceArea > blockers.peek().size)) {
-      if (blockers.size == 96) blockers.poll()
+    if (twiceArea > 0.06f && (blockers.size < 128 || twiceArea > blockers.peek().size)) {
+      if (blockers.size == 128) blockers.poll()
       blockers.add(Blocker(x,y,z,ux,uy,uz,vx,vy,vz,nx,ny,nz,twiceArea))
     }
     if (r + g + b <= 0f) return
@@ -80,10 +91,12 @@ internal class InteriorLightTransfer {
   }
 
   private var walls = emptyArray<Blocker>()
-  private fun blocked(p: Patch, dx: Float, dy: Float, dz: Float): Boolean {
-    for (wall in walls) if (wall.intersects(p,dx,dy,dz)) return true
+  private fun blockedSegment(ox: Float, oy: Float, oz: Float, dx: Float, dy: Float, dz: Float): Boolean {
+    for (wall in walls) if (wall.intersects(ox, oy, oz, dx, dy, dz)) return true
     return false
   }
+  private fun blocked(p: Patch, dx: Float, dy: Float, dz: Float): Boolean =
+    blockedSegment(p.x, p.y, p.z, dx, dy, dz)
 
   fun prepare() {
     walls = blockers.sortedByDescending { it.size }.toTypedArray()
@@ -128,15 +141,35 @@ internal class InteriorLightTransfer {
 
   fun sunVisible(p: Patch, sx: Float, sy: Float, sz: Float, window: WindowPortal): Boolean {
     val n = window.inwardNormal
-    val d = -(sx*n[0]+sz*n[2])
-    if (d <= 0.0001f) return false
-    val x = p.x-window.center[0]
-    val z = p.z-window.center[2]
-    val t = (x*n[0]+z*n[2])/d
-    if (t <= 0f || abs(p.y+t*sy-window.center[1]) > window.height*0.5f) return false
-    val u = window.tangentRight
-    if (abs((x+t*sx)*u[0]+(z+t*sz)*u[2]) > window.width*0.5f) return false
-    return !blocked(p,t*sx,t*sy,t*sz)
+    val t: Float
+    if (window.isSkylight) {
+      val d = -(sy * n[1])
+      if (d <= 0.0001f) return false
+      t = ((p.y - window.center[1]) * n[1]) / d
+      if (t <= 0f) return false
+      if (abs(p.x + t * sx - window.center[0]) > window.width * 0.5f) return false
+      if (abs(p.z + t * sz - window.center[2]) > window.height * 0.5f) return false
+    } else {
+      val d = -(sx*n[0]+sz*n[2])
+      if (d <= 0.0001f) return false
+      val x = p.x-window.center[0]
+      val z = p.z-window.center[2]
+      t = (x*n[0]+z*n[2])/d
+      if (t <= 0f || abs(p.y+t*sy-window.center[1]) > window.height*0.5f) return false
+      val u = window.tangentRight
+      if (abs((x+t*sx)*u[0]+(z+t*sz)*u[2]) > window.width*0.5f) return false
+    }
+    if (blocked(p, t*sx, t*sy, t*sz)) return false
+    // Also verify the exterior path past the opening so roofs, overhangs, and adjacent structures block sun accurately.
+    val outOffset = t + 0.22f
+    return !blockedSegment(
+      p.x + outOffset * sx,
+      p.y + outOffset * sy,
+      p.z + outOffset * sz,
+      sx * 40f,
+      sy * 40f,
+      sz * 40f,
+    )
   }
 
   fun sky(p: Patch, window: WindowPortal): Float {

@@ -126,6 +126,17 @@ internal class VisualizationMaterialEditor(
       cancelPreview()
     }
     val settings = finish ?: overrides[id]?.takeIf { it.preset == preset }?.finish ?: MaterialFinish()
+    val previous = overrides[id]
+    if (previous != null && previous.preset == preset && preset.optical == null &&
+      !library.isSharedDefault(previous.instance, preset)
+    ) {
+      if (previous.finish != settings) {
+        library.updateFinish(previous.instance, preset, settings)
+        overrides[id] = previous.copy(finish = settings)
+        persist()
+      }
+      return selection(id)
+    }
     if (!replace(id, preset, settings)) return null
     persist()
     return selection(id)
@@ -156,7 +167,7 @@ internal class VisualizationMaterialEditor(
 
   fun stepPreview(frameTimeNanos: Long): Boolean {
     val current = preview ?: return false
-    val progress = ((frameTimeNanos - current.startedNs).toFloat() / 700_000_000f)
+    val progress = ((frameTimeNanos - current.startedNs).toFloat() / 380_000_000f)
       .coerceIn(0f, 1f)
     library.setPreview(current.instance, progress, current.seed, active = progress < 0.999f)
     return progress < 0.999f

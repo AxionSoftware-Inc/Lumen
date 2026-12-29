@@ -230,6 +230,9 @@ internal class InteriorGiCoordinator(
     }
   }
 
+  fun sunReachesInterior(sunDirection: FloatArray): Boolean =
+    giSolver.sunReachesInterior(sunDirection, portals)
+
   fun destroy() {
     giSolver.destroy()
   }

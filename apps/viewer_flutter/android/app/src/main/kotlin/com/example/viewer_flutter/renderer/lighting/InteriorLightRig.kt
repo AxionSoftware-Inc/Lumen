@@ -83,8 +83,15 @@ internal class InteriorLightRig(
     roomFloorPosY = floorY
     val ceilingY = floorY + kotlin.math.min(roomHeight * 0.66f, 3.05f)
 
-    // Prefer the primary wall opening; fall back to a skylight if the room only has a ceiling opening.
-    val primaryPortal = portals.firstOrNull { !it.isSkylight } ?: portals.firstOrNull()
+    // Prefer an open-sky wall portal near the active floor band; fall back to upper/skylight portals.
+    val roomMidY = floorY + roomHeight * 0.5f
+    val wallPortals = portals.filter { !it.isSkylight }
+    val primaryPortal = wallPortals
+      .filter { it.skyVisibility >= 0.35f && kotlin.math.abs(it.center[1] - roomMidY) <= max(roomHeight * 0.85f, 4.5f) }
+      .maxByOrNull { it.area * it.skyVisibility }
+      ?: wallPortals.filter { it.skyVisibility >= 0.35f }.maxByOrNull { it.area * it.skyVisibility }
+      ?: wallPortals.firstOrNull()
+      ?: portals.firstOrNull()
     primaryIsSkylight = primaryPortal?.isSkylight == true
 
     val winDirX = if (primaryPortal != null && !primaryPortal.isSkylight) {
@@ -127,13 +134,13 @@ internal class InteriorLightRig(
       portalHalfSpan = ((primaryPortal?.width ?: (maxHoriz * 0.9f)) * 0.42f).coerceIn(0.6f, 2.6f)
       val inwardX = primaryPortal?.inwardNormal?.get(0) ?: -winDirX
       val inwardZ = primaryPortal?.inwardNormal?.get(2) ?: -winDirZ
-      val rawSpotX = originX + inwardX * 0.28f
-      val rawSpotZ = originZ + inwardZ * 0.28f
+      val rawSpotX = originX + inwardX * 0.46f
+      val rawSpotZ = originZ + inwardZ * 0.46f
       val insetX = kotlin.math.min(half[0] * 0.10f, 0.22f)
       val insetZ = kotlin.math.min(half[2] * 0.10f, 0.22f)
       spotX = rawSpotX.coerceIn(center[0] - (half[0] - insetX).coerceAtLeast(0.4f), center[0] + (half[0] - insetX).coerceAtLeast(0.4f))
       spotZ = rawSpotZ.coerceIn(center[2] - (half[2] - insetZ).coerceAtLeast(0.4f), center[2] + (half[2] - insetZ).coerceAtLeast(0.4f))
-      spotY = (floorY + kotlin.math.min(roomHeight * 0.84f, 3.15f)).coerceAtMost(ceilingYBound - 0.22f)
+      spotY = (floorY + kotlin.math.min(roomHeight * 0.82f, 3.10f)).coerceAtMost(ceilingYBound - 0.28f)
       portalMinY = (floorY + kotlin.math.min(roomHeight * 0.62f, 2.15f)).coerceAtMost(spotY)
       portalMaxY = (ceilingYBound - 0.18f).coerceAtLeast(spotY)
       val toFloor = normalize3(
@@ -246,16 +253,25 @@ internal class InteriorLightRig(
   }
 
   fun evaluateSunCoupling(dx: Float, dy: Float, dz: Float) {
-    val primaryPortal = installedPortals.firstOrNull { !it.isSkylight } ?: installedPortals.firstOrNull()
-    primaryPortalSkyVis = primaryPortal?.skyVisibility ?: 1.0f
+    val wallPortals = installedPortals.filter { !it.isSkylight }
+    val primaryPortal = wallPortals.filter { it.skyVisibility >= 0.35f }.maxByOrNull { it.area * it.skyVisibility }
+      ?: wallPortals.firstOrNull()
+      ?: installedPortals.firstOrNull()
+    val sunQualifiedPortals = installedPortals.filter { it.skyVisibility >= 0.45f }
+    primaryPortalSkyVis = if (sunQualifiedPortals.isNotEmpty()) {
+      sunQualifiedPortals.maxOf { it.skyVisibility }
+    } else {
+      primaryPortal?.skyVisibility ?: 1.0f
+    }
     val pDot = if (primaryPortal != null) {
       dx * primaryPortal.inwardNormal[0] + dy * primaryPortal.inwardNormal[1] + dz * primaryPortal.inwardNormal[2]
     } else {
       -(dx * windowDirX + dz * windowDirZ)
     }
     primaryPortalSunDot = pDot
-    maxPortalSunDot = if (installedPortals.isNotEmpty()) {
-      installedPortals.maxOf { p ->
+    val couplingPortals = if (sunQualifiedPortals.isNotEmpty()) sunQualifiedPortals else installedPortals
+    maxPortalSunDot = if (couplingPortals.isNotEmpty()) {
+      couplingPortals.maxOf { p ->
         dx * p.inwardNormal[0] + dy * p.inwardNormal[1] + dz * p.inwardNormal[2]
       }
     } else {
@@ -484,7 +500,11 @@ internal class InteriorLightRig(
         }
       }
       else -> {
-        val winIntensity = (if (sunEntersPortal) 72000f else 340000f) * d2 * skyGain * hemiBoost
+        val winIntensity = if (sunEntersPortal) {
+          72000f * d2 * skyGain * hemiBoost
+        } else {
+          365000f * d2 * skyGain.coerceAtLeast(0.75f) * hemiBoost.coerceAtLeast(0.88f)
+        }
         // Neutral-warm daylight beam paired with subtle azure sky penumbra wing.
         setWindow(
           0.98f, 0.97f, 0.95f,

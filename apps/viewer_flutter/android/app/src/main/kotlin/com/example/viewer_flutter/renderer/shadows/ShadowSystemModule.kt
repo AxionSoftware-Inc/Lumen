@@ -130,6 +130,7 @@ internal class ShadowSystemModule(
     val studioQuality: Int = 0,
     val baseSceneDistance: Double = 10.0,
     val aoEnabled: Boolean = true,
+    val sunReachesInterior: Boolean = true,
   )
 
   data class ShadowCachePolicy(
@@ -279,7 +280,7 @@ internal class ShadowSystemModule(
       val sunEnters: Boolean
       val directScale: Float
       if (!ctx.hasPortals) {
-        sunEnters = isDayLike && isSunAboveHorizon && !isCloudBlocked
+        sunEnters = isDayLike && isSunAboveHorizon && !isCloudBlocked && ctx.sunReachesInterior
         directScale = if (sunEnters) 1.0f else 0.0f
       } else {
         val portalDotAllows = if (ctx.previousCaster == RealtimeShadowCaster.SUN) {
@@ -288,7 +289,7 @@ internal class ShadowSystemModule(
           ctx.maxPortalSunDot > enterThreshold
         }
         val skyAllows = ctx.primaryPortalSkyVis >= 0.45f
-        sunEnters = isDayLike && isSunAboveHorizon && !isCloudBlocked && portalDotAllows && skyAllows
+        sunEnters = isDayLike && isSunAboveHorizon && !isCloudBlocked && portalDotAllows && skyAllows && ctx.sunReachesInterior
         directScale = if (sunEnters) {
           ((ctx.maxPortalSunDot - exitThreshold) / 0.16f).coerceIn(0.05f, 1.0f)
         } else {
@@ -563,21 +564,21 @@ internal class ShadowSystemModule(
       // Keep interior SSCT continuously active on the steady half-res GTAO pass so orbiting
       // never triggers an SSAO shader-variant recompile or post-orbit contact-shadow pop.
       enabled = aoEnabled && !isExterior,
-      lightConeRad = if (isExterior) 0.42f else 0.72f,
+      lightConeRad = if (isExterior) 0.42f else 0.56f,
       intensity = when {
         isExterior -> 0.28f
-        studioQuality >= 2 -> 0.25f
-        else -> 0.20f
+        studioQuality >= 2 -> 0.46f
+        else -> 0.38f
       },
       shadowDistance = when {
         isExterior -> (sceneDistance * 0.05).coerceIn(0.25, 4.0).toFloat()
-        studioQuality >= 2 -> 0.36f
-        else -> 0.30f
+        studioQuality >= 2 -> 0.68f
+        else -> 0.54f
       },
       contactDistanceMax = when {
         isExterior -> (sceneDistance * 0.015).coerceIn(0.08, 1.5).toFloat()
-        studioQuality >= 2 -> 0.11f
-        else -> 0.08f
+        studioQuality >= 2 -> 0.18f
+        else -> 0.15f
       },
       depthBias = if (isExterior) (sceneDistance * 0.00028).coerceIn(0.01, 0.055).toFloat() else 0.010f,
       depthSlopeBias = if (isExterior) 0.02f else 0.018f,

@@ -174,8 +174,9 @@ internal object InteriorWindowPortalDetector {
       val dz = cz - roomCenter[2]
       val dist = hypot(dx.toDouble(), dz.toDouble()).toFloat()
 
-      // Collect large opaque structural obstacles (e.g. neighboring buildings / tall walls) for 3D sky-visibility checks.
-      if (!isExcluded && score <= 0f && height >= 1.5f && max(spanX, max(height, spanZ)) >= 2.0f) {
+      // Collect large opaque structural obstacles (walls, adjacent wings, and horizontal roof/overhang slabs) for 3D sky-visibility checks.
+      val horizontalSlab = max(spanX, spanZ) >= 2.2f && height >= 0.08f && wMinY >= floorY + 1.8f
+      if (!isExcluded && score <= 0f && ((height >= 1.5f && max(spanX, max(height, spanZ)) >= 2.0f) || horizontalSlab)) {
         opaqueObstacles.add(floatArrayOf(wMinX, wMinY, wMinZ, wMaxX, wMaxY, wMaxZ))
       }
 
@@ -468,21 +469,21 @@ internal object InteriorWindowPortalDetector {
       val tz = nx
       val width = minOf(max(roomHalf[0], roomHalf[2]) * 0.9f, 4.0f).coerceAtLeast(1.4f)
       val height = (roomHalf[1] * 1.4f).coerceIn(1.6f, 3.2f)
-      listOf(
-        WindowPortal(
-          center = floatArrayOf(
-            roomCenter[0] + winDirX * roomHalf[0] * 0.88f,
-            roomCenter[1] + roomHalf[1] * 0.22f,
-            roomCenter[2] + winDirZ * roomHalf[2] * 0.88f,
-          ),
-          inwardNormal = floatArrayOf(nx, 0f, nz),
-          tangentRight = floatArrayOf(tx, 0f, tz),
-          width = width,
-          height = height,
-          area = width * height,
-          isSkylight = false,
+      val fallbackPortal = WindowPortal(
+        center = floatArrayOf(
+          roomCenter[0] + winDirX * roomHalf[0] * 0.88f,
+          roomCenter[1] + roomHalf[1] * 0.22f,
+          roomCenter[2] + winDirZ * roomHalf[2] * 0.88f,
         ),
+        inwardNormal = floatArrayOf(nx, 0f, nz),
+        tangentRight = floatArrayOf(tx, 0f, tz),
+        width = width,
+        height = height,
+        area = width * height,
+        isSkylight = false,
       )
+      // An enclosed fallback room with zero detected openings cannot safely assume unobstructed outdoor sun.
+      listOf(fallbackPortal.copy(skyVisibility = computeSkyVisibility(fallbackPortal, opaqueObstacles).coerceAtMost(0.20f)))
     }
 
     val skyCount = result.count { it.isSkylight }
@@ -508,10 +509,10 @@ internal object InteriorWindowPortalDetector {
     if (portal.isSkylight) return 1.0f
     val ox = -portal.inwardNormal[0]
     val oz = -portal.inwardNormal[2]
-    val startX = portal.center[0] + ox * 1.2f
-    val startY = portal.center[1] + 0.25f
-    val startZ = portal.center[2] + oz * 1.2f
-    val elevations = floatArrayOf(15f, 28f, 42f)
+    val startX = portal.center[0] + ox * 0.55f
+    val startY = portal.center[1] + 0.15f
+    val startZ = portal.center[2] + oz * 0.55f
+    val elevations = floatArrayOf(18f, 34f, 52f)
     var unoccluded = 0
     for (deg in elevations) {
       val rad = Math.toRadians(deg.toDouble())
@@ -522,8 +523,11 @@ internal object InteriorWindowPortalDetector {
       val dz = oz * cosE
       var blocked = false
       for (box in obstacles) {
-        if (startX in box[0]..box[3] && startY in box[1]..box[4] && startZ in box[2]..box[5]) continue
-        if (rayIntersectsAabb(startX, startY, startZ, dx, dy, dz, box, 1.5f, 90.0f)) {
+        val containsStart = startX in box[0]..box[3] && startY in box[1]..box[4] && startZ in box[2]..box[5]
+        // Only skip a self-wall box at the portal opening itself; keep overhead roof/overhang slabs active.
+        val isOwnWallSlice = containsStart && box[4] <= portal.center[1] + portal.height * 0.65f
+        if (isOwnWallSlice) continue
+        if (rayIntersectsAabb(startX, startY, startZ, dx, dy, dz, box, 0.35f, 90.0f)) {
           blocked = true
           break
         }

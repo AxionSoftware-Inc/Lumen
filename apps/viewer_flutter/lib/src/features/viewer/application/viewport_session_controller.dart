@@ -36,6 +36,8 @@ class ViewportSessionController extends ViewerChangeNotifier {
   String? _materialPreviewPreset;
   double _materialPreviewX = -1.0;
   double _materialPreviewY = -1.0;
+  int _lastMaterialPreviewMs = 0;
+  bool _materialPreviewInFlight = false;
   bool _materialDropPending = false;
   String? _materialError;
   List<ViewportMaterialPreset> _materialPresets =
@@ -118,6 +120,8 @@ class ViewportSessionController extends ViewerChangeNotifier {
     _materialPreviewPreset = null;
     _materialPreviewX = -1.0;
     _materialPreviewY = -1.0;
+    _lastMaterialPreviewMs = 0;
+    _materialPreviewInFlight = false;
     _materialDropPending = false;
     _lighting = ViewportLighting();
     _interiorLights = const InteriorLightsSnapshot();
@@ -524,21 +528,27 @@ class ViewportSessionController extends ViewerChangeNotifier {
 
   void previewMaterialAtNormalized(String presetId, double nx, double ny) {
     if (_viewId == null || !_draggingMaterial) return;
-    // DragTarget can emit many move events for one finger. Keep the preview
-    // responsive without flooding the platform channel with identical picks.
-    if (_materialPreviewPreset == presetId &&
-        (_materialPreviewX - nx).abs() < 0.012 &&
-        (_materialPreviewY - ny).abs() < 0.012) {
+    // DragTarget emits high-frequency pointer moves. Coalesce both by time
+    // and distance and skip overlapping picks while one is in flight.
+    final nowMs = DateTime.now().millisecondsSinceEpoch;
+    final samePreset = _materialPreviewPreset == presetId;
+    if (_materialPreviewInFlight) return;
+    if (samePreset && (nowMs - _lastMaterialPreviewMs) < 75) return;
+    if (samePreset &&
+        (_materialPreviewX - nx).abs() < 0.020 &&
+        (_materialPreviewY - ny).abs() < 0.020) {
       return;
     }
     _materialPreviewPreset = presetId;
     _materialPreviewX = nx;
     _materialPreviewY = ny;
+    _lastMaterialPreviewMs = nowMs;
+    _materialPreviewInFlight = true;
     unawaited(_gateway.invokeMaterial('preview', <String, Object?>{
       'preset': presetId,
       'x': nx,
       'y': ny,
-    }));
+    }).whenComplete(() => _materialPreviewInFlight = false));
   }
 
   void cancelMaterialPreview() {

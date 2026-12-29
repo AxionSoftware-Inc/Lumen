@@ -14,6 +14,7 @@ import com.google.android.filament.filamat.MaterialBuilder
 import com.google.android.filament.filamat.MaterialPackage
 import java.io.File
 import java.io.InputStream
+import java.util.Collections
 import java.util.Locale
 import kotlin.math.max
 import kotlin.math.pow
@@ -588,6 +589,7 @@ internal class VisualizationMaterialLibrary(
   private data class TextureSet(val color: Texture, val normal: Texture, val arm: Texture)
   private val packs = mutableMapOf<ViewportMaterial, TextureSet>()
   private val defaults = mutableMapOf<MaterialDefinition, MaterialInstance>()
+  private val ltexEncodingPending = Collections.synchronizedSet(HashSet<String>())
   private val sampler = TextureSampler(
     TextureSampler.MinFilter.LINEAR_MIPMAP_LINEAR, TextureSampler.MagFilter.LINEAR, TextureSampler.WrapMode.REPEAT,
   ).apply { anisotropy = 2f }
@@ -613,6 +615,23 @@ internal class VisualizationMaterialLibrary(
 
   fun releasePreview(instance: MaterialInstance, preset: MaterialDefinition) {
     if (preset.optical == null) engine.destroyMaterialInstance(instance)
+  }
+
+  fun isSharedDefault(instance: MaterialInstance, preset: MaterialDefinition): Boolean =
+    defaults[preset] === instance
+
+  fun updateFinish(instance: MaterialInstance, preset: MaterialDefinition, finish: MaterialFinish) {
+    if (preset.optical != null) return
+    if (instance.material.hasParameter("procedural")) {
+      instance.setParameter(
+        "procedural",
+        preset.tuning.profile,
+        preset.tuning.variation,
+        (preset.tuning.wear + finish.wear).coerceIn(0f, 1f),
+        (preset.tuning.dirt + finish.dirt).coerceIn(0f, 1f),
+      )
+    }
+    instance.setFinish(finish)
   }
 
   fun setPreview(instance: MaterialInstance, progress: Float, seed: Float, active: Boolean) {
@@ -703,26 +722,12 @@ internal class VisualizationMaterialLibrary(
     val dir = LumenMaterialCache.bundledTexCacheDir()
     if (!isNormal && dir != null && LumenTexCompressor.isAvailable && LumenTexCompressor.supportsEtc2(engine)) {
       val ltexFile = ViewportMaterial.bundledLtexFile(dir, path, srgb)
-      if (!ltexFile.isFile || ltexFile.length() < 28L) {
-        val bmp = ViewportMaterial.decodeScaledBitmap(checkNotNull(openAsset), path, ViewportMaterial.MAX_BUNDLED_TEX_DIM)
-        try {
-          LumenTexCompressor.encodeBitmapToLtex(
-            bitmap = bmp,
-            isSrgb = srgb,
-            preserveAlpha = false,
-            maxDimension = ViewportMaterial.MAX_BUNDLED_TEX_DIM,
-          )?.let { encoded ->
-            val tmp = File(dir, "${ltexFile.name}.tmp")
-            tmp.writeBytes(encoded)
-            if (ltexFile.exists()) ltexFile.delete()
-            if (!tmp.renameTo(ltexFile)) tmp.delete()
-          }
-        } finally {
-          bmp.recycle()
-        }
-      }
       if (ltexFile.isFile && ltexFile.length() >= 28L) {
         LumenTexCompressor.loadTextureFromLtex(engine, ltexFile)?.let { (tex, _) -> return tex }
+      } else {
+        // Never compress ETC2 on the UI thread; upload decoded bitmap immediately
+        // and persist compressed .ltex asynchronously for subsequent sessions.
+        enqueueBackgroundLtexEncode(dir, ltexFile, path, srgb)
       }
     }
 
@@ -744,6 +749,40 @@ internal class VisualizationMaterialLibrary(
       throw error
     } finally {
       bitmap.recycle()
+    }
+  }
+
+  private fun enqueueBackgroundLtexEncode(dir: File, ltexFile: File, path: String, srgb: Boolean) {
+    val assetOpener = openAsset ?: return
+    val cacheKey = ltexFile.name
+    if (!ltexEncodingPending.add(cacheKey)) return
+    Thread({
+      try {
+        if (ltexFile.isFile && ltexFile.length() >= 28L) return@Thread
+        val bmp = ViewportMaterial.decodeScaledBitmap(assetOpener, path, ViewportMaterial.MAX_BUNDLED_TEX_DIM)
+        try {
+          val encoded = LumenTexCompressor.encodeBitmapToLtex(
+            bitmap = bmp,
+            isSrgb = srgb,
+            preserveAlpha = false,
+            maxDimension = ViewportMaterial.MAX_BUNDLED_TEX_DIM,
+          ) ?: return@Thread
+          val tmp = File(dir, "${ltexFile.name}.${System.nanoTime()}.tmp")
+          tmp.writeBytes(encoded)
+          if (ltexFile.exists()) ltexFile.delete()
+          if (!tmp.renameTo(ltexFile)) tmp.delete()
+        } finally {
+          bmp.recycle()
+        }
+      } catch (_: Exception) {
+        // Best-effort background cache warmup.
+      } finally {
+        ltexEncodingPending.remove(cacheKey)
+      }
+    }, "lumen-ltex-$cacheKey").apply {
+      isDaemon = true
+      priority = Thread.MIN_PRIORITY
+      start()
     }
   }
 

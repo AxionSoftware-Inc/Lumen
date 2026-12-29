@@ -303,4 +303,53 @@ class ShadowSystemModuleTest {
       }
     }
   }
+
+  @Test
+  fun overhangOrEnclosedDaylightInteriorFallsBackToWindowPortalAndCrispSsct() {
+    // High daytime sun blocked by ceiling/overhang must activate WINDOW_PORTAL instead of false SUN.
+    val overhangBlockedDay = ShadowSystemModule.resolveShadowPlan(
+      ShadowSceneContext(
+        isExterior = false,
+        preset = "daylight",
+        altitudeDegrees = 46.0,
+        cloudCover = 0.45f,
+        hasPortals = true,
+        primaryPortalSkyVis = 1.0f,
+        maxPortalSunDot = 0.85f,
+        sunReachesInterior = false,
+      ),
+    )
+    assertEquals(RealtimeShadowCaster.WINDOW_PORTAL, overhangBlockedDay.primaryCaster)
+    assertFalse(overhangBlockedDay.sunCastShadows)
+    assertTrue(overhangBlockedDay.windowSpotCastShadows)
+    assertEquals(0.0f, overhangBlockedDay.sunInteriorDirectScale, 1e-5f)
+
+    // Enclosed portal-less interior where GI sampled zero openings must use WINDOW_PORTAL + fixtures.
+    val enclosedWindowlessDay = ShadowSystemModule.resolveShadowPlan(
+      ShadowSceneContext(
+        isExterior = false,
+        preset = "daylight",
+        altitudeDegrees = 46.0,
+        cloudCover = 0.45f,
+        hasPortals = false,
+        primaryPortalSkyVis = 0.2f,
+        maxPortalSunDot = 0.5f,
+        sunReachesInterior = false,
+      ),
+    )
+    assertEquals(RealtimeShadowCaster.WINDOW_PORTAL, enclosedWindowlessDay.primaryCaster)
+    assertTrue(enclosedWindowlessDay.windowSpotCastShadows)
+
+    // Interior SSCT contact shadows must have visible contact range & intensity during viewport daylight.
+    val ssct = ShadowSystemModule.resolveSsctSpec(
+      aoEnabled = true,
+      sceneDistance = 12.0,
+      isExterior = false,
+      motionTier = false,
+      studioQuality = 0,
+    )
+    assertTrue(ssct.enabled)
+    assertTrue("Interior SSCT intensity should clearly ground furniture", ssct.intensity >= 0.35f)
+    assertTrue("Interior SSCT contact distance should cover table/floor contact", ssct.contactDistanceMax >= 0.14f)
+  }
 }

@@ -4,8 +4,11 @@ import org.json.JSONObject
 import com.example.viewer_flutter.renderer.contracts.ShadowContracts
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
+import java.util.IdentityHashMap
 import java.util.zip.CRC32
 import kotlin.math.abs
+import kotlin.math.max
+import kotlin.math.min
 
 /** The original GLB material slots and CPU geometry needed for picking multi-material meshes. */
 internal class VisualizationGlbMaterials private constructor(
@@ -76,6 +79,7 @@ internal class VisualizationGlbMaterials private constructor(
     val distinct = indices.map { descriptions[it] }.distinct()
     distinct.singleOrNull() ?: distinct.firstOrNull()
   }
+  private val localBoundsCache = IdentityHashMap<Primitive, FloatArray>()
   private val descriptionsByNormName = names.indices.groupBy { normalizeMaterialName(names[it]) }.mapValues { (_, indices) ->
     val distinct = indices.map { descriptions[it] }.distinct()
     distinct.singleOrNull() ?: distinct.firstOrNull()
@@ -171,6 +175,79 @@ internal class VisualizationGlbMaterials private constructor(
     return ShadowContracts.Mesh(positions, indices)
   }
 
+  private fun localBoundsFor(primitive: Primitive, data: ByteBuffer, positions: Accessor): FloatArray {
+    localBoundsCache[primitive]?.let { return it }
+    var minX = Float.POSITIVE_INFINITY
+    var minY = Float.POSITIVE_INFINITY
+    var minZ = Float.POSITIVE_INFINITY
+    var maxX = Float.NEGATIVE_INFINITY
+    var maxY = Float.NEGATIVE_INFINITY
+    var maxZ = Float.NEGATIVE_INFINITY
+    val indices = primitive.indices
+    if (indices != null) {
+      val idxOffset = indices.offset
+      val idxStride = indices.stride
+      val idxType = indices.type
+      for (i in 0 until indices.count) {
+        val offset = idxOffset + i * idxStride
+        val p = when (idxType) {
+          5121 -> data.get(offset).toInt() and 0xff
+          5123 -> data.getShort(offset).toInt() and 0xffff
+          5125 -> data.getInt(offset)
+          else -> -1
+        }
+        if (p in 0 until positions.count) {
+          val start = positions.offset + p * positions.stride
+          val x = data.getFloat(start)
+          val y = data.getFloat(start + 4)
+          val z = data.getFloat(start + 8)
+          minX = min(minX, x); minY = min(minY, y); minZ = min(minZ, z)
+          maxX = max(maxX, x); maxY = max(maxY, y); maxZ = max(maxZ, z)
+        }
+      }
+    } else {
+      for (p in 0 until positions.count) {
+        val start = positions.offset + p * positions.stride
+        val x = data.getFloat(start)
+        val y = data.getFloat(start + 4)
+        val z = data.getFloat(start + 8)
+        minX = min(minX, x); minY = min(minY, y); minZ = min(minZ, z)
+        maxX = max(maxX, x); maxY = max(maxY, y); maxZ = max(maxZ, z)
+      }
+    }
+    val pad = 0.01f
+    val bounds = if (minX <= maxX) {
+      floatArrayOf(minX - pad, minY - pad, minZ - pad, maxX + pad, maxY + pad, maxZ + pad)
+    } else {
+      floatArrayOf(-1e6f, -1e6f, -1e6f, 1e6f, 1e6f, 1e6f)
+    }
+    localBoundsCache[primitive] = bounds
+    return bounds
+  }
+
+  private fun rayIntersectsBounds(bounds: FloatArray, origin: FloatArray, direction: FloatArray): Boolean {
+    var tMin = 0f
+    var tMax = Float.POSITIVE_INFINITY
+    for (axis in 0..2) {
+      val d = direction[axis]
+      val bMin = bounds[axis]
+      val bMax = bounds[axis + 3]
+      val o = origin[axis]
+      if (abs(d) < 1e-8f) {
+        if (o < bMin || o > bMax) return false
+      } else {
+        val inv = 1f / d
+        var t1 = (bMin - o) * inv
+        var t2 = (bMax - o) * inv
+        if (t1 > t2) { val tmp = t1; t1 = t2; t2 = tmp }
+        tMin = max(tMin, t1)
+        tMax = min(tMax, t2)
+        if (tMin > tMax) return false
+      }
+    }
+    return true
+  }
+
   fun hit(primitive: Primitive, origin: FloatArray, direction: FloatArray, depth: Float): Float? {
     val data = binary ?: return null
     val positions = primitive.positions ?: return null
@@ -178,23 +255,31 @@ internal class VisualizationGlbMaterials private constructor(
     if (primitive.indexed && indices == null) return null
     val count = indices?.count ?: positions.count
     val step = if (primitive.mode == 4) 3 else 1
-    if (primitive.mode !in 4..6) return null
+    if (primitive.mode !in 4..6 || count < 3) return null
+    if (!rayIntersectsBounds(localBoundsFor(primitive, data, positions), origin, direction)) return null
     val a = FloatArray(3)
     val b = FloatArray(3)
     val c = FloatArray(3)
     var nearest: Float? = null
     var error = Float.POSITIVE_INFINITY
+    val idxOffset = indices?.offset ?: 0
+    val idxStride = indices?.stride ?: 0
+    val idxType = indices?.type ?: 0
+    val posOffset = positions.offset
+    val posStride = positions.stride
+    val posCount = positions.count
     fun vertex(index: Int, point: FloatArray): Boolean {
-      val offset = indices?.let { it.offset + index * it.stride }
-      val position = when (indices?.type) {
-        5121 -> data.get(offset!!).toInt() and 0xff
-        5123 -> data.getShort(offset!!).toInt() and 0xffff
-        5125 -> data.getInt(offset!!)
+      val position = when (idxType) {
+        5121 -> data.get(idxOffset + index * idxStride).toInt() and 0xff
+        5123 -> data.getShort(idxOffset + index * idxStride).toInt() and 0xffff
+        5125 -> data.getInt(idxOffset + index * idxStride)
         else -> index
       }
-      if (position !in 0 until positions.count) return false
-      val start = positions.offset + position * positions.stride
-      for (axis in 0..2) point[axis] = data.getFloat(start + axis * 4)
+      if (position !in 0 until posCount) return false
+      val start = posOffset + position * posStride
+      point[0] = data.getFloat(start)
+      point[1] = data.getFloat(start + 4)
+      point[2] = data.getFloat(start + 8)
       return true
     }
     for (i in 0 until count - 2 step step) {

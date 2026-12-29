@@ -149,9 +149,9 @@ internal class VisualizationGlobalIllumination(
       aoType = View.AmbientOcclusionOptions.AmbientOcclusionType.GTAO
       this.radius = radius
       this.intensity = intensity
-      power = if (isExterior) 0.96f else 0.65f
+      power = if (isExterior) 0.96f else 0.95f
       bias = 0.0028f
-      minHorizonAngleRad = if (isExterior) 0.04f else 0.22f
+      minHorizonAngleRad = if (isExterior) 0.04f else 0.07f
       // Keep interior viewport GTAO on a steady half-res bilateral-upsampled pass across both
       // drag and rest (4x cheaper on Adreno, zero SSAO shader-variant/target rebind on orbit);
       // photo/video studio export still renders full-res 1.0x GTAO.
