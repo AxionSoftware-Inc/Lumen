@@ -43,7 +43,7 @@ internal object VisualizationAutoOptimizer {
     val preOptimized: Boolean,
   )
 
-  private const val CACHE_VERSION = "opt_v33_lights"
+  private const val CACHE_VERSION = "opt_v34_shadows"
   private const val MAX_CACHE_BYTES = 320L * 1024L * 1024L
 
   fun optimizeFromFile(

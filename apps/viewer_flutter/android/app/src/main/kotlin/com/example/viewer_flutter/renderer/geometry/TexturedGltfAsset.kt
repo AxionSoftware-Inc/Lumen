@@ -77,6 +77,12 @@ internal class TexturedGltfAsset private constructor(
   var waterPlane: VisualizationWaterPlane? = null
     private set
   private val waterEntities = mutableSetOf<Int>()
+  private val lightPassthroughEntities = mutableSetOf<Int>()
+  private val exteriorShellEntities = mutableSetOf<Int>()
+  var interiorStructuralBounds: Box? = null
+    private set
+  fun isLightPassthroughEntity(entity: Int): Boolean = entity in lightPassthroughEntities
+  fun isExteriorShellEntity(entity: Int): Boolean = entity in exteriorShellEntities
   private val optics = VisualizationOptics(engine)
   private val materialLibrary = VisualizationMaterialLibrary(engine, optics, openMaterialAsset, materialPreferences)
   private val autoFacade = VisualizationAutoFacade(engine)
@@ -139,7 +145,9 @@ internal class TexturedGltfAsset private constructor(
       val casterWorld = FloatArray(16)
       val casterBox = Box()
       val interiorEnvelope = if (!isExterior) {
-        InteriorRoomBoundsAnalyzer.computeRoomBounds(engine, this, asset.boundingBox).envelopeBounds
+        InteriorRoomBoundsAnalyzer.computeRoomBounds(engine, this, asset.boundingBox).structuralBounds.also {
+          interiorStructuralBounds = it
+        }
       } else {
         null
       }
@@ -188,9 +196,7 @@ internal class TexturedGltfAsset private constructor(
               (lowerName.contains("curtain") || lowerName.contains("tulle") ||
                 lowerName.contains("sheer") || lowerName.contains("parda") || lowerName.contains("voile"))
             val isGlazing = surface == OpticalSurface.GLASS || surface == OpticalSurface.FROSTED_GLASS ||
-              surface == OpticalSurface.TINTED_GLASS || isSheerCurtain ||
-              lowerName.contains("glass") || lowerName.contains("glazing") ||
-              lowerName.contains("window") || lowerName.contains("oyna")
+              surface == OpticalSurface.TINTED_GLASS || isSheerCurtain || isGlazingMaterialName(lowerName)
             if (isGlazing) {
               hasAnyGlazing = true
               glazingPrimCount++
@@ -214,13 +220,13 @@ internal class TexturedGltfAsset private constructor(
             entityLower.contains("rama") || entityLower.contains("sash") ||
             entityLower.contains("mullion") || entityLower.contains("curtain") ||
             entityLower.contains("parda") || entityLower.contains("tulle") || entityLower.contains("sheer")
-          val nonOpeningFurniture = entityLower.contains("table") || entityLower.contains("mirror") ||
-            entityLower.contains("cabinet") || entityLower.contains("shelf") ||
-            entityLower.contains("shower") || entityLower.contains("stair") ||
-            entityLower.contains("rail") || entityLower.contains("banister")
+          val nonOpeningFurniture = isNonOpeningFurnitureEntity(entityLower)
           val mostlyGlazing = primCount > 0 && glazingPrimCount * 2 >= primCount
           val passWindowLight = !isExterior && hasAnyGlazing && !nonOpeningFurniture &&
             (openingName || mostlyGlazing)
+          val entityTriCount = sourceSlots?.sumOf {
+            (it.indices?.count ?: it.positions?.count ?: 0) / if (it.mode == 4) 3 else 1
+          } ?: Int.MAX_VALUE
           val shadowDecision = ShadowCasterLodPolicy.applyToRenderable(
             engine = engine,
             entity = entity,
@@ -233,10 +239,15 @@ internal class TexturedGltfAsset private constructor(
             scratchBox = casterBox,
             scratchWorld = casterWorld,
             interiorEnvelope = interiorEnvelope,
-            backdropMargin = 20.0f,
+            backdropMargin = 28.0f,
+            triCount = entityTriCount,
           )
-          // Record shadowCasters AFTER LOD/window-glazing/backdrop policy so material restore
-          // or editing on shared materials (like Marble window sills) never re-blocks window light.
+          // Record shadowCasters and lightPassthroughEntities AFTER LOD/window-glazing/shell policy
+          // so GI sun blockers, window spot blockers, and material edits agree cleanly.
+          if (shadowDecision.isExteriorShell) exteriorShellEntities.add(entity)
+          if (glazingOnly || passWindowLight || shadowDecision.transparentSkipped) {
+            lightPassthroughEntities.add(entity)
+          }
           if (manager.isShadowCaster(instance)) shadowCasters.add(entity)
           if (shadowDecision.transparentSkipped) transparentCasters++
           if (shadowDecision.majorCaster) majorCasters++
@@ -657,6 +668,30 @@ internal class TexturedGltfAsset private constructor(
   }
 
   companion object {
+    private val wordRegex = Regex("[\\p{L}]+")
+    private val glazingIncludeWords = setOf(
+      "glass", "glazing", "windowglass", "window", "windows", "shisha", "oyna", "vitraj", "okno", "deraza", "steklo",
+    )
+    private val glazingExcludeWords = setOf(
+      "fiber", "fibre", "fiberglass", "wool", "brick", "tile", "block", "concrete",
+      "gfrc", "glazed", "ceramic", "wall", "carpet", "rug", "frame", "mullion", "sill", "trim",
+    )
+    private val nonOpeningEntityKeywords = arrayOf(
+      "table", "mirror", "cabinet", "shelf", "shower", "stair", "rail", "banister",
+      "rug", "carpet", "tapestry", "painting", "artwork", "poster", "canvas",
+    )
+
+    fun isGlazingMaterialName(lowerMatName: String): Boolean {
+      if (lowerMatName.isEmpty()) return false
+      val words = wordRegex.findAll(lowerMatName.lowercase(Locale.ROOT)).map { it.value }.toSet()
+      if (words.any { it in glazingExcludeWords }) return false
+      return words.any { it in glazingIncludeWords } ||
+        lowerMatName.contains("glazing") || lowerMatName.contains("oyna")
+    }
+
+    fun isNonOpeningFurnitureEntity(entityLower: String): Boolean =
+      nonOpeningEntityKeywords.any { entityLower.contains(it) }
+
     private val finishRoughness = mapOf(
       "concrete" to .77f, "paving" to .70f, "black pave" to .76f, "street" to .84f,
       "sand" to .88f, "grass" to .87f, "grasss" to .87f, "light grey" to .62f,

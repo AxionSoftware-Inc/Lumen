@@ -139,38 +139,46 @@ internal class InteriorLightTransfer {
     return result
   }
 
-  fun sunVisible(p: Patch, sx: Float, sy: Float, sz: Float, window: WindowPortal): Boolean {
+  /**
+   * Tests sun visibility through [window]:
+   * `0` = sunlit, `1` = outside portal aperture/angle, `2` = blocked inside room, `3` = blocked outside window.
+   */
+  fun sunCheckStatus(p: Patch, sx: Float, sy: Float, sz: Float, window: WindowPortal): Int {
     val n = window.inwardNormal
     val t: Float
     if (window.isSkylight) {
       val d = -(sy * n[1])
-      if (d <= 0.0001f) return false
+      if (d <= 0.0001f) return 1
       t = ((p.y - window.center[1]) * n[1]) / d
-      if (t <= 0f) return false
-      if (abs(p.x + t * sx - window.center[0]) > window.width * 0.5f) return false
-      if (abs(p.z + t * sz - window.center[2]) > window.height * 0.5f) return false
+      if (t <= 0f) return 1
+      if (abs(p.x + t * sx - window.center[0]) > window.width * 0.5f) return 1
+      if (abs(p.z + t * sz - window.center[2]) > window.height * 0.5f) return 1
     } else {
       val d = -(sx*n[0]+sz*n[2])
-      if (d <= 0.0001f) return false
+      if (d <= 0.0001f) return 1
       val x = p.x-window.center[0]
       val z = p.z-window.center[2]
       t = (x*n[0]+z*n[2])/d
-      if (t <= 0f || abs(p.y+t*sy-window.center[1]) > window.height*0.5f) return false
+      if (t <= 0f || abs(p.y+t*sy-window.center[1]) > window.height*0.5f) return 1
       val u = window.tangentRight
-      if (abs((x+t*sx)*u[0]+(z+t*sz)*u[2]) > window.width*0.5f) return false
+      if (abs((x+t*sx)*u[0]+(z+t*sz)*u[2]) > window.width*0.5f) return 1
     }
-    if (blocked(p, t*sx, t*sy, t*sz)) return false
+    if (blocked(p, t*sx, t*sy, t*sz)) return 2
     // Also verify the exterior path past the opening so roofs, overhangs, and adjacent structures block sun accurately.
     val outOffset = t + 0.22f
-    return !blockedSegment(
-      p.x + outOffset * sx,
-      p.y + outOffset * sy,
-      p.z + outOffset * sz,
-      sx * 40f,
-      sy * 40f,
-      sz * 40f,
-    )
+    return if (blockedSegment(
+        p.x + outOffset * sx,
+        p.y + outOffset * sy,
+        p.z + outOffset * sz,
+        sx * 40f,
+        sy * 40f,
+        sz * 40f,
+      )
+    ) 3 else 0
   }
+
+  fun sunVisible(p: Patch, sx: Float, sy: Float, sz: Float, window: WindowPortal): Boolean =
+    sunCheckStatus(p, sx, sy, sz, window) == 0
 
   fun sky(p: Patch, window: WindowPortal): Float {
     var sum = 0f

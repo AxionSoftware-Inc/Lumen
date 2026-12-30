@@ -663,7 +663,10 @@ class _VisualizationMaterialPanelState
     return LongPressDraggable<VisualizationMaterialPreset>(
       key: ValueKey(preset.id),
       data: preset,
-      delay: const Duration(milliseconds: 45),
+      // The delay keeps ordinary vertical scrolling in the grid comfortable,
+      // while the actual material drag must remain free on both axes so it can
+      // be carried to any surface in the viewport.
+      delay: const Duration(milliseconds: 420),
       hapticFeedbackOnStart: true,
       maxSimultaneousDrags: 1,
       dragAnchorStrategy: pointerDragAnchorStrategy,

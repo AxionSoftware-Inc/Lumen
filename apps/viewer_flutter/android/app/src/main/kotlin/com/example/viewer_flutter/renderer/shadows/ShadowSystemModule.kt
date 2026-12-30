@@ -114,6 +114,7 @@ internal class ShadowSystemModule(
     preset: String,
     cachePolicy: ShadowCachePolicy = defaultInteriorCachePolicy(sunEnters = false, lowLight = false),
     giPrimitivesFor: (Int) -> List<VisualizationGlbMaterials.Primitive>? = { null },
+    focusCenter: FloatArray? = null,
   ) {
     runCatching {
       shadowCache.updateIfLightsChanged(
@@ -132,6 +133,7 @@ internal class ShadowSystemModule(
         preset = preset,
         cachePolicy = cachePolicy,
         giPrimitivesFor = giPrimitivesFor,
+        focusCenter = focusCenter,
       )
     }.onFailure {
       Log.w("LumenSample", "Shadow cache bake failed", it)
@@ -412,7 +414,7 @@ internal class ShadowSystemModule(
           (baseSceneDistance * factor).coerceIn(minDist, maxDist).toFloat()
         }
       } else {
-        (baseSceneDistance * 2.5).coerceIn(11.0, 16.5).toFloat()
+        (baseSceneDistance * 2.5).coerceIn(11.0, 22.0).toFloat()
       }
       val splits = when {
         cascades >= 3 -> if (isExterior) floatArrayOf(0.26f, 0.60f) else floatArrayOf(0.20f, 0.54f)

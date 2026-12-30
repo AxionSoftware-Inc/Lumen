@@ -53,6 +53,20 @@ internal object GlbTextureAtlas {
     val height get() = maps.values.maxOf { it.image.height }
   }
 
+  private val wordSplitRegex = Regex("[\\p{L}]+")
+  private val protectedAtlasWords = setOf(
+    "window", "windows", "glass", "glazing", "oyna", "shisha", "vitraj", "okno", "deraza",
+    "curtain", "curtains", "sheer", "tulle", "parda", "floor", "floors", "ceiling", "ceilings",
+  )
+  private val excludedAtlasBrickWords = setOf("brick", "glazed", "fiber", "fiberglass", "wool")
+
+  internal fun isProtectedOpeningOrSlab(matName: String): Boolean {
+    if (matName.isEmpty()) return false
+    val words = wordSplitRegex.findAll(matName.lowercase()).map { it.value }.toSet()
+    if (words.any { it in excludedAtlasBrickWords }) return false
+    return words.any { it in protectedAtlasWords } || ("main" in words && "room" in words)
+  }
+
   fun isAtlasImage(image: JSONObject) = image.optJSONObject("extras")?.optBoolean(EXTRA) == true
 
   fun usesTexture(material: JSONObject): Boolean = textureInfos(material).isNotEmpty()
@@ -130,6 +144,7 @@ internal object GlbTextureAtlas {
 
     val entries = refs.groupBy { it.srcMatIdx }.mapNotNull { (id, materialRefs) ->
       val material = materials.optJSONObject(id) ?: return@mapNotNull null
+      if (isProtectedOpeningOrSlab(material.optString("name", ""))) return@mapNotNull null
       val pbr = material.optJSONObject("pbrMetallicRoughness") ?: return@mapNotNull null
       if (material.optString("alphaMode", "OPAQUE") != "OPAQUE" ||
         material.optJSONObject("extensions")?.length()?.let { it > 0 } == true ||

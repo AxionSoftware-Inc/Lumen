@@ -8,6 +8,7 @@ import kotlin.math.max
 import kotlin.math.sqrt
 import com.example.viewer_flutter.renderer.contracts.WindowPortal
 import com.example.viewer_flutter.renderer.geometry.TexturedGltfAsset
+import com.example.viewer_flutter.renderer.materials.OpticalSurface
 
 /** Approximate diffuse transport, projected onto the three lights used by the mobile rig. */
 internal class InteriorGiSolver {
@@ -34,10 +35,12 @@ internal class InteriorGiSolver {
   private var avgCeilingRgb = floatArrayOf(0.74f, 0.73f, 0.71f)
 
   private var lastKey: String = ""
+  private var lastSunDiagKey: String = ""
   private var cachedSolution: GiSolution? = null
 
   fun invalidate() {
     lastKey = ""
+    lastSunDiagKey = ""
   }
 
   fun sampleSurfels(
@@ -61,12 +64,19 @@ internal class InteriorGiSolver {
     var cSumR = 0f; var cSumG = 0f; var cSumB = 0f; var cArea = 0f
 
     val start = System.nanoTime()
-    val maxTrisPerPrim = 28
+    val maxTrisPerPrim = 48
     val roomSpan = max(roomHalf[0], roomHalf[2]).coerceAtLeast(1.5f)
     val maxDistSq = (roomSpan * 2.2f) * (roomSpan * 2.2f)
     val maxBlockerDistSq = max(roomSpan * 3.8f, 18f).let { it * it }
 
     for (entity in asset.renderableEntities) {
+      if (asset.isLightPassthroughEntity(entity) || asset.isExteriorShellEntity(entity)) continue
+      val eLower = asset.nameOf(entity).lowercase(Locale.ROOT)
+      val entityIsSheerCurtain = !TexturedGltfAsset.isNonOpeningFurnitureEntity(eLower) && (
+        eLower.contains("curtain") || eLower.contains("tulle") || eLower.contains("sheer") ||
+          eLower.contains("parda") || eLower.contains("voile")
+      )
+      if (entityIsSheerCurtain) continue
       val rInst = rm.getInstance(entity)
       if (rInst == 0) continue
       val primCount = rm.getPrimitiveCount(rInst)
@@ -88,8 +98,25 @@ internal class InteriorGiSolver {
         if (prim.positions == null) continue
         val mat = layout.description(prim.material) ?: continue
         val override = asset.giPreset(prim.material)
-        if (override?.optical != null || (override == null &&
-            (mat.transparent || mat.transmission || mat.masked || mat.unlit || mat.isArchitecturalLampEmissive))) continue
+        val mRaw: String = matNames.getOrElse(pIndex) { "" }
+        val mLower = mRaw.lowercase(Locale.ROOT)
+        val primMatName: String = layout.name(prim.material)
+        val pLower = primMatName.lowercase(Locale.ROOT)
+        val isCurtain =
+          mLower.contains("curtain") || mLower.contains("tulle") || mLower.contains("sheer") ||
+            mLower.contains("parda") || mLower.contains("voile") ||
+            pLower.contains("curtain") || pLower.contains("tulle") || pLower.contains("sheer") ||
+            pLower.contains("parda") || pLower.contains("voile")
+        val opticalSurface = OpticalSurface.fromMaterialName(mRaw)
+          ?: OpticalSurface.fromMaterialName(primMatName)
+        val isOpticalGlazing = opticalSurface != null && opticalSurface != OpticalSurface.WATER
+        val isGlazingOrCurtain = TexturedGltfAsset.isGlazingMaterialName(mLower) ||
+          TexturedGltfAsset.isGlazingMaterialName(pLower) ||
+          isOpticalGlazing || isCurtain
+        if (override?.optical != null || isGlazingOrCurtain || (override == null &&
+            (mat.transparent || mat.transmission || mat.masked || mat.unlit ||
+              mat.isArchitecturalLampEmissive))
+        ) continue
         val clay = asset.isClaySurface(entity, pIndex)
         val metal = override?.let { it.metallic > 0.5f } ?: mat.explicitMetallic
         fun reflectance(channel: Int, base: Float): Float {
@@ -359,27 +386,66 @@ internal class InteriorGiSolver {
     return solution
   }
 
-  private fun countSunlitSurfels(sunDirection: FloatArray, portals: List<WindowPortal>): Int {
-    if (surfelCount == 0 || portals.isEmpty()) return 0
+  private fun measureSunlitSurfels(sunDirection: FloatArray, portals: List<WindowPortal>): Pair<Int, Float> {
+    if (surfelCount == 0 || portals.isEmpty()) return 0 to 0f
     val sx = -sunDirection[0]
     val sy = -sunDirection[1]
     val sz = -sunDirection[2]
-    if (sy <= 0.02f) return 0
+    if (sy <= 0.02f) return 0 to 0f
     var lit = 0
+    var litArea = 0f
+    var failCos = 0
+    var failSkyVis = 0
+    var failPortal = 0
+    var failInner = 0
+    var failOuter = 0
     for (p in transport.patches) {
       val cosine = p.nx * sx + p.ny * sy + p.nz * sz
-      if (cosine <= 0.08f) continue
-      if (portals.any { it.skyVisibility >= (if (it.isGlazedWindow) 0.26f else 0.38f) && transport.sunVisible(p, sx, sy, sz, it) }) {
-        lit++
+      if (cosine <= 0.08f) {
+        failCos++
+        continue
+      }
+      var bestCode = 9
+      for (it in portals) {
+        if (it.skyVisibility < (if (it.isGlazedWindow) 0.26f else 0.38f)) {
+          bestCode = minOf(bestCode, 8)
+          continue
+        }
+        val st = transport.sunCheckStatus(p, sx, sy, sz, it)
+        if (st == 0) {
+          bestCode = 0
+          break
+        }
+        if (st < bestCode) bestCode = st
+      }
+      when (bestCode) {
+        0 -> {
+          lit++
+          litArea += p.area
+        }
+        1 -> failPortal++
+        2 -> failInner++
+        3 -> failOuter++
+        else -> failSkyVis++
       }
     }
-    return lit
+    val threshold = max(6, surfelCount / 16)
+    val diagKey = "${(sx * 20).toInt()}_${(sy * 20).toInt()}_${(sz * 20).toInt()}|${portals.size}|$surfelCount"
+    if (diagKey != lastSunDiagKey) {
+      lastSunDiagKey = diagKey
+      Log.i(
+        "LumenSample",
+        "GI SunCheck: lit=$lit/$surfelCount area=${"%.2f".format(Locale.US, litArea)}m2 (need>=$threshold or >=3 & 0.50m2) " +
+          "failCos=$failCos failSkyVis=$failSkyVis failPortal=$failPortal failInner=$failInner failOuter=$failOuter",
+      )
+    }
+    return lit to litArea
   }
 
   /** Fraction of sampled room surfels (`0f..1f`) receiving unoccluded direct sunlight. */
   fun sunCoverageFraction(sunDirection: FloatArray, portals: List<WindowPortal>): Float {
     if (surfelCount == 0 || portals.isEmpty()) return 0f
-    return (countSunlitSurfels(sunDirection, portals).toFloat() / surfelCount.toFloat()).coerceIn(0f, 1f)
+    return (measureSunlitSurfels(sunDirection, portals).first.toFloat() / surfelCount.toFloat()).coerceIn(0f, 1f)
   }
 
   /**
@@ -389,13 +455,15 @@ internal class InteriorGiSolver {
   fun sunReachesInterior(sunDirection: FloatArray, portals: List<WindowPortal>): Boolean {
     if (surfelCount == 0) return true
     if (portals.isEmpty()) return false
+    val (lit, litArea) = measureSunlitSurfels(sunDirection, portals)
     val threshold = max(6, surfelCount / 16)
-    return countSunlitSurfels(sunDirection, portals) >= threshold
+    return lit >= threshold || (lit >= 3 && litArea >= 0.50f)
   }
 
   fun destroy() {
     transport = InteriorLightTransfer()
     lastKey = ""
+    lastSunDiagKey = ""
     cachedSolution = null
   }
 }

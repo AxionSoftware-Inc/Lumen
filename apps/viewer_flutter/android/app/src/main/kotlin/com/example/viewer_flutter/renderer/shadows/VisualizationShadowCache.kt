@@ -24,6 +24,7 @@ import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.util.concurrent.Executors
 import java.util.concurrent.Future
+import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
@@ -89,6 +90,7 @@ internal class VisualizationShadowCache(
   private var cachedCapture: GeometryCapture? = null
   private var cachedStaticBake: StaticBakeState? = null
   private var lastBakedKey: String = ""
+  private var lastBakedTileKey: String = ""
 
   val isInstalled: Boolean
     get() = entity != 0
@@ -124,19 +126,33 @@ internal class VisualizationShadowCache(
     preset: String = "daylight",
     cachePolicy: ShadowSystemModule.ShadowCachePolicy,
     giPrimitivesFor: (Int) -> List<VisualizationGlbMaterials.Primitive>? = { null },
+    focusCenter: FloatArray? = null,
   ) {
     if (disposed) return
     if (isExterior || !cachePolicy.enabled) {
       if (isInstalled || cachedStaticBake != null) destroy()
       return
     }
-    val dirKey = "$lightKey|${cachePolicy.cacheKey()}|" +
+    val tileSpanX = bounds.halfExtent[0] * 2f
+    val tileSpanZ = bounds.halfExtent[2] * 2f
+    val tileKey = if (focusCenter != null && (tileSpanX > 18.5f || tileSpanZ > 18.5f)) {
+      "${(focusCenter[0] / 3.0f).roundToInt()}_${(focusCenter[2] / 3.0f).roundToInt()}"
+    } else {
+      "full"
+    }
+    if (tileKey != lastBakedTileKey) {
+      cachedCapture = null
+      cachedStaticBake = null
+      lastBakedKey = ""
+      lastBakedTileKey = tileKey
+    }
+    val dirKey = "$tileKey|$lightKey|${cachePolicy.cacheKey()}|" +
       "${(dominantLightDir[0] * 25).toInt()}_${(dominantLightDir[1] * 25).toInt()}_${(dominantLightDir[2] * 25).toInt()}|" +
       "${(sunStrength * 10).toInt()}_${(skyStrength * 10).toInt()}"
     if (dirKey == lastBakedKey && (isInstalled || pendingTask != null)) return
     lastBakedKey = dirKey
 
-    val capture = cachedCapture ?: captureGeometry(asset, materialsLayout, bounds, floorY, giPrimitivesFor).also {
+    val capture = cachedCapture ?: captureGeometry(asset, materialsLayout, bounds, floorY, giPrimitivesFor, focusCenter).also {
       cachedCapture = it
     }
     val existingStatic = cachedStaticBake
@@ -272,16 +288,40 @@ internal class VisualizationShadowCache(
     bounds: Box,
     floorY: Float,
     giPrimitivesFor: (Int) -> List<VisualizationGlbMaterials.Primitive>? = { null },
+    focusCenter: FloatArray? = null,
   ): GeometryCapture {
-    val half = bounds.halfExtent.clone()
-    val center = bounds.center.clone()
-    val maxXZ = max(half[0], half[2]).coerceAtLeast(1.0f)
-    val groundY = floorY + 0.006f
-    val pad = (maxXZ * 0.08f).coerceIn(0.3f, 1.0f)
-    val minX = center[0] - half[0] - pad
-    val maxX = center[0] + half[0] + pad
-    val minZ = center[2] - half[2] - pad
-    val maxZ = center[2] + half[2] + pad
+    val fullHalf = bounds.halfExtent
+    val fullCenter = bounds.center
+    val fullSpanX = fullHalf[0] * 2.0f
+    val fullSpanZ = fullHalf[2] * 2.0f
+    val useLocalTile = focusCenter != null && (fullSpanX > 18.5f || fullSpanZ > 18.5f)
+    val minX: Float
+    val maxX: Float
+    val minZ: Float
+    val maxZ: Float
+    val center: FloatArray
+    val half: FloatArray
+    if (useLocalTile && focusCenter != null) {
+      val qx = (focusCenter[0] / 3.0f).roundToInt() * 3.0f
+      val qz = (focusCenter[2] / 3.0f).roundToInt() * 3.0f
+      val tileHalf = 9.0f
+      minX = qx - tileHalf
+      maxX = qx + tileHalf
+      minZ = qz - tileHalf
+      maxZ = qz + tileHalf
+      center = floatArrayOf(qx, fullCenter[1], qz)
+      half = floatArrayOf(tileHalf, fullHalf[1], tileHalf)
+    } else {
+      half = fullHalf.clone()
+      center = fullCenter.clone()
+      val maxXZ = max(half[0], half[2]).coerceAtLeast(1.0f)
+      val pad = (maxXZ * 0.08f).coerceIn(0.3f, 1.0f)
+      minX = center[0] - half[0] - pad
+      maxX = center[0] + half[0] + pad
+      minZ = center[2] - half[2] - pad
+      maxZ = center[2] + half[2] + pad
+    }
+    val groundY = floorY + 0.008f
     val spanX = (maxX - minX).coerceAtLeast(0.1f)
     val spanZ = (maxZ - minZ).coerceAtLeast(0.1f)
 
@@ -336,6 +376,10 @@ internal class VisualizationShadowCache(
         if (wx > wMaxX) wMaxX = wx; if (wy > wMaxY) wMaxY = wy; if (wz > wMaxZ) wMaxZ = wz
       }
 
+      if (wMaxX < minX - 0.6f || wMinX > maxX + 0.6f || wMaxZ < minZ - 0.6f || wMinZ > maxZ + 0.6f) {
+        continue
+      }
+
       snapshots.add(
         EntitySnapshot(
           entity = ent, nameLower = eName,
@@ -348,32 +392,35 @@ internal class VisualizationShadowCache(
 
       val notCeiling = !eName.contains("ceiling") && !eName.contains("main room") && !isGlazing
       val rdx = wMaxX - wMinX; val rdy = wMaxY - wMinY; val rdz = wMaxZ - wMinZ
-      if (notCeiling && eName != "floor" &&
-        wMaxX >= minX && wMinX <= maxX && wMaxZ >= minZ && wMinZ <= maxZ &&
-        !(rdx > spanX * 0.76f && rdz > spanZ * 0.76f)
-      ) {
-        val isNamedRug = eName.contains("rug") || eName.contains("carpet") || eName.contains("gilam") ||
-          eName.contains("fur") || eName.contains("shag") || eName.contains("kover") || eName.contains("palas")
-        val maxRugH = if (isNamedRug) 0.16f else 0.085f
-        val isFloorRug = wMinY in (floorY - 0.05f)..(floorY + 0.05f) &&
-          rdy in 0.001f..maxRugH && rdx >= 0.55f && rdz >= 0.55f
-        val notFurnitureMass = !eName.contains("sofa") && !eName.contains("couch") &&
-          !eName.contains("bed") && !eName.contains("chair") && !eName.contains("table") &&
-          !eName.contains("cabinet") && !eName.contains("island") && !eName.contains("counter")
-        val isSplitLevelPlatform = notFurnitureMass &&
-          rdx >= 1.8f && rdz >= 1.8f && rdy in 0.02f..0.46f &&
-          wMinY in (floorY - 0.12f)..(floorY + 0.12f) &&
-          wMaxY in (floorY + 0.015f)..(floorY + 0.46f)
-        if (isFloorRug || isSplitLevelPlatform) {
-          val maxQuadOffset = if (isSplitLevelPlatform) 0.48f else 0.16f
-          rugBoxes.add(
-            RugBox(
-              entity = ent,
-              minX = wMinX.coerceIn(minX, maxX), maxX = wMaxX.coerceIn(minX, maxX),
-              minZ = wMinZ.coerceIn(minZ, maxZ), maxZ = wMaxZ.coerceIn(minZ, maxZ),
-              quadY = (wMaxY + 0.005f).coerceIn(groundY + 0.003f, groundY + maxQuadOffset),
-            ),
-          )
+      if (notCeiling && wMaxX >= minX && wMinX <= maxX && wMaxZ >= minZ && wMinZ <= maxZ) {
+        val isBaseFloor = eName == "floor" && kotlin.math.abs(wMaxY - floorY) <= 0.015f
+        if (!isBaseFloor) {
+          val isNamedRug = eName.contains("rug") || eName.contains("carpet") || eName.contains("gilam") ||
+            eName.contains("fur") || eName.contains("shag") || eName.contains("kover") || eName.contains("palas")
+          val maxRugH = if (isNamedRug) 0.16f else 0.085f
+          val isFloorRug = eName != "floor" &&
+            !(rdx > spanX * 0.76f && rdz > spanZ * 0.76f) &&
+            wMinY in (floorY - 0.05f)..(floorY + 0.05f) &&
+            rdy in 0.001f..maxRugH && rdx >= 0.55f && rdz >= 0.55f
+          val notFurnitureMass = !eName.contains("sofa") && !eName.contains("couch") &&
+            !eName.contains("bed") && !eName.contains("chair") && !eName.contains("table") &&
+            !eName.contains("cabinet") && !eName.contains("island") && !eName.contains("counter") &&
+            !eName.contains("wall") && !eName.contains("curtain")
+          val isSplitLevelPlatform = notFurnitureMass &&
+            rdx >= 1.4f && rdz >= 1.4f && rdy in 0.01f..0.90f &&
+            wMinY in (floorY - 0.25f)..(floorY + 0.45f) &&
+            wMaxY in (floorY + 0.015f)..(floorY + 0.90f)
+          if (isFloorRug || isSplitLevelPlatform) {
+            val maxQuadOffset = if (isSplitLevelPlatform) 0.92f else 0.16f
+            rugBoxes.add(
+              RugBox(
+                entity = ent,
+                minX = wMinX.coerceIn(minX, maxX), maxX = wMaxX.coerceIn(minX, maxX),
+                minZ = wMinZ.coerceIn(minZ, maxZ), maxZ = wMaxZ.coerceIn(minZ, maxZ),
+                quadY = (wMaxY + 0.005f).coerceIn(groundY + 0.003f, groundY + maxQuadOffset),
+              ),
+            )
+          }
         }
       }
     }
@@ -417,6 +464,8 @@ internal class VisualizationShadowCache(
       if (!shouldCastOntoFloor(snap, localGroundY, capture.half)) continue
 
       val wallBaseOnly = isWallBaseOnly(snap, roomH, capture.spanX, capture.spanZ)
+      val isConsolidatedBucket = eName.contains("lumen") || eName.contains("unified") ||
+        eName.contains("atlas") || eName.contains("merged") || eName.contains("batch")
       val xf = snap.xform
       var usedTriangles = false
 
@@ -438,8 +487,25 @@ internal class VisualizationShadowCache(
             if (maxY <= localGroundY + 0.008f) return@forEachShadowTriangle
             val lowY = min(way, min(wby, wcy))
 
-            if (wallBaseOnly) {
-              if (lowY <= localGroundY + 0.35f) {
+            // In consolidated GLB buckets, walls and furniture share one renderable; filter per-triangle
+            // rather than dropping all furniture ambient/contact shadows above 0.35m.
+            val triWallOnly = if (wallBaseOnly && !isConsolidatedBucket) {
+              true
+            } else if (wallBaseOnly) {
+              val ux = wbx - wax; val uy = wby - way; val uz = wbz - waz
+              val vx = wcx - wax; val vy = wcy - way; val vz = wcz - waz
+              val crx = uy * vz - uz * vy; val cry = uz * vx - ux * vz; val crz = ux * vy - uy * vx
+              val len = sqrt(crx * crx + cry * cry + crz * crz).coerceAtLeast(1e-5f)
+              val isFlatFloorPiece = abs(cry) / len >= 0.85f && maxY <= localGroundY + 0.025f
+              val isCeilingOrUpperWall = lowY > localGroundY + 1.85f ||
+                (maxY > localGroundY + roomH * 0.68f && abs(cry) / len < 0.35f)
+              isFlatFloorPiece || isCeilingOrUpperWall
+            } else {
+              false
+            }
+
+            if (triWallOnly) {
+              if (lowY <= localGroundY + 0.35f && maxY > localGroundY + 0.025f) {
                 val gx0 = toGridX(wax); val gz0 = toGridZ(waz)
                 val gx1 = toGridX(wbx); val gz1 = toGridZ(wbz)
                 val gx2 = toGridX(wcx); val gz2 = toGridZ(wcz)
@@ -468,7 +534,7 @@ internal class VisualizationShadowCache(
 
             val avgY = (way + wby + wcy) / 3f
             val h = (avgY - localGroundY).coerceAtLeast(0f)
-            if (snap.wMinY <= localGroundY + 1.15f) {
+            if (isConsolidatedBucket || snap.wMinY <= localGroundY + 1.15f) {
               if (h in 0.03f..0.42f) {
                 ShadowCacheRasterizer.rasterTriangle(
                   ambientGrid, texSize,
@@ -1075,7 +1141,7 @@ internal class VisualizationShadowCache(
 
       val e = EntityManager.get().create()
       RenderableManager.Builder(1)
-        .boundingBox(Box(capture.center[0], capture.groundY, capture.center[2], capture.spanX * 0.5f, 0.55f, capture.spanZ * 0.5f))
+        .boundingBox(Box(capture.center[0], capture.groundY, capture.center[2], capture.spanX * 0.5f, 1.10f, capture.spanZ * 0.5f))
         .culling(true).castShadows(false).receiveShadows(false).priority(4)
         .geometry(0, RenderableManager.PrimitiveType.TRIANGLES, vb, ib, 0, quadCount * 6)
         .material(0, materialInstance!!)
@@ -1151,14 +1217,18 @@ internal class VisualizationShadowCache(
   }
 
   private fun localGroundYFor(snap: EntitySnapshot, capture: GeometryCapture): Float {
-    val overlappingRug = capture.rugBoxes.firstOrNull {
-      snap.wMaxX >= it.minX && snap.wMinX <= it.maxX && snap.wMaxZ >= it.minZ && snap.wMinZ <= it.maxZ
+    var bestQuadY: Float? = null
+    for (box in capture.rugBoxes) {
+      if (snap.wMaxX >= box.minX && snap.wMinX <= box.maxX &&
+        snap.wMaxZ >= box.minZ && snap.wMinZ <= box.maxZ &&
+        snap.wMinY >= box.quadY - 0.08f
+      ) {
+        if (bestQuadY == null || box.quadY > bestQuadY) {
+          bestQuadY = box.quadY
+        }
+      }
     }
-    return if (overlappingRug != null && snap.wMinY >= overlappingRug.quadY - 0.03f) {
-      overlappingRug.quadY - 0.004f
-    } else {
-      capture.groundY
-    }
+    return bestQuadY?.let { it - 0.004f } ?: capture.groundY
   }
 
   private fun shouldCastOntoFloor(snap: EntitySnapshot, localGroundY: Float, half: FloatArray): Boolean {
@@ -1202,7 +1272,9 @@ internal class VisualizationShadowCache(
       ) continue
       val dx = snap.wMaxX - snap.wMinX; val dz = snap.wMaxZ - snap.wMinZ
       if (dx < 0.45f || dz < 0.45f) continue
-      if (dx > capture.spanX * 0.65f && dz > capture.spanZ * 0.65f) continue
+      val isConsolidatedBucket = n.contains("lumen") || n.contains("unified") ||
+        n.contains("atlas") || n.contains("merged") || n.contains("batch")
+      if (!isConsolidatedBucket && dx > capture.spanX * 0.65f && dz > capture.spanZ * 0.65f) continue
       if (snap.wMaxY < minYAllowed || snap.wMinY > maxYAllowed) continue
 
       val bins = Array(binCount) { BinStats() }
@@ -1325,6 +1397,7 @@ internal class VisualizationShadowCache(
     indexBuffer?.let(engine::destroyIndexBuffer); indexBuffer = null
     shadowTexture?.let(engine::destroyTexture); shadowTexture = null
     floorLayoutKey = ""
+    lastBakedTileKey = ""
   }
 
   private fun destroySurfaceEntityOnly() {

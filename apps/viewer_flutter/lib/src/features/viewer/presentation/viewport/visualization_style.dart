@@ -83,8 +83,8 @@ abstract final class ViewportStyle {
       textTheme: base.textTheme.apply(bodyColor: text, displayColor: text),
       dividerColor: divider,
       switchTheme: SwitchThemeData(
-        thumbColor: WidgetStateProperty.resolveWith((states) =>
-            states.contains(WidgetState.selected) ? ink : text),
+        thumbColor: WidgetStateProperty.resolveWith(
+            (states) => states.contains(WidgetState.selected) ? ink : text),
         trackColor: WidgetStateProperty.resolveWith((states) =>
             states.contains(WidgetState.selected)
                 ? const Color(0xEEFFFFFF)
@@ -216,6 +216,7 @@ class ViewportTool extends StatefulWidget {
     required this.onPressed,
     this.selected = false,
     this.compact = false,
+    this.iconOnly = false,
   });
 
   final String label;
@@ -223,6 +224,10 @@ class ViewportTool extends StatefulWidget {
   final VoidCallback? onPressed;
   final bool selected;
   final bool compact;
+
+  /// Keeps the label available to accessibility/tooltips while hiding it from
+  /// the HUD.
+  final bool iconOnly;
 
   @override
   State<ViewportTool> createState() => _ViewportToolState();
@@ -280,10 +285,10 @@ class _ViewportToolState extends State<ViewportTool> {
               highlightColor: Colors.transparent,
               child: Padding(
                 padding: EdgeInsets.symmetric(
-                  horizontal: widget.compact ? 11 : 13,
+                  horizontal: widget.iconOnly || widget.compact ? 10.5 : 13,
                   vertical: 8.5,
                 ),
-                child: widget.compact
+                child: widget.iconOnly || widget.compact
                     ? Icon(widget.icon, size: 18, color: fg)
                     : Row(
                         mainAxisSize: MainAxisSize.min,
@@ -385,8 +390,10 @@ class ViewportSegmentedControl extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     if (items.isEmpty) return const SizedBox.shrink();
-    final idx = items.indexWhere((e) => e.$1 == selected).clamp(0, items.length - 1);
-    final alignX = items.length <= 1 ? 0.0 : -1.0 + 2.0 * idx / (items.length - 1);
+    final idx =
+        items.indexWhere((e) => e.$1 == selected).clamp(0, items.length - 1);
+    final alignX =
+        items.length <= 1 ? 0.0 : -1.0 + 2.0 * idx / (items.length - 1);
 
     return Container(
       height: 32,
@@ -439,8 +446,9 @@ class ViewportSegmentedControl extends StatelessWidget {
                         duration: const Duration(milliseconds: 160),
                         style: TextStyle(
                           fontSize: 11,
-                          fontWeight:
-                              selected == id ? FontWeight.w700 : FontWeight.w500,
+                          fontWeight: selected == id
+                              ? FontWeight.w700
+                              : FontWeight.w500,
                           letterSpacing: -0.1,
                           color: selected == id
                               ? ViewportStyle.ink

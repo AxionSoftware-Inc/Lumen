@@ -23,6 +23,8 @@ internal class InteriorGiCoordinator(
 
   var portals: List<WindowPortal> = emptyList()
     private set
+  var allPortals: List<WindowPortal> = emptyList()
+    private set
   var windowAngle: Double = 0.65
     private set
   var backdrop: String = "garden"
@@ -49,6 +51,29 @@ internal class InteriorGiCoordinator(
       floorY = floorY,
       ceilingY = ceilingY,
     )
+    val wide = InteriorWindowPortalDetector.detect(
+      engine = engine,
+      asset = asset,
+      roomCenter = center,
+      roomHalf = half,
+      fallbackWindowYaw = detectedWindowAngle,
+      floorY = floorY,
+      ceilingY = ceilingY,
+      includeWidePerimeter = true,
+      maxResults = 16,
+    )
+    val mergedAll = ArrayList<WindowPortal>(detected.size + wide.size)
+    mergedAll.addAll(detected)
+    for (cand in wide) {
+      val duplicate = mergedAll.any { ex ->
+        val dx = ex.center[0] - cand.center[0]
+        val dz = ex.center[2] - cand.center[2]
+        val dot = ex.inwardNormal[0] * cand.inwardNormal[0] + ex.inwardNormal[2] * cand.inwardNormal[2]
+        dx * dx + dz * dz < 2.25f && dot > 0.78f
+      }
+      if (!duplicate) mergedAll.add(cand)
+    }
+    allPortals = mergedAll
     portals = detected
     globalIllumination.usePortals(detected)
     return detected
@@ -94,6 +119,7 @@ internal class InteriorGiCoordinator(
     fixturePositions: List<FloatArray> = asset.interiorFixturePositions,
     cachePolicy: ShadowSystemModule.ShadowCachePolicy,
     reflectionCubemap: Texture? = null,
+    focusCenter: FloatArray? = null,
     onCubemapBuilt: (Texture) -> Unit,
   ) {
     val roomCenter = bounds.center
@@ -188,6 +214,7 @@ internal class InteriorGiCoordinator(
       preset = preset,
       cachePolicy = cachePolicy,
       giPrimitivesFor = asset::giPrimitives,
+      focusCenter = focusCenter,
     )
   }
 

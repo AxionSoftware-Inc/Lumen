@@ -131,6 +131,7 @@ class _VisualizationNavigationControlsState
       label: text,
       icon: icon,
       compact: widget.compact,
+      iconOnly: true,
       selected: active,
       onPressed: onPressed,
     );

@@ -1141,4 +1141,69 @@ class GlbMinimalDrawCallConsolidatorTest {
     assertTrue("Pool Water must go to TIER_WATER", bucketFor(6).key.startsWith("TIER_WATER"))
     assertTrue("Bare Steel must go to TIER_METAL", bucketFor(7).key.startsWith("TIER_METAL"))
   }
+
+  @Test
+  fun tierPlannerKeepsOmittedMetallicMrTexturedArchitectureOutOfMetalAndOutOfAtlas() {
+    val mats = JSONArray()
+    val textures = JSONArray()
+    val refs = mutableListOf<GlbMaterialTierPlanner.PrimRef>()
+    val identity = floatArrayOf(1f, 0f, 0f, 0f, 0f, 1f, 0f, 0f, 0f, 0f, 1f, 0f, 0f, 0f, 0f, 1f)
+    val dummyPrim = JSONObject().put("attributes", JSONObject().put("POSITION", 0))
+
+    val names = listOf("Main room", "Floor", "Window.001", "Table wood", "ChromeFixture") +
+      List(30) { i -> "PropItem_$i" }
+    for ((idx, name) in names.withIndex()) {
+      textures.put(JSONObject().put("source", idx))
+      val pbr = JSONObject()
+        .put("baseColorTexture", JSONObject().put("index", idx))
+        .put("metallicRoughnessTexture", JSONObject().put("index", idx))
+      // Omit metallicFactor intentionally, matching Blender glTF exports.
+      mats.put(
+        JSONObject()
+          .put("name", name)
+          .put("pbrMetallicRoughness", pbr)
+          .put("alphaMode", "OPAQUE")
+          .put("doubleSided", true),
+      )
+      val triCount = when (name) {
+        "Main room" -> 6
+        "ChromeFixture" -> 20
+        else -> 400
+      }
+      refs.add(GlbMaterialTierPlanner.PrimRef(dummyPrim, identity, name, idx, triCount))
+    }
+
+    val buckets = GlbMaterialTierPlanner.planBuckets(
+      allRefs = refs,
+      origMaterials = mats,
+      imagesArr = null,
+      texturesArr = textures,
+      bufferViews = JSONArray(),
+      data = ByteBuffer.allocate(0),
+      binStart = 0,
+      maxDrawCalls = 16,
+    )
+    fun bucketFor(matIdx: Int) = buckets.entries.first { it.value.refs.any { r -> r.srcMatIdx == matIdx } }
+    assertTrue("Main room with mrTex + omitted metallicFactor must NOT turn into TIER_METAL", !bucketFor(0).key.startsWith("TIER_METAL"))
+    assertTrue("Floor with mrTex + omitted metallicFactor must NOT turn into TIER_METAL", !bucketFor(1).key.startsWith("TIER_METAL"))
+    assertTrue("Window.001 with mrTex + omitted metallicFactor must NOT turn into TIER_METAL", !bucketFor(2).key.startsWith("TIER_METAL"))
+    assertTrue("Table wood with mrTex + omitted metallicFactor must NOT turn into TIER_METAL", !bucketFor(3).key.startsWith("TIER_METAL"))
+    assertTrue("ChromeFixture with mrTex + omitted metallicFactor should keep TIER_METAL", bucketFor(4).key.startsWith("TIER_METAL"))
+
+    // Hero architectural slots (Main room, Floor, Window.001) should keep distinct non-folded texture buckets.
+    assertTrue("Window.001 should preserve its texture slot", !bucketFor(2).value.bakeVertexColor)
+    assertTrue("Floor should preserve its texture slot", !bucketFor(1).value.bakeVertexColor)
+    assertTrue("Main room should preserve its texture slot", !bucketFor(0).value.bakeVertexColor)
+
+    // Verify GlbTextureAtlas protects Floor / Window / Main room / Curtain while allowing generic props.
+    val atlas = com.example.viewer_flutter.renderer.optimizer.GlbTextureAtlas
+    assertTrue("Window.001 must be protected from atlas baking", atlas.isProtectedOpeningOrSlab("Window.001"))
+    assertTrue("Floor must be protected from atlas baking", atlas.isProtectedOpeningOrSlab("Floor"))
+    assertTrue("Main room must be protected from atlas baking", atlas.isProtectedOpeningOrSlab("Main room"))
+    assertTrue("Ceiling must be protected from atlas baking", atlas.isProtectedOpeningOrSlab("Ceiling"))
+    assertTrue("Curtain must be protected from atlas baking", atlas.isProtectedOpeningOrSlab("Curtains fabric.001"))
+    assertTrue("Generic prop material should allow atlas packing", !atlas.isProtectedOpeningOrSlab("PropA"))
+    assertTrue("Wood table material should allow atlas packing", !atlas.isProtectedOpeningOrSlab("Table wood"))
+    assertTrue("Glazed Brick must not be misclassified as protected glass", !atlas.isProtectedOpeningOrSlab("Glazed Brick"))
+  }
 }

@@ -1,5 +1,6 @@
 package com.example.viewer_flutter.renderer.optimizer
 
+import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import com.example.viewer_flutter.renderer.materials.ViewportMaterial
 import org.json.JSONArray
@@ -95,8 +96,14 @@ internal object GlbMaterialTierPlanner {
     binStart: Int,
     maxDrawCalls: Int,
   ): LinkedHashMap<String, OutputBucket> {
+    val avgMrCache = mutableMapOf<Int, FloatArray?>()
+    fun sampleAvgMr(texIdx: Int): FloatArray? =
+      avgMrCache.getOrPut(texIdx) {
+        sampleAverageMrFactors(texIdx, texturesArr, imagesArr, bufferViews, data, binStart)
+      }
+
     val usedMatIds = allRefs.mapTo(sortedSetOf()) { it.srcMatIdx }
-    val parsedById = usedMatIds.associateWith { parseMaterial(origMaterials, it) }
+    val parsedById = usedMatIds.associateWith { parseMaterial(origMaterials, it, ::sampleAvgMr) }
 
     val trisByMat = HashMap<Int, Int>(usedMatIds.size)
     for (ref in allRefs) {
@@ -372,6 +379,7 @@ internal object GlbMaterialTierPlanner {
     return outBuckets
   }
 
+  private val camelWordRegex = Regex("[\\p{Lu}]?[\\p{Ll}]+|[\\p{Lu}]+(?=[\\p{Lu}][\\p{Ll}]|[^\\p{L}]|$)")
   private val wordRegex = Regex("[\\p{L}]+")
   private val glassWords = setOf("glass", "glazing", "windowglass", "shisha", "oyna", "стекло")
   private val glassExcludeWords = setOf("fiber", "fibre", "fiberglass", "wool", "brick", "tile", "block", "concrete", "gfrc", "glazed", "ceramic", "frame", "mullion", "sill", "trim")
@@ -397,7 +405,28 @@ internal object GlbMaterialTierPlanner {
     }
   }
 
-  private fun parseMaterial(origMaterials: JSONArray, idx: Int): ParsedMaterial {
+  private val nonMetalArchWords = setOf("wall", "floor", "ceiling", "plaster", "wood", "timber", "concrete", "brick", "glass", "window", "fabric", "cloth", "carpet", "rug")
+
+  private fun extractLowerWords(name: String): Set<String> {
+    if (name.isEmpty()) return emptySet()
+    val out = HashSet<String>()
+    for (m in camelWordRegex.findAll(name)) {
+      out.add(m.value.lowercase(Locale.ROOT))
+    }
+    return out
+  }
+
+  private fun hasMetallicSemanticName(name: String): Boolean {
+    val words = extractLowerWords(name)
+    if (words.isEmpty() || words.any { it in nonMetalArchWords }) return false
+    return words.any { it in metalSemanticWords || it == "metal" || it == "metallic" || it == "gold" || it == "silver" }
+  }
+
+  private fun parseMaterial(
+    origMaterials: JSONArray,
+    idx: Int,
+    resolveOmittedMr: (Int) -> FloatArray? = { null },
+  ): ParsedMaterial {
     if (idx !in 0 until origMaterials.length()) {
       return ParsedMaterial(
         index = -1, name = "Lumen_Default",
@@ -411,6 +440,7 @@ internal object GlbMaterialTierPlanner {
       )
     }
     val m = origMaterials.getJSONObject(idx)
+    val matName = m.optString("name", "Mat_$idx")
     val pbr = m.optJSONObject("pbrMetallicRoughness")
     val cf = pbr?.optJSONArray("baseColorFactor")
     val r = cf?.optDouble(0, 1.0)?.toFloat() ?: 1f
@@ -424,15 +454,27 @@ internal object GlbMaterialTierPlanner {
     val normalTex = normTexObj?.optInt("index", -1) ?: -1
     val mrTexObj = pbr?.optJSONObject("metallicRoughnessTexture")
     val mrTex = mrTexObj?.optInt("index", -1) ?: -1
-    // Per glTF spec metallicFactor defaults to 1.0, which breaks legacy/non-PBR exporters without MR maps
-    // by turning plain walls into chrome. Default omitted metallicFactor to 0.0 when no MR map exists.
+    // Per glTF spec metallicFactor defaults to 1.0, which breaks Blender/CAD exports with MR maps
+    // when omitted by turning wood, plaster walls, and floors into chrome when folded to a tier.
+    // Sample the MR texture's linear B/G channels when available, otherwise infer from metal keywords or 0.0.
+    val sampledMr = if (pbr != null && mrTex >= 0 && (!pbr.has("metallicFactor") || !pbr.has("roughnessFactor"))) {
+      resolveOmittedMr(mrTex)
+    } else {
+      null
+    }
     val metallic = when {
       pbr == null -> 0f
       pbr.has("metallicFactor") -> pbr.optDouble("metallicFactor", 0.0).toFloat().coerceIn(0f, 1f)
-      mrTex >= 0 -> 1f
+      sampledMr != null -> sampledMr[1]
+      hasMetallicSemanticName(matName) -> 0.9f
       else -> 0f
     }
-    val roughness = pbr?.optDouble("roughnessFactor", 0.85)?.toFloat()?.coerceIn(0f, 1f) ?: 0.85f
+    val roughness = when {
+      pbr == null -> 0.85f
+      pbr.has("roughnessFactor") -> pbr.optDouble("roughnessFactor", 0.85).toFloat().coerceIn(0f, 1f)
+      sampledMr != null -> sampledMr[0]
+      else -> 0.85f
+    }
     val alphaMode = m.optString("alphaMode", "OPAQUE")
     val doubleSided = m.optBoolean("doubleSided", false)
     val transExt = m.optJSONObject("extensions")?.optJSONObject("KHR_materials_transmission")
@@ -498,21 +540,92 @@ internal object GlbMaterialTierPlanner {
   }
 
   private val heroTexWords = setOf(
-    "wall", "floor", "facade", "roof", "ground", "plaza", "road", "paving", "pave",
+    "wall", "walls", "floor", "floors", "ceiling", "ceilings", "room", "slab", "door", "window", "windows", "glazing", "glass",
+    "oyna", "shisha", "vitraj", "okno", "deraza",
+    "facade", "roof", "ground", "plaza", "road", "paving", "pave",
     "brick", "wood", "timber", "stone", "marble", "granite", "concrete", "plaster",
     "tile", "carpet", "sign", "screen", "logo", "banner", "poster", "art", "painting",
-    "foliage", "leaf", "leaves", "bark", "grass", "lawn", "fence", "curtain",
+    "foliage", "leaf", "leaves", "bark", "grass", "lawn", "fence", "curtain", "curtains",
   )
 
   private fun isHeroTexturedName(name: String): Boolean {
     if (name.isEmpty()) return false
-    return wordRegex.findAll(name.lowercase(Locale.ROOT)).any { it.value in heroTexWords }
+    val words = extractLowerWords(name)
+    return words.any { it in heroTexWords } || wordRegex.findAll(name.lowercase(Locale.ROOT)).any { it.value in heroTexWords }
   }
 
   private val srgbToLinearLut = FloatArray(256) { i ->
     val s = i / 255.0
     (if (s <= 0.04045) s / 12.92 else Math.pow((s + 0.055) / 1.055, 2.4)).toFloat()
   }
+
+  private fun decodeSampledTextureBitmap(
+    texIdx: Int,
+    texturesArr: JSONArray?,
+    imagesArr: JSONArray?,
+    bufferViews: JSONArray,
+    data: ByteBuffer,
+    binStart: Int,
+  ) = run {
+    if (texIdx < 0 || texturesArr == null || imagesArr == null || texIdx >= texturesArr.length()) return@run null
+    val texObj = texturesArr.optJSONObject(texIdx) ?: return@run null
+    val webpSrc = texObj.optJSONObject("extensions")?.optJSONObject("EXT_texture_webp")?.optInt("source", -1) ?: -1
+    val imgIdx = if (webpSrc >= 0) webpSrc else texObj.optInt("source", -1)
+    if (imgIdx < 0 || imgIdx >= imagesArr.length()) return@run null
+    val bvIdx = imagesArr.optJSONObject(imgIdx)?.optInt("bufferView", -1) ?: -1
+    if (bvIdx !in 0 until bufferViews.length()) return@run null
+    val bv = bufferViews.getJSONObject(bvIdx)
+    val off = binStart + bv.optInt("byteOffset", 0)
+    val len = bv.optInt("byteLength", 0)
+    if (len <= 0 || off + len > data.limit()) return@run null
+    val raw = ByteArray(len)
+    val dup = data.duplicate()
+    dup.position(off)
+    dup.get(raw)
+    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    BitmapFactory.decodeByteArray(raw, 0, len, bounds)
+    val maxDim = max(bounds.outWidth, bounds.outHeight)
+    if (maxDim <= 0) return@run null
+    var sample = 1
+    while ((maxDim / (sample * 2)) >= 32) sample *= 2
+    val opts = BitmapFactory.Options().apply { inSampleSize = sample }
+    BitmapFactory.decodeByteArray(raw, 0, len, opts)
+  }
+
+  private fun sampleAverageMrFactors(
+    texIdx: Int,
+    texturesArr: JSONArray?,
+    imagesArr: JSONArray?,
+    bufferViews: JSONArray,
+    data: ByteBuffer,
+    binStart: Int,
+  ): FloatArray? = runCatching {
+    val bmp = decodeSampledTextureBitmap(texIdx, texturesArr, imagesArr, bufferViews, data, binStart) ?: return@runCatching null
+    try {
+      val w = bmp.width
+      val h = bmp.height
+      if (w <= 0 || h <= 0) return@runCatching null
+      var sumRough = 0.0
+      var sumMetal = 0.0
+      var count = 0
+      val stepX = max(1, w / 16)
+      val stepY = max(1, h / 16)
+      for (y in 0 until h step stepY) {
+        for (x in 0 until w step stepX) {
+          val px = bmp.getPixel(x, y)
+          sumRough += ((px ushr 8) and 0xFF) / 255.0
+          sumMetal += (px and 0xFF) / 255.0
+          count++
+        }
+      }
+      if (count == 0) null else floatArrayOf(
+        (sumRough / count).toFloat().coerceIn(0f, 1f),
+        (sumMetal / count).toFloat().coerceIn(0f, 1f),
+      )
+    } finally {
+      bmp.recycle()
+    }
+  }.getOrNull()
 
   private fun sampleAverageTextureLinearRgba(
     texIdx: Int,
@@ -523,30 +636,9 @@ internal object GlbMaterialTierPlanner {
     binStart: Int,
   ): FloatArray {
     val fallback = floatArrayOf(0.75f, 0.75f, 0.75f, 1.0f)
-    if (texIdx < 0 || texturesArr == null || imagesArr == null || texIdx >= texturesArr.length()) return fallback
-    val texObj = texturesArr.optJSONObject(texIdx) ?: return fallback
-    val webpSrc = texObj.optJSONObject("extensions")?.optJSONObject("EXT_texture_webp")?.optInt("source", -1) ?: -1
-    val imgIdx = if (webpSrc >= 0) webpSrc else texObj.optInt("source", -1)
-    if (imgIdx < 0 || imgIdx >= imagesArr.length()) return fallback
-    val bvIdx = imagesArr.optJSONObject(imgIdx)?.optInt("bufferView", -1) ?: -1
-    if (bvIdx !in 0 until bufferViews.length()) return fallback
     return runCatching {
-      val bv = bufferViews.getJSONObject(bvIdx)
-      val off = binStart + bv.optInt("byteOffset", 0)
-      val len = bv.optInt("byteLength", 0)
-      if (len <= 0 || off + len > data.limit()) return@runCatching fallback
-      val raw = ByteArray(len)
-      val dup = data.duplicate()
-      dup.position(off)
-      dup.get(raw)
-      val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-      BitmapFactory.decodeByteArray(raw, 0, len, bounds)
-      val maxDim = max(bounds.outWidth, bounds.outHeight)
-      if (maxDim <= 0) return@runCatching fallback
-      var sample = 1
-      while ((maxDim / (sample * 2)) >= 32) sample *= 2
-      val opts = BitmapFactory.Options().apply { inSampleSize = sample }
-      val bmp = BitmapFactory.decodeByteArray(raw, 0, len, opts) ?: return@runCatching fallback
+      val bmp = decodeSampledTextureBitmap(texIdx, texturesArr, imagesArr, bufferViews, data, binStart)
+        ?: return@runCatching fallback
       try {
         val w = bmp.width
         val h = bmp.height

@@ -509,6 +509,35 @@ class InteriorLightSystemTest {
     )
     val highCov = openSolver.sunCoverageFraction(sunDir, listOf(portal))
     assertTrue("Expected significant sun coverage fraction, got $highCov", highCov >= 0.40f)
+
+    // Large commercial hall (256 surfels across rooms): 4 unoccluded window-zone floor patches (>= 2m2)
+    // must still enable real sunlight even when back wings are shaded.
+    val largeHall = InteriorGiSolver()
+    for (i in 0 until 256) {
+      val inSunZone = i < 4
+      val x = if (inSunZone) 0.8f else 4.0f + (i % 10) * 0.1f
+      val z = -0.3f + (i % 4) * 0.2f
+      val area = if (inSunZone) 0.65f else 0.60f
+      largeHall.transport.triangle(
+        x, 0f, z,
+        1.0f, 0f, 0f,
+        0f, 0f, 1.0f,
+        0f, 1f, 0f,
+        area * 2f, area, 0.7f, 0.7f, 0.7f,
+      )
+    }
+    largeHall.transport.triangle(
+      2.0f, -1f, -6f,
+      0f, 12f, 0f,
+      0f, 0f, 12f,
+      1f, 0f, 0f,
+      144f, 72f, 0f, 0f, 0f,
+    )
+    largeHall.transport.prepare()
+    assertTrue(
+      "Large hall with >=2m2 direct sunlit floor must open SUNLIT mode",
+      largeHall.sunReachesInterior(sunDir, listOf(portal)),
+    )
   }
 
   @Test
@@ -846,5 +875,101 @@ class InteriorLightSystemTest {
         primary = eastDoor,
       ) === southWingWindow,
     )
+  }
+
+  @Test
+  fun triangleSkyVisibilityIgnoresHostWallOpeningsWhileBlockingOutsideWalls() {
+    val portal = WindowPortal(
+      center = floatArrayOf(0f, 1.5f, 0f),
+      inwardNormal = floatArrayOf(0f, 0f, -1f),
+      tangentRight = floatArrayOf(1f, 0f, 0f),
+      width = 2.4f,
+      height = 2.2f,
+      area = 5.28f,
+      isGlazedWindow = true,
+    )
+    // A facade pier wall sitting at z=0 to the RIGHT of the window (x=2.0..5.0) —
+    // coarse AABBs spanning the full wall would false-block the window hole, whereas exact
+    // structural triangles outside x in [-1.5..1.5] leave the window opening clear.
+    val sidePierTris = floatArrayOf(
+      2.0f, 0f, 0.2f, 5.0f, 0f, 0.2f, 5.0f, 3.2f, 0.2f,
+      2.0f, 0f, 0.2f, 5.0f, 3.2f, 0.2f, 2.0f, 3.2f, 0.2f,
+    )
+    val openVis = InteriorWindowPortalDetector.computeSkyVisibilityWithTriangles(portal, sidePierTris, 2)
+    assertTrue("Open window pier should keep full sky visibility (was $openVis)", openVis >= 0.85f)
+
+    // Now place a solid exterior blank wall 2.0m outside the glass (z=+2.0).
+    val blockedTris = floatArrayOf(
+      -5f, 0f, 2.0f, 5f, 0f, 2.0f, 5f, 8f, 2.0f,
+      -5f, 0f, 2.0f, 5f, 8f, 2.0f, -5f, 8f, 2.0f,
+    )
+    val blockedVis = InteriorWindowPortalDetector.computeSkyVisibilityWithTriangles(portal, blockedTris, 2)
+    assertEquals(0.20f, blockedVis, 0.01f)
+  }
+
+  @Test
+  fun glazingRulesOuterShellExclusionAndLargerRoomSunRangeWorkAcrossProjects() {
+    val assertTrue = { msg: String, cond: Boolean -> org.junit.Assert.assertTrue(msg, cond) }
+    val assertFalse = { msg: String, cond: Boolean -> org.junit.Assert.assertFalse(msg, cond) }
+
+    // Consistent opaque & translucent glazing recognition without false positives
+    assertTrue(
+      "Window.001 must count as glazing",
+      com.example.viewer_flutter.renderer.geometry.TexturedGltfAsset.isGlazingMaterialName("window.001"),
+    )
+    assertTrue(
+      "Clear Glass must count as glazing",
+      com.example.viewer_flutter.renderer.geometry.TexturedGltfAsset.isGlazingMaterialName("clear glass"),
+    )
+    assertFalse(
+      "Fiberglass insulation must NOT count as glazing",
+      com.example.viewer_flutter.renderer.geometry.TexturedGltfAsset.isGlazingMaterialName("fiberglass insulation"),
+    )
+    assertFalse(
+      "Window - Exterior Wall must NOT count as glazing",
+      com.example.viewer_flutter.renderer.geometry.TexturedGltfAsset.isGlazingMaterialName("window - exterior wall"),
+    )
+    assertTrue(
+      "Wall-mounted rug with Window material must be rejected as non-opening furniture",
+      com.example.viewer_flutter.renderer.geometry.TexturedGltfAsset.isNonOpeningFurnitureEntity("sono salmon rug.001"),
+    )
+    assertFalse(
+      "Window frame entity must remain eligible opening",
+      com.example.viewer_flutter.renderer.geometry.TexturedGltfAsset.isNonOpeningFurnitureEntity("window"),
+    )
+
+    // Exterior enclosing outer wrapper cube (like interior2.glb Cube.005) vs real room meshes
+    val roomEnv = com.google.android.filament.Box(0f, 1.35f, 0f, 2.0f, 1.35f, 3.0f)
+    assertTrue(
+      "12-tri closed outer box enclosing the room from outside must be detected as outer wrapper shell",
+      com.example.viewer_flutter.renderer.shadows.ShadowCasterLodPolicy.isExteriorEnclosingShell(
+        minX = -3.79f, maxX = 3.77f, minY = -0.20f, maxY = 3.12f, minZ = -3.32f, maxZ = 4.24f,
+        envelope = roomEnv, triCount = 12,
+      ),
+    )
+    assertFalse(
+      "Actual room wall mesh touching the room envelope must NOT be hidden",
+      com.example.viewer_flutter.renderer.shadows.ShadowCasterLodPolicy.isExteriorEnclosingShell(
+        minX = -2.0f, maxX = 2.0f, minY = 0f, maxY = 2.7f, minZ = -3.0f, maxZ = 3.0f,
+        envelope = roomEnv, triCount = 12,
+      ),
+    )
+    assertFalse(
+      "High-tri detailed interior architecture mesh must NOT be hidden as outer cube",
+      com.example.viewer_flutter.renderer.shadows.ShadowCasterLodPolicy.isExteriorEnclosingShell(
+        minX = -3.79f, maxX = 3.77f, minY = -0.20f, maxY = 3.12f, minZ = -3.32f, maxZ = 4.24f,
+        envelope = roomEnv, triCount = 240,
+      ),
+    )
+
+    // Medium/large loft interiors need > 16.5m sun shadow range so back-wall furniture casts shadows
+    val sunSpec = com.example.viewer_flutter.renderer.shadows.ShadowSystemModule.resolveSunShadowSpec(
+      isExterior = false,
+      baseSceneDistance = 9.0,
+      motion = false,
+      resolution = 1024,
+      cascades = 2,
+    )
+    assertTrue("Expected interior sun shadowFar >= 20m for 9m room distance, got ${sunSpec.shadowFar}", sunSpec.shadowFar >= 20f)
   }
 }

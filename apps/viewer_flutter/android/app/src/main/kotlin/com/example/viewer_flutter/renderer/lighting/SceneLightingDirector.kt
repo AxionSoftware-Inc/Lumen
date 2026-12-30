@@ -30,6 +30,7 @@ import java.nio.ByteBuffer
 import kotlin.math.abs
 import kotlin.math.atan2
 import kotlin.math.cos
+import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.sin
 
@@ -137,6 +138,8 @@ internal class SceneLightingDirector(
   private var lastSkyStrength = 1.0f
   private var fixtureGlow = 0f
   private var wasMotionInteractive = false
+  private var lastCameraFocus: FloatArray? = null
+  private var lastCacheFocus: FloatArray? = null
 
   var lightingPreview = false
     private set
@@ -300,6 +303,7 @@ internal class SceneLightingDirector(
       occupiedCenter = center,
       occupiedHalf = half,
       asset = asset,
+      allBuildingPortals = interiorGi.allPortals,
     )
     artificialLights.configureRoom(pCenter, pHalf, interiorFloorY, interiorCeilingY)
     bounceRig.install(
@@ -698,6 +702,7 @@ internal class SceneLightingDirector(
         occupiedCenter = bounds.center,
         occupiedHalf = bounds.halfExtent,
         asset = asset,
+        allBuildingPortals = interiorGi.allPortals,
       )
       artificialLights.configureRoom(env.center, env.halfExtent, interiorFloorY, interiorCeilingY)
       artificialLights.loadImportedAndRestoreUser(importedInteriorLights, asset.interiorFixturePositions)
@@ -729,6 +734,8 @@ internal class SceneLightingDirector(
         roomMidY = (interiorFloorY + interiorCeilingY) * 0.5f,
         roomHeight = interiorCeilingY - interiorFloorY,
       ) ?: portals.firstOrNull { !it.isSkylight }
+      lastCameraFocus = null
+      lastCacheFocus = null
       if (lastLightingPreset == "daylight" && primaryWall != null) {
         val portalAz = Math.toDegrees(
           atan2(-primaryWall.inwardNormal[2].toDouble(), -primaryWall.inwardNormal[0].toDouble()),
@@ -804,10 +811,52 @@ internal class SceneLightingDirector(
     rebuildInteriorIbl()
   }
 
+  private fun resolveCameraFocus(pose: VisualizationCameraPose): FloatArray {
+    val targetDist = if (pose.walk) 3.8 else pose.focusDistance.coerceIn(1.5, 10.0)
+    val flat = targetDist * cos(pose.pitch)
+    return floatArrayOf(
+      (pose.x - flat * cos(pose.yaw)).toFloat(),
+      (pose.y - targetDist * sin(pose.pitch)).toFloat(),
+      (pose.z - flat * sin(pose.yaw)).toFloat(),
+    )
+  }
+
   fun updateCamera(pose: VisualizationCameraPose, moving: Boolean) {
     if (isExterior) return
+    val focus = resolveCameraFocus(pose)
+    lastCameraFocus = focus
+    var requestUpdate = false
+    if (!moving || pose.walk) {
+      if (interiorLightRig.updateCameraFocus(focus[0], focus[1], focus[2], moving = moving)) {
+        lightingAnimator.currentState()?.let { state ->
+          renderLightingState(state, interactive = moving)
+        }
+        requestUpdate = true
+      }
+      val envHalf = interiorEnvelopeBounds?.halfExtent
+      val needsLocalTile = envHalf != null && (envHalf[0] * 2f > 18.5f || envHalf[2] * 2f > 18.5f)
+      if (needsLocalTile) {
+        val prev = lastCacheFocus
+        val movedCache = prev == null ||
+          hypot((focus[0] - prev[0]).toDouble(), (focus[2] - prev[2]).toDouble()) >= 4.5 ||
+          abs(focus[1] - prev[1]) >= 2.0f
+        if (movedCache) {
+          lastCacheFocus = focus.clone()
+          sampleProvider()?.takeUnless { it.isLoading }?.let { loaded ->
+            syncInteriorGiAndShadows(loaded)
+            requestUpdate = true
+          }
+        }
+      }
+    }
     val slotsChanged = artificialLights.updateCamera(pose, moving)
-    if (!slotsChanged) return
+    if (!slotsChanged) {
+      if (requestUpdate) {
+        setSettleFrames(3)
+        requestRender()
+      }
+      return
+    }
     if ((lastLightingPreset == "night" || lastLightingPreset == "evening") && artificialLights.hasActiveFixtures) {
       globalIllumination.applyGtao(
         view = view,
@@ -1069,6 +1118,7 @@ internal class SceneLightingDirector(
       fixturePositions = combinedFixturePositions(asset),
       cachePolicy = lastCachePolicy,
       reflectionCubemap = iblTexture,
+      focusCenter = lastCameraFocus,
       onCubemapBuilt = ::replaceIblTexture,
     )
   }

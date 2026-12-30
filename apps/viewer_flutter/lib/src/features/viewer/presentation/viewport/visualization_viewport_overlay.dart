@@ -48,30 +48,12 @@ class VisualizationViewportOverlay extends StatelessWidget {
           label: label,
           icon: icon,
           compact: compact,
+          iconOnly: true,
           selected: session.inspector == inspector,
           onPressed: session.exportingVideo
               ? null
               : () => session.toggleInspector(inspector),
         ),
-      ViewportTool(
-        label: 'Oq maket',
-        icon: Icons.contrast_rounded,
-        compact: compact,
-        selected: session.lighting.clayRender,
-        onPressed: session.exportingVideo
-            ? null
-            : () =>
-                unawaited(session.setClayRender(!session.lighting.clayRender)),
-      ),
-      ViewportTool(
-        label: 'Taqdimot',
-        icon: Icons.movie_creation_outlined,
-        compact: compact,
-        selected: session.inspector == ViewportInspector.presentation,
-        onPressed: session.exportingVideo
-            ? null
-            : () => session.toggleInspector(ViewportInspector.presentation),
-      ),
     ];
 
     final inspector = switch (session.inspector) {
@@ -295,23 +277,38 @@ class VisualizationViewportOverlay extends StatelessWidget {
           ),
         if (!session.presentationMode)
           Align(
-            alignment: Alignment.bottomCenter,
-            child: session.viewId == null
-                ? const SizedBox.shrink()
-                : VisualizationNavigationControls(
-                    key: ValueKey<int>(session.viewId!),
-                    viewId: session.viewId!,
-                    tools: const [],
-                    compact: compact,
-                    inspectorOpen: inspector != null,
-                    enabled: !session.exportingVideo,
-                    onViewsOpened: session.onViewsOpened,
-                    onWalkChanged: session.onWalkChanged,
-                    onModelTransformChanged: session.applyModelTransformMap,
-                    onExportProgress: session.onExportProgress,
-                    onExportCooling: session.onExportCooling,
-                    onPresentationChanged: session.onPresentationChanged,
-                  ),
+            alignment: Alignment.bottomRight,
+            child: Padding(
+              padding: const EdgeInsets.only(right: 14, bottom: 14),
+              child: session.viewId == null
+                  ? const SizedBox.shrink()
+                  : VisualizationNavigationControls(
+                      key: ValueKey<int>(session.viewId!),
+                      viewId: session.viewId!,
+                      tools: [
+                        _ViewportRenderMenu(
+                          claySelected: session.lighting.clayRender,
+                          presentationSelected: session.inspector ==
+                              ViewportInspector.presentation,
+                          enabled: !session.exportingVideo,
+                          onClayChanged: (enabled) =>
+                              unawaited(session.setClayRender(enabled)),
+                          onPresentationPressed: () => session.toggleInspector(
+                            ViewportInspector.presentation,
+                          ),
+                        ),
+                      ],
+                      compact: compact,
+                      inspectorOpen: inspector != null,
+                      enabled: !session.exportingVideo,
+                      onViewsOpened: session.onViewsOpened,
+                      onWalkChanged: session.onWalkChanged,
+                      onModelTransformChanged: session.applyModelTransformMap,
+                      onExportProgress: session.onExportProgress,
+                      onExportCooling: session.onExportCooling,
+                      onPresentationChanged: session.onPresentationChanged,
+                    ),
+            ),
           )
         else
           Align(
@@ -370,6 +367,81 @@ class VisualizationViewportOverlay extends StatelessWidget {
             ),
           ),
       ],
+    );
+  }
+}
+
+enum _ViewportRenderAction { clay, presentation }
+
+/// One icon for the lower-right render controls. The two actions stay grouped
+/// in a small menu so the viewport itself remains free of text-heavy buttons.
+class _ViewportRenderMenu extends StatelessWidget {
+  const _ViewportRenderMenu({
+    required this.claySelected,
+    required this.presentationSelected,
+    required this.enabled,
+    required this.onClayChanged,
+    required this.onPresentationPressed,
+  });
+
+  final bool claySelected;
+  final bool presentationSelected;
+  final bool enabled;
+  final ValueChanged<bool> onClayChanged;
+  final VoidCallback onPresentationPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    final selected = claySelected || presentationSelected;
+    final foreground = selected
+        ? ViewportStyle.ink
+        : (enabled
+            ? ViewportStyle.text
+            : ViewportStyle.muted.withValues(alpha: .45));
+
+    return Tooltip(
+      message: 'Render rejimlari',
+      child: PopupMenuButton<_ViewportRenderAction>(
+        enabled: enabled,
+        tooltip: 'Render rejimlari',
+        padding: EdgeInsets.zero,
+        offset: const Offset(0, -8),
+        color: const Color(0xF0181F2D),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+        onSelected: (action) {
+          switch (action) {
+            case _ViewportRenderAction.clay:
+              onClayChanged(!claySelected);
+            case _ViewportRenderAction.presentation:
+              onPresentationPressed();
+          }
+        },
+        itemBuilder: (_) => [
+          CheckedPopupMenuItem<_ViewportRenderAction>(
+            value: _ViewportRenderAction.clay,
+            checked: claySelected,
+            child: const Text('Clay mode'),
+          ),
+          CheckedPopupMenuItem<_ViewportRenderAction>(
+            value: _ViewportRenderAction.presentation,
+            checked: presentationSelected,
+            child: const Text('Render / taqdimot'),
+          ),
+        ],
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 180),
+          padding: const EdgeInsets.symmetric(horizontal: 10.5, vertical: 8.5),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(999),
+            color: selected ? const Color(0xF0FFFFFF) : Colors.transparent,
+          ),
+          child: Icon(
+            Icons.auto_awesome_motion_rounded,
+            size: 18,
+            color: foreground,
+          ),
+        ),
+      ),
     );
   }
 }
