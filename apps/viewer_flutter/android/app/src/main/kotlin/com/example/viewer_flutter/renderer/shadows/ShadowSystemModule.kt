@@ -113,6 +113,7 @@ internal class ShadowSystemModule(
     skyStrength: Float,
     preset: String,
     cachePolicy: ShadowCachePolicy = defaultInteriorCachePolicy(sunEnters = false, lowLight = false),
+    giPrimitivesFor: (Int) -> List<VisualizationGlbMaterials.Primitive>? = { null },
   ) {
     runCatching {
       shadowCache.updateIfLightsChanged(
@@ -130,6 +131,7 @@ internal class ShadowSystemModule(
         skyStrength = skyStrength,
         preset = preset,
         cachePolicy = cachePolicy,
+        giPrimitivesFor = giPrimitivesFor,
       )
     }.onFailure {
       Log.w("LumenSample", "Shadow cache bake failed", it)

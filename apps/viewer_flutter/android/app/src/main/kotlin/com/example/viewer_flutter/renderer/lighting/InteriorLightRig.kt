@@ -11,7 +11,10 @@ import com.google.android.filament.EntityManager
 import com.google.android.filament.LightManager
 import com.google.android.filament.Material
 import com.google.android.filament.Scene
+import kotlin.math.abs
+import kotlin.math.atan2
 import kotlin.math.cos
+import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.sin
@@ -50,6 +53,14 @@ internal class InteriorLightRig(
   private var primaryIsSkylight: Boolean = false
   private var installedRoomFootprint: Float = 24.0f
   private var totalEffectivePortalArea: Float = 6.0f
+  private var primaryThrowDist: Float = 5.4f
+  private var hasSecondaryPortal: Boolean = false
+  private var secSpotPos: FloatArray = floatArrayOf(0f, 2f, 0f)
+  private var secWinDirX: Float = 0f
+  private var secWinDirZ: Float = 0f
+  private var secAim: FloatArray = floatArrayOf(0f, -0.35f, 0f)
+  private var secThrowDist: Float = 5.4f
+  private var secAreaScale: Float = 0.55f
 
   private var windowShadowEnabled = true
   private var secondaryWindowShadowEnabled = true
@@ -102,10 +113,32 @@ internal class InteriorLightRig(
     roomFloorPosY = floorY
     val ceilingY = floorY + min(roomHeight * 0.66f, 2.85f)
 
-    // Prefer a glazed, open-sky wall portal near the active floor band over far Pass-B envelope gaps.
+    // Prefer a glazed, open-sky wall portal near the active floor band over far Pass-B envelope gaps,
+    // and ensure a raycast-verified unobstructed standoff so exterior walls/balconies never block it.
+    val blockers = if (asset != null) collectOpaqueBlockers(asset) else emptyList()
     val roomMidY = floorY + roomHeight * 0.5f
-    val primaryPortal = InteriorWindowPortalDetector.selectPrimaryWallPortal(portals, roomMidY, roomHeight)
+    var primaryPortal = InteriorWindowPortalDetector.selectPrimaryWallPortal(portals, roomMidY, roomHeight)
       ?: portals.firstOrNull()
+    val aimX = occupiedCenter[0] * 0.65f + center[0] * 0.35f
+    val aimZ = occupiedCenter[2] * 0.65f + center[2] * 0.35f
+    var primaryResolvedStandoff = 1.65f
+    if (primaryPortal != null && !primaryPortal.isSkylight && blockers.isNotEmpty()) {
+      val (bestStandoff, bestClear) = resolveClearStandoff(
+        asset!!, blockers, primaryPortal, occupiedCeilingY, floorY,
+      )
+      primaryResolvedStandoff = bestStandoff
+      if (bestClear == 0) {
+        val alternate = portals
+          .filter { it !== primaryPortal && !it.isSkylight && it.area >= 1.2f }
+          .map { cand -> cand to resolveClearStandoff(asset, blockers, cand, occupiedCeilingY, floorY) }
+          .filter { it.second.second >= 2 }
+          .maxByOrNull { InteriorWindowPortalDetector.portalRankScore(it.first) }
+        if (alternate != null) {
+          primaryPortal = alternate.first
+          primaryResolvedStandoff = alternate.second.first
+        }
+      }
+    }
     primaryIsSkylight = primaryPortal?.isSkylight == true
 
     val winDirX = if (primaryPortal != null && !primaryPortal.isSkylight) {
@@ -125,7 +158,7 @@ internal class InteriorLightRig(
 
     val d2 = refDist * refDist
     refD2 = d2
-    standoffDist = 0f
+    standoffDist = primaryResolvedStandoff
 
     val spotX: Float
     val spotY: Float
@@ -140,6 +173,7 @@ internal class InteriorLightRig(
       portalMinY = spotY - 0.10f
       portalMaxY = spotY
       winAim = normalize3(-winDirX * 0.14f, -0.98f, -winDirZ * 0.14f)
+      primaryThrowDist = (spotY - floorY).coerceIn(2.6f, 9.0f)
     } else {
       val portalHeight = primaryPortal?.height ?: roomHeight
       val originX = primaryPortal?.center?.get(0) ?: (center[0] + winDirX * half[0] * 0.88f)
@@ -149,11 +183,8 @@ internal class InteriorLightRig(
       portalHalfSpan = ((primaryPortal?.width ?: (maxHoriz * 0.9f)) * 0.42f).coerceIn(0.6f, 2.6f)
       val inwardX = primaryPortal?.inwardNormal?.get(0) ?: -winDirX
       val inwardZ = primaryPortal?.inwardNormal?.get(2) ?: -winDirZ
-      // Stand the sky aperture emitter outside the glazed plane so light floods horizontally
-      // across walls, tables, and floors with no doorway spotlight hotspot disc on the floor.
-      val exteriorStandoff = 1.65f
-      spotX = originX - inwardX * exteriorStandoff
-      spotZ = originZ - inwardZ * exteriorStandoff
+      spotX = originX - inwardX * primaryResolvedStandoff
+      spotZ = originZ - inwardZ * primaryResolvedStandoff
       val localCeiling = if (asset != null) findLocalCeilingY(asset, originX + inwardX * 0.8f, originZ + inwardZ * 0.8f, floorY, ceilingYBound) else occupiedCeilingY
       val safeCeilingY = min(occupiedCeilingY, localCeiling).coerceAtLeast(floorY + 2.05f)
       val safeHeight = (safeCeilingY - floorY).coerceAtLeast(2.05f)
@@ -165,8 +196,6 @@ internal class InteriorLightRig(
       spotY = (floorY + min(safeHeight * 0.78f, 2.65f)).coerceAtMost(portalTopClamp).coerceAtLeast(floorY + 1.95f)
       portalMinY = (floorY + min(safeHeight * 0.62f, 2.15f)).coerceAtMost(spotY)
       portalMaxY = (safeCeilingY - 0.18f).coerceAtLeast(spotY)
-      val aimX = occupiedCenter[0] * 0.65f + center[0] * 0.35f
-      val aimZ = occupiedCenter[2] * 0.65f + center[2] * 0.35f
       val toRoom = normalize3(
         aimX - spotX,
         (floorY + roomHeight * 0.32f) - spotY,
@@ -178,12 +207,20 @@ internal class InteriorLightRig(
         blendedY,
         toRoom[2] * 0.55f + inwardZ * 0.45f,
       )
+      val occMaxHoriz = max(occupiedHalf[0], occupiedHalf[2]).coerceAtLeast(1.5f)
+      val aimDist = hypot((aimX - spotX).toDouble(), (aimZ - spotZ).toDouble()).toFloat()
+      primaryThrowDist = max(aimDist, occMaxHoriz * 1.15f).coerceIn(3.2f, 13.0f)
     }
     baseSpotPos = floatArrayOf(spotX, spotY, spotZ)
     dominantLightDir = winAim
     primaryShadowDir = winAim
 
-    val clampedHoriz = maxHoriz.coerceAtMost(9.0f)
+    val roomSpanPerp = abs(sideX) * (half[0] * 2f) + abs(sideZ) * (half[2] * 2f)
+    val outerCone = atan2((roomSpanPerp * 0.44f).toDouble(), max(primaryThrowDist * 0.85f, 2.6f).toDouble())
+      .toFloat().coerceIn(0.92f, 1.16f)
+    val innerCone = (outerCone * 0.60f).coerceIn(0.55f, 0.72f)
+
+    val clampedHoriz = maxHoriz.coerceAtMost(12.5f)
     val falloffDist = max(clampedHoriz * 2.8f, 24.0f)
     val windowShadow = ShadowSystemModule.buildWindowPortalShadowOptions(clampedHoriz)
     val spotEntity = EntityManager.get().create()
@@ -192,7 +229,7 @@ internal class InteriorLightRig(
       .intensity(980000f * d2)
       .position(spotX, spotY, spotZ)
       .direction(winAim[0], winAim[1], winAim[2])
-      .spotLightCone(0.55f, 0.92f)
+      .spotLightCone(innerCone, outerCone)
       .falloff(falloffDist)
       .castShadows(true)
       .shadowOptions(windowShadow)
@@ -203,30 +240,67 @@ internal class InteriorLightRig(
     windowSpot = spotEntity
     windowShadowEnabled = true
 
-    // Secondary wing emitter kept off by default during directional window casting so the single
-    // 1024px DPCF caster produces clean, distance-softened furniture & stool umbras without washout.
-    val wingShift = (portalHalfSpan * 0.24f).coerceIn(0.28f, 0.46f)
-    fixedSecondPortal = false
-    val s2x = spotX + sideX * wingShift
-    val s2z = spotZ + sideZ * wingShift
+    // Install a 512px DPCF secondary wing portal ONLY when the scene has a distinct second wall
+    // opening (L-shaped apartment or multi-room layout) so secondary rooms receive soft shadows too.
+    val secPortal = InteriorWindowPortalDetector.selectSecondaryWallPortal(portals, primaryPortal, roomMidY, roomHeight)
+    val secWindowShadow = ShadowSystemModule.buildWindowSecondaryShadowOptions(clampedHoriz)
     val spot2Entity = EntityManager.get().create()
-    LightManager.Builder(LightManager.Type.FOCUSED_SPOT)
-      .color(0.96f, 0.98f, 1.0f)
-      .intensity(0f)
-      .position(s2x, spotY, s2z)
-      .direction(winAim[0], winAim[1], winAim[2])
-      .spotLightCone(0.60f, 1.04f)
-      .falloff(falloffDist)
-      .castShadows(false)
-      .build(engine, spot2Entity)
+    if (secPortal != null) {
+      hasSecondaryPortal = true
+      val secStandoff = if (asset != null && blockers.isNotEmpty()) {
+        resolveClearStandoff(asset, blockers, secPortal, occupiedCeilingY, floorY).first
+      } else {
+        1.45f
+      }
+      val sInX = secPortal.inwardNormal[0]
+      val sInZ = secPortal.inwardNormal[2]
+      secWinDirX = -sInX
+      secWinDirZ = -sInZ
+      val sx = secPortal.center[0] - sInX * secStandoff
+      val sz = secPortal.center[2] - sInZ * secStandoff
+      val sy = (floorY + min(roomHeight * 0.76f, 2.55f))
+        .coerceAtMost((secPortal.center[1] + secPortal.height * 0.24f).coerceAtMost(occupiedCeilingY - 0.18f))
+        .coerceAtLeast(floorY + 1.90f)
+      secSpotPos = floatArrayOf(sx, sy, sz)
+      val toRoom2 = normalize3(aimX - sx, (floorY + roomHeight * 0.30f) - sy, aimZ - sz)
+      secAim = normalize3(toRoom2[0] * 0.40f + sInX * 0.60f, -0.36f, toRoom2[2] * 0.40f + sInZ * 0.60f)
+      secThrowDist = hypot((aimX - sx).toDouble(), (aimZ - sz).toDouble()).toFloat().coerceIn(3.0f, 11.5f)
+      val pEff = ((primaryPortal?.area ?: 6f) * (0.35f + 0.65f * (primaryPortal?.skyVisibility ?: 1f))).coerceAtLeast(1.5f)
+      val sEff = (secPortal.area * (0.35f + 0.65f * secPortal.skyVisibility)).coerceAtLeast(1.0f)
+      secAreaScale = (sqrt(sEff / pEff) * 0.62f).coerceIn(0.38f, 0.72f)
+
+      LightManager.Builder(LightManager.Type.FOCUSED_SPOT)
+        .color(0.95f, 0.98f, 1.0f)
+        .intensity(0f)
+        .position(sx, sy, sz)
+        .direction(secAim[0], secAim[1], secAim[2])
+        .spotLightCone(0.58f, 1.04f)
+        .falloff(falloffDist)
+        .castShadows(true)
+        .shadowOptions(secWindowShadow)
+        .build(engine, spot2Entity)
+    } else {
+      hasSecondaryPortal = false
+      val wingShift = (portalHalfSpan * 0.24f).coerceIn(0.28f, 0.46f)
+      LightManager.Builder(LightManager.Type.FOCUSED_SPOT)
+        .color(0.96f, 0.98f, 1.0f)
+        .intensity(0f)
+        .position(spotX + sideX * wingShift, spotY, spotZ + sideZ * wingShift)
+        .direction(winAim[0], winAim[1], winAim[2])
+        .spotLightCone(0.60f, 1.04f)
+        .falloff(falloffDist)
+        .castShadows(false)
+        .build(engine, spot2Entity)
+    }
+    fixedSecondPortal = false
     lights.add(spot2Entity)
     windowSpot2 = spot2Entity
-    secondaryWindowShadowEnabled = false
+    secondaryWindowShadowEnabled = hasSecondaryPortal
 
     Log.i(
       "LumenSample",
-      "InteriorLightRig installed: spot=[$spotX, $spotY, $spotZ] " +
-        "aim=[${winAim[0]}, ${winAim[1]}, ${winAim[2]}] falloff=$falloffDist d2=$d2 maxY=$portalMaxY skyVis=${primaryPortal?.skyVisibility ?: 1f}",
+      "InteriorLightRig installed: spot=[$spotX, $spotY, $spotZ] standoff=${"%.2f".format(primaryResolvedStandoff)} throw=${"%.1f".format(primaryThrowDist)} cone=${"%.2f".format(outerCone)} " +
+        "sec=$hasSecondaryPortal aim=[${winAim[0]}, ${winAim[1]}, ${winAim[2]}] falloff=$falloffDist d2=$d2 maxY=$portalMaxY skyVis=${primaryPortal?.skyVisibility ?: 1f}",
     )
 
     // Broad upper-room window bounce fill (keeps window-side ceilings/walls airy while decaying with depth).
@@ -308,11 +382,12 @@ internal class InteriorLightRig(
         if (inst != 0) engine.lightManager.setShadowCaster(inst, enabled)
       }
     }
-    if (secondaryWindowShadowEnabled != secondaryEnabled) {
-      secondaryWindowShadowEnabled = secondaryEnabled
+    val effectiveSecondary = secondaryEnabled && hasSecondaryPortal
+    if (secondaryWindowShadowEnabled != effectiveSecondary) {
+      secondaryWindowShadowEnabled = effectiveSecondary
       if (windowSpot2 != 0) {
         val inst2 = engine.lightManager.getInstance(windowSpot2)
-        if (inst2 != 0) engine.lightManager.setShadowCaster(inst2, secondaryEnabled)
+        if (inst2 != 0) engine.lightManager.setShadowCaster(inst2, effectiveSecondary)
       }
     }
   }
@@ -378,7 +453,12 @@ internal class InteriorLightRig(
     ).coerceIn(0.80f, 1.48f)
 
     if (windowSpot != 0) {
-      val mainIntensity = cmd.windowBaseIntensity * d2 * hemiBoost.coerceAtLeast(if (cmd.sunEntersPortal) 0.78f else 0.90f) * apertureFactor
+      val throwComp = if (cmd.sunEntersPortal) {
+        ((primaryThrowDist / 5.4f) * (primaryThrowDist / 5.4f) * (1.78f / d2)).coerceIn(0.75f, 1.65f)
+      } else {
+        ((primaryThrowDist / 5.4f) * (primaryThrowDist / 5.4f) * (1.78f / d2)).coerceIn(0.65f, 3.40f)
+      }
+      val mainIntensity = cmd.windowBaseIntensity * d2 * throwComp * hemiBoost.coerceAtLeast(if (cmd.sunEntersPortal) 0.78f else 0.90f) * apertureFactor
       syncLightPresence(windowSpot, mainIntensity > 0.01f)
       val instance = lm.getInstance(windowSpot)
       lm.setPosition(instance, dynCenterX, dynY, dynCenterZ)
@@ -386,7 +466,19 @@ internal class InteriorLightRig(
       lm.setColor(instance, cmd.windowColorR, cmd.windowColorG, cmd.windowColorB)
       lm.setIntensity(instance, mainIntensity)
     }
-    syncLightPresence(windowSpot2, false)
+    if (windowSpot2 != 0 && hasSecondaryPortal && !cmd.sunEntersPortal && cmd.windowBaseIntensity > 1000f) {
+      val secThrowComp = ((secThrowDist / 5.4f) * (secThrowDist / 5.4f) * (1.78f / d2)).coerceIn(0.65f, 3.00f)
+      val secIntensity = cmd.windowBaseIntensity * d2 * secThrowComp * secAreaScale * apertureFactor
+      syncLightPresence(windowSpot2, secIntensity > 0.01f)
+      val inst2 = lm.getInstance(windowSpot2)
+      lm.setPosition(inst2, secSpotPos[0], secSpotPos[1], secSpotPos[2])
+      lm.setDirection(inst2, secAim[0], secAim[1], secAim[2])
+      lm.setColor(inst2, cmd.wingColorR, cmd.wingColorG, cmd.wingColorB)
+      lm.setIntensity(inst2, secIntensity)
+      lm.setShadowCaster(inst2, secondaryWindowShadowEnabled && hasSecondaryPortal)
+    } else {
+      syncLightPresence(windowSpot2, false)
+    }
 
     val keyInst = if (keySpot != 0) lm.getInstance(keySpot) else 0
     val ceilInst = if (ceilingLight != 0) lm.getInstance(ceilingLight) else 0
@@ -727,6 +819,151 @@ internal class InteriorLightRig(
       }
     }
     return bestCeilY
+  }
+
+  private data class BlockerEntity(
+    val entity: Int,
+    val slots: List<com.example.viewer_flutter.renderer.materials.VisualizationGlbMaterials.Primitive>,
+    val xform: FloatArray,
+    val minX: Float, val minY: Float, val minZ: Float,
+    val maxX: Float, val maxY: Float, val maxZ: Float,
+  )
+
+  private fun collectOpaqueBlockers(asset: TexturedGltfAsset): List<BlockerEntity> {
+    val layout = asset.materialsLayout ?: return emptyList()
+    val rm = engine.renderableManager
+    val tm = engine.transformManager
+    val box = Box()
+    val out = ArrayList<BlockerEntity>()
+    for (entity in asset.renderableEntities) {
+      val inst = rm.getInstance(entity)
+      if (inst == 0 || rm.getPrimitiveCount(inst) <= 0) continue
+      val eName = asset.nameOf(entity).lowercase()
+      if (eName.contains("glass") || eName.contains("glaz") || eName.contains("oyna") ||
+        eName.contains("window") || eName.contains("curtain") || eName.contains("tulle") ||
+        eName.contains("sheer") || eName.contains("parda")
+      ) continue
+      val primCount = rm.getPrimitiveCount(inst)
+      val matNames = List(primCount) { rm.getMaterialInstanceAt(inst, it).name.orEmpty() }
+      val slots = asset.giPrimitives(entity) ?: layout.primitives(asset.nameOf(entity), matNames) ?: continue
+      val opaqueSlots = slots.filter { p ->
+        val d = layout.description(p.material)
+        p.positions != null && d != null && !d.transparent && !d.transmission && !d.masked && !d.unlit
+      }
+      if (opaqueSlots.isEmpty()) continue
+      rm.getAxisAlignedBoundingBox(inst, box)
+      val lc = box.center; val lh = box.halfExtent
+      val xf = FloatArray(16)
+      val ti = tm.getInstance(entity)
+      if (ti != 0) tm.getWorldTransform(ti, xf) else {
+        xf[0] = 1f; xf[5] = 1f; xf[10] = 1f; xf[15] = 1f
+      }
+      var mnX = Float.POSITIVE_INFINITY; var mnY = Float.POSITIVE_INFINITY; var mnZ = Float.POSITIVE_INFINITY
+      var mxX = Float.NEGATIVE_INFINITY; var mxY = Float.NEGATIVE_INFINITY; var mxZ = Float.NEGATIVE_INFINITY
+      for (sx in -1..1 step 2) for (sy in -1..1 step 2) for (sz in -1..1 step 2) {
+        val px = lc[0] + lh[0] * sx; val py = lc[1] + lh[1] * sy; val pz = lc[2] + lh[2] * sz
+        val wx = xf[0] * px + xf[4] * py + xf[8] * pz + xf[12]
+        val wy = xf[1] * px + xf[5] * py + xf[9] * pz + xf[13]
+        val wz = xf[2] * px + xf[6] * py + xf[10] * pz + xf[14]
+        if (wx < mnX) mnX = wx; if (wy < mnY) mnY = wy; if (wz < mnZ) mnZ = wz
+        if (wx > mxX) mxX = wx; if (wy > mxY) mxY = wy; if (wz > mxZ) mxZ = wz
+      }
+      if (max(mxX - mnX, max(mxY - mnY, mxZ - mnZ)) < 0.45f) continue
+      out.add(BlockerEntity(entity, opaqueSlots, xf, mnX, mnY, mnZ, mxX, mxY, mxZ))
+    }
+    return out
+  }
+
+  private fun resolveClearStandoff(
+    asset: TexturedGltfAsset,
+    blockers: List<BlockerEntity>,
+    portal: WindowPortal,
+    occupiedCeilingY: Float,
+    floorY: Float,
+  ): Pair<Float, Int> {
+    val layout = asset.materialsLayout ?: return 1.65f to 3
+    val inX = portal.inwardNormal[0]
+    val inZ = portal.inwardNormal[2]
+    val tx = portal.tangentRight[0]
+    val tz = portal.tangentRight[2]
+    val spotY = (portal.center[1] + portal.height * 0.18f).coerceIn(floorY + 1.85f, occupiedCeilingY - 0.18f)
+    val offsets = floatArrayOf(-0.24f * portal.width, 0f, 0.24f * portal.width)
+    val standoffs = floatArrayOf(1.65f, 1.15f, 0.65f, 0.22f, -0.18f)
+    var bestStandoff = -0.18f
+    var bestClear = -1
+    for (s in standoffs) {
+      val sx = portal.center[0] - inX * s
+      val sz = portal.center[2] - inZ * s
+      var clear = 0
+      for (off in offsets) {
+        val targetX = portal.center[0] + tx * off + inX * 1.85f
+        val targetY = (spotY - 0.35f).coerceAtLeast(floorY + 0.6f)
+        val targetZ = portal.center[2] + tz * off + inZ * 1.85f
+        if (!isRayBlocked(layout, blockers, sx, spotY, sz, targetX, targetY, targetZ)) {
+          clear++
+        }
+      }
+      if (clear >= 2) return s to clear
+      if (clear > bestClear) {
+        bestClear = clear
+        bestStandoff = s
+      }
+    }
+    return bestStandoff to bestClear.coerceAtLeast(0)
+  }
+
+  private fun isRayBlocked(
+    layout: com.example.viewer_flutter.renderer.materials.VisualizationGlbMaterials,
+    blockers: List<BlockerEntity>,
+    ox: Float, oy: Float, oz: Float,
+    tx: Float, ty: Float, tz: Float,
+  ): Boolean {
+    val dx = tx - ox; val dy = ty - oy; val dz = tz - oz
+    val segMinX = min(ox, tx); val segMaxX = max(ox, tx)
+    val segMinY = min(oy, ty); val segMaxY = max(oy, ty)
+    val segMinZ = min(oz, tz); val segMaxZ = max(oz, tz)
+    for (b in blockers) {
+      if (b.maxX < segMinX || b.minX > segMaxX ||
+        b.maxY < segMinY || b.minY > segMaxY ||
+        b.maxZ < segMinZ || b.minZ > segMaxZ
+      ) continue
+      val xf = b.xform
+      for (prim in b.slots) {
+        var hit = false
+        layout.forEachShadowTriangle(prim, maxTriangles = 2400) { ax, ay, az, bx, by, bz, cx, cy, cz ->
+          if (hit) return@forEachShadowTriangle
+          val v0x = xf[0] * ax + xf[4] * ay + xf[8] * az + xf[12]
+          val v0y = xf[1] * ax + xf[5] * ay + xf[9] * az + xf[13]
+          val v0z = xf[2] * ax + xf[6] * ay + xf[10] * az + xf[14]
+          val v1x = xf[0] * bx + xf[4] * by + xf[8] * bz + xf[12]
+          val v1y = xf[1] * bx + xf[5] * by + xf[9] * bz + xf[13]
+          val v1z = xf[2] * bx + xf[6] * by + xf[10] * bz + xf[14]
+          val v2x = xf[0] * cx + xf[4] * cy + xf[8] * cz + xf[12]
+          val v2y = xf[1] * cx + xf[5] * cy + xf[9] * cz + xf[13]
+          val v2z = xf[2] * cx + xf[6] * cy + xf[10] * cz + xf[14]
+          val e1x = v1x - v0x; val e1y = v1y - v0y; val e1z = v1z - v0z
+          val e2x = v2x - v0x; val e2y = v2y - v0y; val e2z = v2z - v0z
+          val hx = dy * e2z - dz * e2y
+          val hy = dz * e2x - dx * e2z
+          val hz = dx * e2y - dy * e2x
+          val a = e1x * hx + e1y * hy + e1z * hz
+          if (abs(a) < 1e-6f) return@forEachShadowTriangle
+          val f = 1f / a
+          val sx = ox - v0x; val sy = oy - v0y; val sz = oz - v0z
+          val u = f * (sx * hx + sy * hy + sz * hz)
+          if (u < 0f || u > 1f) return@forEachShadowTriangle
+          val qx = sy * e1z - sz * e1y
+          val qy = sz * e1x - sx * e1z
+          val qz = sx * e1y - sy * e1x
+          val v = f * (dx * qx + dy * qy + dz * qz)
+          if (v < 0f || u + v > 1f) return@forEachShadowTriangle
+          val t = f * (e2x * qx + e2y * qy + e2z * qz)
+          if (t in 0.04f..0.96f) hit = true
+        }
+        if (hit) return true
+      }
+    }
+    return false
   }
 
   private fun normalize3(x: Float, y: Float, z: Float): FloatArray {

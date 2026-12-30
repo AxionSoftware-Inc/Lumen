@@ -187,6 +187,7 @@ internal class InteriorGiCoordinator(
       skyStrength = skyStrength,
       preset = preset,
       cachePolicy = cachePolicy,
+      giPrimitivesFor = asset::giPrimitives,
     )
   }
 

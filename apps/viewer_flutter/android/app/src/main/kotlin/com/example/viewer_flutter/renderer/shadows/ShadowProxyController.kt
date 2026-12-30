@@ -105,7 +105,7 @@ internal class ShadowProxyController(private val engine: Engine, private val sce
       val errorBudget = if (structural || isExterior) {
         0.06f
       } else {
-        (width[2] * 0.025f).coerceIn(0.012f, 0.045f)
+        (width[2] * 0.015f).coerceIn(0.008f, 0.026f)
       }
       Candidate(entity, slots, sqrt(row * col), triangles.toInt(), errorBudget)
     }.sortedByDescending { it.triangles }.toList()

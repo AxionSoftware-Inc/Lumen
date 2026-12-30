@@ -182,7 +182,7 @@ internal object InteriorWindowPortalDetector {
 
       val entityAngle = atan2(dz.toDouble(), dx.toDouble())
       val radAtAngle = roomRadiusAt(entityAngle)
-      val inRoomPerimeter = dist in (0.45f * radAtAngle)..(1.30f * radAtAngle)
+      val inRoomPerimeter = dist in (0.35f * radAtAngle)..(1.30f * radAtAngle)
       // Allow tall multi-level glass curtain walls to register as openings on the active floor
       // instead of rejecting them when their upper glazing extends above ceilingY.
       val inRoomVertical = wMinY < ceilingY - 0.35f && wMaxY > floorY + 0.45f &&
@@ -527,6 +527,34 @@ internal object InteriorWindowPortalDetector {
       .ifEmpty { wallPortals.filter { it.skyVisibility >= 0.20f } }
       .ifEmpty { wallPortals }
     return pool.maxByOrNull { portalRankScore(it) }
+  }
+
+  /**
+   * Selects a distinct secondary wall portal (different wall orientation or distant room wing)
+   * so multi-room or dual-aspect apartments receive directional sky shadows in secondary wings.
+   */
+  internal fun selectSecondaryWallPortal(
+    portals: List<WindowPortal>,
+    primary: WindowPortal?,
+    roomMidY: Float? = null,
+    roomHeight: Float? = null,
+  ): WindowPortal? {
+    if (primary == null) return null
+    val pnx = primary.inwardNormal[0]
+    val pnz = primary.inwardNormal[2]
+    val candidates = portals.filter { p ->
+      if (p === primary || p.isSkylight || p.area < 1.5f || p.skyVisibility < 0.20f) return@filter false
+      val floorOk = roomMidY == null || roomHeight == null ||
+        abs(p.center[1] - roomMidY) <= max(roomHeight * 0.85f, 4.5f)
+      if (!floorOk) return@filter false
+      val dot = pnx * p.inwardNormal[0] + pnz * p.inwardNormal[2]
+      val dist = hypot(
+        (p.center[0] - primary.center[0]).toDouble(),
+        (p.center[2] - primary.center[2]).toDouble(),
+      ).toFloat()
+      dot < 0.45f || dist >= 4.2f
+    }
+    return candidates.maxByOrNull { portalRankScore(it) }
   }
 
   internal fun computeSkyVisibility(

@@ -567,7 +567,7 @@ internal class SceneLightingDirector(
       val nightWithFixtures = preset == "night" && artificialLights.hasActiveFixtures
       interiorLightRig.setWindowShadowEnabled(
         enabled = shadowPlan.windowSpotCastShadows && !nightWithFixtures,
-        secondaryEnabled = false,
+        secondaryEnabled = shadowPlan.windowSpotCastShadows && !nightWithFixtures,
       )
       interiorLightRig.applyCommand(frame.windowPortalCommand, dx, dy, dz)
       bounceRig.applyCommand(frame.bounceCommand)

@@ -799,4 +799,52 @@ class InteriorLightSystemTest {
     assertEquals(0.0f, night.bounceCommand.fixturePoolIntensity, 1e-5f)
     assertTrue(night.effectiveIblIntensity < sunless.effectiveIblIntensity * 0.25f)
   }
+
+  @Test
+  fun secondaryWallPortalSelectsDistinctAspectWhileSkippingSameFacade() {
+    val eastDoor = WindowPortal(
+      center = floatArrayOf(2.5f, 1.3f, 3.2f),
+      inwardNormal = floatArrayOf(-1.0f, 0f, 0.08f),
+      tangentRight = floatArrayOf(-0.08f, 0f, -1.0f),
+      width = 6.4f,
+      height = 1.8f,
+      area = 11.52f,
+      skyVisibility = 0.20f,
+      isGlazedWindow = true,
+    )
+    val sameFacadeDoor = WindowPortal(
+      center = floatArrayOf(2.6f, 1.3f, 1.0f),
+      inwardNormal = floatArrayOf(-0.98f, 0f, 0.20f),
+      tangentRight = floatArrayOf(-0.20f, 0f, -0.98f),
+      width = 2.0f,
+      height = 1.8f,
+      area = 3.6f,
+      skyVisibility = 0.45f,
+      isGlazedWindow = true,
+    )
+    val southWingWindow = WindowPortal(
+      center = floatArrayOf(-4.8f, 1.3f, 11.4f),
+      inwardNormal = floatArrayOf(0.26f, 0f, -0.97f),
+      tangentRight = floatArrayOf(0.97f, 0f, 0.26f),
+      width = 4.2f,
+      height = 1.8f,
+      area = 7.56f,
+      skyVisibility = 0.20f,
+      isGlazedWindow = true,
+    )
+
+    assertEquals(
+      null,
+      InteriorWindowPortalDetector.selectSecondaryWallPortal(
+        portals = listOf(eastDoor, sameFacadeDoor),
+        primary = eastDoor,
+      ),
+    )
+    assertTrue(
+      InteriorWindowPortalDetector.selectSecondaryWallPortal(
+        portals = listOf(eastDoor, sameFacadeDoor, southWingWindow),
+        primary = eastDoor,
+      ) === southWingWindow,
+    )
+  }
 }

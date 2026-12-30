@@ -26,6 +26,7 @@ import java.util.concurrent.Executors
 import java.util.concurrent.Future
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.roundToInt
 import kotlin.math.sqrt
 
 /**
@@ -122,6 +123,7 @@ internal class VisualizationShadowCache(
     skyStrength: Float = 1.0f,
     preset: String = "daylight",
     cachePolicy: ShadowSystemModule.ShadowCachePolicy,
+    giPrimitivesFor: (Int) -> List<VisualizationGlbMaterials.Primitive>? = { null },
   ) {
     if (disposed) return
     if (isExterior || !cachePolicy.enabled) {
@@ -134,7 +136,7 @@ internal class VisualizationShadowCache(
     if (dirKey == lastBakedKey && (isInstalled || pendingTask != null)) return
     lastBakedKey = dirKey
 
-    val capture = cachedCapture ?: captureGeometry(asset, materialsLayout, bounds, floorY).also {
+    val capture = cachedCapture ?: captureGeometry(asset, materialsLayout, bounds, floorY, giPrimitivesFor).also {
       cachedCapture = it
     }
     val existingStatic = cachedStaticBake
@@ -269,6 +271,7 @@ internal class VisualizationShadowCache(
     materialsLayout: VisualizationGlbMaterials?,
     bounds: Box,
     floorY: Float,
+    giPrimitivesFor: (Int) -> List<VisualizationGlbMaterials.Primitive>? = { null },
   ): GeometryCapture {
     val half = bounds.halfExtent.clone()
     val center = bounds.center.clone()
@@ -295,7 +298,8 @@ internal class VisualizationShadowCache(
       val eName = asset.nameOf(ent).lowercase()
       val primCount = manager.getPrimitiveCount(rInstance)
       val matNames = List(primCount) { manager.getMaterialInstanceAt(rInstance, it).name.orEmpty() }
-      val slots = materialsLayout?.primitives(filamentAsset.getName(ent).orEmpty(), matNames)
+      val slots = giPrimitivesFor(ent)
+        ?: materialsLayout?.primitives(filamentAsset.getName(ent).orEmpty(), matNames)
       val hasTransparentMat = matNames.any { m ->
         val ml = m.lowercase()
         val desc = materialsLayout?.description(m)
@@ -342,22 +346,32 @@ internal class VisualizationShadowCache(
         ),
       )
 
-      if (eName != "floor" && !eName.contains("ceiling") && !eName.contains("main room") && !isGlazing) {
-        val rdx = wMaxX - wMinX; val rdy = wMaxY - wMinY; val rdz = wMaxZ - wMinZ
+      val notCeiling = !eName.contains("ceiling") && !eName.contains("main room") && !isGlazing
+      val rdx = wMaxX - wMinX; val rdy = wMaxY - wMinY; val rdz = wMaxZ - wMinZ
+      if (notCeiling && eName != "floor" &&
+        wMaxX >= minX && wMinX <= maxX && wMaxZ >= minZ && wMinZ <= maxZ &&
+        !(rdx > spanX * 0.76f && rdz > spanZ * 0.76f)
+      ) {
         val isNamedRug = eName.contains("rug") || eName.contains("carpet") || eName.contains("gilam") ||
           eName.contains("fur") || eName.contains("shag") || eName.contains("kover") || eName.contains("palas")
         val maxRugH = if (isNamedRug) 0.16f else 0.085f
-        if (wMinY in (floorY - 0.05f)..(floorY + 0.05f) &&
-          rdy in 0.001f..maxRugH && rdx >= 0.55f && rdz >= 0.55f &&
-          !(rdx > spanX * 0.72f && rdz > spanZ * 0.72f) &&
-          wMaxX >= minX && wMinX <= maxX && wMaxZ >= minZ && wMinZ <= maxZ
-        ) {
+        val isFloorRug = wMinY in (floorY - 0.05f)..(floorY + 0.05f) &&
+          rdy in 0.001f..maxRugH && rdx >= 0.55f && rdz >= 0.55f
+        val notFurnitureMass = !eName.contains("sofa") && !eName.contains("couch") &&
+          !eName.contains("bed") && !eName.contains("chair") && !eName.contains("table") &&
+          !eName.contains("cabinet") && !eName.contains("island") && !eName.contains("counter")
+        val isSplitLevelPlatform = notFurnitureMass &&
+          rdx >= 1.8f && rdz >= 1.8f && rdy in 0.02f..0.46f &&
+          wMinY in (floorY - 0.12f)..(floorY + 0.12f) &&
+          wMaxY in (floorY + 0.015f)..(floorY + 0.46f)
+        if (isFloorRug || isSplitLevelPlatform) {
+          val maxQuadOffset = if (isSplitLevelPlatform) 0.48f else 0.16f
           rugBoxes.add(
             RugBox(
               entity = ent,
               minX = wMinX.coerceIn(minX, maxX), maxX = wMaxX.coerceIn(minX, maxX),
               minZ = wMinZ.coerceIn(minZ, maxZ), maxZ = wMaxZ.coerceIn(minZ, maxZ),
-              quadY = (wMaxY + 0.005f).coerceIn(groundY + 0.003f, groundY + 0.16f),
+              quadY = (wMaxY + 0.005f).coerceIn(groundY + 0.003f, groundY + maxQuadOffset),
             ),
           )
         }
@@ -486,10 +500,22 @@ internal class VisualizationShadowCache(
         val gx1 = toGridX(snap.wMaxX).toInt().coerceIn(0, texSize - 1)
         val gz0 = toGridZ(snap.wMinZ).toInt().coerceIn(0, texSize - 1)
         val gz1 = toGridZ(snap.wMaxZ).toInt().coerceIn(0, texSize - 1)
+        val gcx = (gx0 + gx1) * 0.5f
+        val gcz = (gz0 + gz1) * 0.5f
+        val rxHalf = ((gx1 - gx0) * 0.5f).coerceAtLeast(1.0f)
+        val rzHalf = ((gz1 - gz0) * 0.5f).coerceAtLeast(1.0f)
         if (snap.wMinY <= localGroundY + 0.18f) {
           for (pz in gz0..gz1) {
+            val rz = (pz - gcz) / rzHalf
             val row = pz * texSize
-            for (px in gx0..gx1) if (0.58f > contactGrid[row + px]) contactGrid[row + px] = 0.58f
+            for (px in gx0..gx1) {
+              val rx = (px - gcx) / rxHalf
+              val radial = (1f - rx * rx - rz * rz).coerceIn(0f, 1f)
+              if (radial > 0f) {
+                val v = 0.48f * radial * sqrt(radial)
+                if (v > contactGrid[row + px]) contactGrid[row + px] = v
+              }
+            }
           }
         }
         val boxH = ((snap.wMinY + snap.wMaxY) * 0.5f - localGroundY).coerceIn(0.10f, 2.2f)
@@ -500,8 +526,16 @@ internal class VisualizationShadowCache(
             else -> ambientFarGrid
           }
           for (pz in gz0..gz1) {
+            val rz = (pz - gcz) / rzHalf
             val row = pz * texSize
-            for (px in gx0..gx1) if (0.42f > ambTarget[row + px]) ambTarget[row + px] = 0.42f
+            for (px in gx0..gx1) {
+              val rx = (px - gcx) / rxHalf
+              val radial = (1f - rx * rx - rz * rz).coerceIn(0f, 1f)
+              if (radial > 0f) {
+                val v = 0.36f * radial
+                if (v > ambTarget[row + px]) ambTarget[row + px] = v
+              }
+            }
           }
         }
       }
@@ -509,11 +543,15 @@ internal class VisualizationShadowCache(
 
     if (isCancelled()) return null
     val tmp = FloatArray(texSize * texSize)
+    val pxPerMeter = (texSize / max(capture.spanX, capture.spanZ)).coerceIn(8f, 96f)
+    val rAmbNear = (pxPerMeter * 0.035f).roundToInt().coerceIn(1, 2)
+    val rAmbMid = (pxPerMeter * 0.11f).roundToInt().coerceIn(2, 5)
+    val rAmbFar = (pxPerMeter * 0.22f).roundToInt().coerceIn(3, 8)
     ShadowCacheRasterizer.dilateSquare(contactGrid, tmp, texSize, radius = 1)
     ShadowCacheRasterizer.blurSquare(contactGrid, tmp, texSize, radius = 1, passes = 2)
-    ShadowCacheRasterizer.blurSquare(ambientGrid, tmp, texSize, radius = 1, passes = 2)
-    ShadowCacheRasterizer.blurSquare(ambientMidGrid, tmp, texSize, radius = 3, passes = 2)
-    ShadowCacheRasterizer.blurSquare(ambientFarGrid, tmp, texSize, radius = 6, passes = 2)
+    ShadowCacheRasterizer.blurSquare(ambientGrid, tmp, texSize, radius = rAmbNear, passes = 2)
+    ShadowCacheRasterizer.blurSquare(ambientMidGrid, tmp, texSize, radius = rAmbMid, passes = 2)
+    ShadowCacheRasterizer.blurSquare(ambientFarGrid, tmp, texSize, radius = rAmbFar, passes = 2)
 
     val ambientCombined = FloatArray(texSize * texSize)
     for (i in ambientCombined.indices) {
@@ -803,9 +841,19 @@ internal class VisualizationShadowCache(
           val ox1 = toDirX(snap.wMaxX + projX * boxH * 0.85f).toInt().coerceIn(0, dirSize - 1)
           val oz0 = toDirZ(snap.wMinZ + projZ * boxH * 0.85f).toInt().coerceIn(0, dirSize - 1)
           val oz1 = toDirZ(snap.wMaxZ + projZ * boxH * 0.85f).toInt().coerceIn(0, dirSize - 1)
+          val cx = (ox0 + ox1) * 0.5f; val cz = (oz0 + oz1) * 0.5f
+          val rxH = ((ox1 - ox0) * 0.5f).coerceAtLeast(1f); val rzH = ((oz1 - oz0) * 0.5f).coerceAtLeast(1f)
           for (pz in oz0..oz1) {
+            val rz = (pz - cz) / rzH
             val row = pz * dirSize
-            for (px in ox0..ox1) if (0.48f > midGrid[row + px]) midGrid[row + px] = 0.48f
+            for (px in ox0..ox1) {
+              val rx = (px - cx) / rxH
+              val radial = (1f - rx * rx - rz * rz).coerceIn(0f, 1f)
+              if (radial > 0f) {
+                val v = 0.42f * radial
+                if (v > midGrid[row + px]) midGrid[row + px] = v
+              }
+            }
           }
         }
         if (snap.wMaxY >= localGroundY + 0.65f && snap.wMinY <= localGroundY + 2.50f) {
@@ -813,9 +861,19 @@ internal class VisualizationShadowCache(
           val ox1 = toDirX(snap.wMaxX + projX * boxH * 1.02f).toInt().coerceIn(0, dirSize - 1)
           val oz0 = toDirZ(snap.wMinZ + projZ * boxH * 1.02f).toInt().coerceIn(0, dirSize - 1)
           val oz1 = toDirZ(snap.wMaxZ + projZ * boxH * 1.02f).toInt().coerceIn(0, dirSize - 1)
+          val cx = (ox0 + ox1) * 0.5f; val cz = (oz0 + oz1) * 0.5f
+          val rxH = ((ox1 - ox0) * 0.5f).coerceAtLeast(1f); val rzH = ((oz1 - oz0) * 0.5f).coerceAtLeast(1f)
           for (pz in oz0..oz1) {
+            val rz = (pz - cz) / rzH
             val row = pz * dirSize
-            for (px in ox0..ox1) if (0.34f > farGrid[row + px]) farGrid[row + px] = 0.34f
+            for (px in ox0..ox1) {
+              val rx = (px - cx) / rxH
+              val radial = (1f - rx * rx - rz * rz).coerceIn(0f, 1f)
+              if (radial > 0f) {
+                val v = 0.30f * radial
+                if (v > farGrid[row + px]) farGrid[row + px] = v
+              }
+            }
           }
         }
       }
@@ -1017,7 +1075,7 @@ internal class VisualizationShadowCache(
 
       val e = EntityManager.get().create()
       RenderableManager.Builder(1)
-        .boundingBox(Box(capture.center[0], capture.groundY, capture.center[2], capture.spanX * 0.5f, 0.08f, capture.spanZ * 0.5f))
+        .boundingBox(Box(capture.center[0], capture.groundY, capture.center[2], capture.spanX * 0.5f, 0.55f, capture.spanZ * 0.5f))
         .culling(true).castShadows(false).receiveShadows(false).priority(4)
         .geometry(0, RenderableManager.PrimitiveType.TRIANGLES, vb, ib, 0, quadCount * 6)
         .material(0, materialInstance!!)
@@ -1112,8 +1170,9 @@ internal class VisualizationShadowCache(
 
   private fun isWallBaseOnly(snap: EntitySnapshot, roomH: Float, spanX: Float, spanZ: Float): Boolean {
     val isGiantShell = (snap.wMaxX - snap.wMinX) > spanX * 0.72f && (snap.wMaxZ - snap.wMinZ) > spanZ * 0.72f
+    val wallMinLen = max(3.5f, max(spanX, spanZ) * 0.32f)
     val isLongPerimeterWall = (snap.wMaxY - snap.wMinY) > roomH * 0.78f &&
-      max(snap.wMaxX - snap.wMinX, snap.wMaxZ - snap.wMinZ) > 3.5f
+      max(snap.wMaxX - snap.wMinX, snap.wMaxZ - snap.wMinZ) > wallMinLen
     return isGiantShell || isLongPerimeterWall
   }
 

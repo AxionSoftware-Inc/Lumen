@@ -165,8 +165,10 @@ internal class TexturedGltfAsset private constructor(
           } else null
           var glazingOnly = true
           var hasAnyGlazing = false
+          var glazingPrimCount = 0
           val entityLower = asset.getName(entity).orEmpty().lowercase(Locale.ROOT)
-          for (index in 0 until manager.getPrimitiveCount(instance)) {
+          val primCount = manager.getPrimitiveCount(instance)
+          for (index in 0 until primCount) {
             val imported = manager.getMaterialInstanceAt(instance, index)
             var material = imported.material
             val name = names[index]
@@ -191,6 +193,7 @@ internal class TexturedGltfAsset private constructor(
               lowerName.contains("window") || lowerName.contains("oyna")
             if (isGlazing) {
               hasAnyGlazing = true
+              glazingPrimCount++
             } else {
               glazingOnly = false
               if (transform != null && source != null && layout != null) {
@@ -200,11 +203,24 @@ internal class TexturedGltfAsset private constructor(
               }
             }
           }
-          // Transparent glazing (and multi-primitive interior windows containing glass) should let sunlight
-          // stream into the room instead of acting as a solid black shadow wall.
-          val passWindowLight = !isExterior && hasAnyGlazing &&
-            (entityLower.contains("window") || entityLower.contains("oyna") || entityLower.contains("glaz") ||
-              entityLower.contains("vitraj") || entityLower.contains("okno"))
+          // Transparent glazing (and multi-primitive interior windows, patio doors, or sheer
+          // curtains containing glazing) should let daylight stream into the room instead of acting
+          // as a solid black shadow blocker in any imported scene.
+          val openingName = entityLower.contains("window") || entityLower.contains("oyna") ||
+            entityLower.contains("glaz") || entityLower.contains("vitraj") ||
+            entityLower.contains("okno") || entityLower.contains("fenetr") ||
+            entityLower.contains("door") || entityLower.contains("eshik") ||
+            entityLower.contains("balcon") || entityLower.contains("patio") ||
+            entityLower.contains("rama") || entityLower.contains("sash") ||
+            entityLower.contains("mullion") || entityLower.contains("curtain") ||
+            entityLower.contains("parda") || entityLower.contains("tulle") || entityLower.contains("sheer")
+          val nonOpeningFurniture = entityLower.contains("table") || entityLower.contains("mirror") ||
+            entityLower.contains("cabinet") || entityLower.contains("shelf") ||
+            entityLower.contains("shower") || entityLower.contains("stair") ||
+            entityLower.contains("rail") || entityLower.contains("banister")
+          val mostlyGlazing = primCount > 0 && glazingPrimCount * 2 >= primCount
+          val passWindowLight = !isExterior && hasAnyGlazing && !nonOpeningFurniture &&
+            (openingName || mostlyGlazing)
           val shadowDecision = ShadowCasterLodPolicy.applyToRenderable(
             engine = engine,
             entity = entity,
@@ -217,6 +233,7 @@ internal class TexturedGltfAsset private constructor(
             scratchBox = casterBox,
             scratchWorld = casterWorld,
             interiorEnvelope = interiorEnvelope,
+            backdropMargin = 20.0f,
           )
           // Record shadowCasters AFTER LOD/window-glazing/backdrop policy so material restore
           // or editing on shared materials (like Marble window sills) never re-blocks window light.

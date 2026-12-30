@@ -8,6 +8,7 @@ import com.example.viewer_flutter.renderer.contracts.ResolvedInteriorLightingFra
 import com.example.viewer_flutter.renderer.contracts.WindowPortal
 import com.example.viewer_flutter.renderer.contracts.WindowPortalRigCommand
 import com.example.viewer_flutter.renderer.shadows.ShadowSystemModule
+import kotlin.math.pow
 import kotlin.math.sin
 
 /**
@@ -224,11 +225,15 @@ internal object InteriorLightingProfiles {
       val skyGain = if (req.preset == "studio") 1.0f else (0.06f + 0.94f * req.outdoorLight) * (1f - 0.20f * req.cloudCover)
       val daylight = ((req.altitudeDegrees + 4.0) / 28.0).coerceIn(0.0, 1.0).toFloat()
 
-      val (winInt, wR, wG, wB) = when (req.preset) {
+      val (baseWinInt, wR, wG, wB) = when (req.preset) {
         "golden" -> floatArrayOf(880000f * skyGain.coerceAtLeast(0.72f), 0.98f, 0.89f, 0.78f)
         "studio" -> floatArrayOf(1180000f, 0.96f, 0.98f, 1.00f)
         else -> floatArrayOf(1120000f * skyGain.coerceAtLeast(0.78f), 0.94f, 0.97f, 1.00f)
       }
+      // Keep directional sky portal key contrast consistent against ambient IBL regardless of
+      // glass wall openRatio or HDRI brightness so heavily glazed rooms still cast soft shadows.
+      val iblContrastScale = (ibl / 4500f).toDouble().pow(0.72).toFloat().coerceIn(0.84f, 1.58f)
+      val winInt = baseWinInt * iblContrastScale
       val winCmd = WindowPortalRigCommand(
         standOutsideDist = 1.65f,
         horizontalAimPitchMin = -0.45f,
