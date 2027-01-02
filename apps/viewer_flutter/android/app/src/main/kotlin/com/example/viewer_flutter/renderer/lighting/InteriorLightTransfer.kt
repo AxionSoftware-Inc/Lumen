@@ -68,8 +68,10 @@ internal class InteriorLightTransfer {
       blockers.add(Blocker(x,y,z,ux,uy,uz,vx,vy,vz,nx,ny,nz,twiceArea))
     }
     if (r + g + b <= 0f) return
-    // Stratify large floor/wall triangles so a narrow sun patch can reach part of a face.
+    // Stratify large floor/wall triangles so sunlit zones inside huge halls receive dense surfels.
     val n = when {
+      twiceArea > 400f -> 12
+      twiceArea > 96f -> 8
       twiceArea > 12f -> 4
       twiceArea > 2f -> 2
       else -> 1

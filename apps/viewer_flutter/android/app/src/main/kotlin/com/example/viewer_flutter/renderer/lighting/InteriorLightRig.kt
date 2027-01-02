@@ -180,8 +180,9 @@ internal class InteriorLightRig(
     val aimZ = occupiedCenter[2] * 0.65f + center[2] * 0.35f
     selectAndConfigureZone(aimX, floorY + roomHeight * 0.45f, aimZ, force = true)
 
-    val clampedHoriz = maxHoriz.coerceAtMost(12.5f)
-    val falloffDist = max(clampedHoriz * 2.8f, 24.0f)
+    val roomScale = (roomHeight / 5.5f).coerceIn(1.0f, 10.0f).let { if (roomHeight > 7.5f && maxHoriz > 20f) it else 1.0f }
+    val clampedHoriz = (maxHoriz * 0.72f).coerceIn(4.5f, 48.0f)
+    val falloffDist = max(clampedHoriz * 2.8f, 24.0f * roomScale)
     val windowShadow = ShadowSystemModule.buildWindowPortalShadowOptions(clampedHoriz)
     val spotEntity = EntityManager.get().create()
     LightManager.Builder(LightManager.Type.FOCUSED_SPOT)
@@ -419,7 +420,14 @@ internal class InteriorLightRig(
     activeFocusX = aimX
     activeFocusZ = aimZ
 
-    val primaryResolvedStandoff = candidateStandoffs.getOrNull(bestIdx)?.first ?: 1.65f
+    val resolvedStandoffBase = candidateStandoffs.getOrNull(bestIdx)?.first ?: 1.65f
+    val primaryWidth = prim?.width ?: (roomMaxHoriz * 0.9f)
+    val primarySkyVis = prim?.skyVisibility ?: 0.5f
+    val primaryResolvedStandoff = if (prim != null && !prim.isSkylight && primaryWidth > 4.2f && primarySkyVis >= 0.85f) {
+      max(resolvedStandoffBase, (primaryWidth * 0.25f).coerceIn(1.65f, 3.6f))
+    } else {
+      resolvedStandoffBase
+    }
     primaryIsSkylight = prim?.isSkylight == true
     val winDirX = if (prim != null && !prim.isSkylight) -prim.inwardNormal[0] else cos(installedWinAngle).toFloat()
     val winDirZ = if (prim != null && !prim.isSkylight) -prim.inwardNormal[2] else sin(installedWinAngle).toFloat()
@@ -475,9 +483,10 @@ internal class InteriorLightRig(
       val toFocus = normalize3(aimX - spotX, (floorY + roomHeight * 0.32f) - spotY, aimZ - spotZ)
       val blendedY = (toFocus[1] * 0.68f - 0.38f * 0.32f).coerceIn(-0.45f, -0.32f)
       winAim = normalize3(toFocus[0] * 0.55f + inwardX * 0.45f, blendedY, toFocus[2] * 0.55f + inwardZ * 0.45f)
-      val occMaxHoriz = min(max(installedOccHalf[0], installedOccHalf[2]).coerceAtLeast(1.5f), 8.5f)
+      val occMaxHoriz = min(max(installedOccHalf[0], installedOccHalf[2]).coerceAtLeast(1.5f), 28.0f)
+      val maxThrow = max(13.0f, roomMaxHoriz * 1.35f)
       val aimDist = hypot((aimX - spotX).toDouble(), (aimZ - spotZ).toDouble()).toFloat()
-      primaryThrowDist = max(aimDist, occMaxHoriz * 1.15f).coerceIn(3.2f, 13.0f)
+      primaryThrowDist = max(aimDist, occMaxHoriz * 1.15f).coerceIn(3.2f, maxThrow)
     }
     baseSpotPos = floatArrayOf(spotX, spotY, spotZ)
     dominantLightDir = winAim
@@ -486,9 +495,10 @@ internal class InteriorLightRig(
     val sideX = -winDirZ
     val sideZ = winDirX
     val roomSpanPerp = abs(sideX) * (half[0] * 2f) + abs(sideZ) * (half[2] * 2f)
-    currentOuterCone = atan2((roomSpanPerp * 0.44f).toDouble(), max(primaryThrowDist * 0.85f, 2.6f).toDouble())
-      .toFloat().coerceIn(0.92f, 1.16f)
-    currentInnerCone = (currentOuterCone * 0.60f).coerceIn(0.55f, 0.72f)
+    val roomCone = atan2((roomSpanPerp * 0.44f).toDouble(), max(primaryThrowDist * 0.85f, 2.6f).toDouble())
+    val apertureCone = atan2((primaryWidth * 0.56f).toDouble(), max(primaryResolvedStandoff, 1.35f).toDouble())
+    currentOuterCone = max(roomCone, apertureCone).toFloat().coerceIn(0.92f, 1.28f)
+    currentInnerCone = (currentOuterCone * 0.60f).coerceIn(0.55f, 0.80f)
 
     val secPortal = candidatePortals.getOrNull(secIdx)
     if (secPortal != null) {
@@ -506,10 +516,11 @@ internal class InteriorLightRig(
       secSpotPos = floatArrayOf(sx, sy, sz)
       val toRoom2 = normalize3(aimX - sx, (floorY + roomHeight * 0.30f) - sy, aimZ - sz)
       secAim = normalize3(toRoom2[0] * 0.40f + sInX * 0.60f, -0.36f, toRoom2[2] * 0.40f + sInZ * 0.60f)
-      secThrowDist = hypot((aimX - sx).toDouble(), (aimZ - sz).toDouble()).toFloat().coerceIn(3.0f, 11.5f)
+      val secMaxThrow = max(13.0f, roomMaxHoriz * 1.35f)
+      secThrowDist = hypot((aimX - sx).toDouble(), (aimZ - sz).toDouble()).toFloat().coerceIn(3.0f, secMaxThrow)
       val pEff = ((prim?.area ?: 6f) * (0.35f + 0.65f * (prim?.skyVisibility ?: 1f))).coerceAtLeast(1.5f)
       val sEff = (secPortal.area * (0.35f + 0.65f * secPortal.skyVisibility)).coerceAtLeast(1.0f)
-      secAreaScale = (sqrt(sEff / pEff) * 0.62f).coerceIn(0.38f, 0.72f)
+      secAreaScale = (sqrt(sEff / pEff) * 0.62f).coerceIn(0.38f, 0.78f)
     } else {
       hasSecondaryPortal = false
       secSpotPos = floatArrayOf(spotX, spotY, spotZ)
@@ -594,9 +605,9 @@ internal class InteriorLightRig(
 
     if (windowSpot != 0) {
       val throwComp = if (cmd.sunEntersPortal) {
-        ((primaryThrowDist / 5.4f) * (primaryThrowDist / 5.4f) * (1.78f / d2)).coerceIn(0.75f, 1.65f)
+        ((primaryThrowDist / 5.4f) * (primaryThrowDist / 5.4f) * (1.78f / d2)).coerceIn(0.75f, if (primaryThrowDist > 12f) 14.0f else 4.50f)
       } else {
-        ((primaryThrowDist / 5.4f) * (primaryThrowDist / 5.4f) * (1.78f / d2)).coerceIn(0.65f, 3.40f)
+        ((primaryThrowDist / 5.4f) * (primaryThrowDist / 5.4f) * (1.78f / d2)).coerceIn(0.65f, 24.0f)
       }
       val mainIntensity = cmd.windowBaseIntensity * d2 * throwComp * hemiBoost.coerceAtLeast(if (cmd.sunEntersPortal) 0.78f else 0.90f) * apertureFactor
       syncLightPresence(windowSpot, mainIntensity > 0.01f)
@@ -606,9 +617,15 @@ internal class InteriorLightRig(
       lm.setColor(instance, cmd.windowColorR, cmd.windowColorG, cmd.windowColorB)
       lm.setIntensity(instance, mainIntensity)
     }
-    if (windowSpot2 != 0 && hasSecondaryPortal && !cmd.sunEntersPortal && cmd.windowBaseIntensity > 1000f) {
-      val secThrowComp = ((secThrowDist / 5.4f) * (secThrowDist / 5.4f) * (1.78f / d2)).coerceIn(0.65f, 3.00f)
-      val secIntensity = cmd.windowBaseIntensity * d2 * secThrowComp * secAreaScale * apertureFactor
+    if (windowSpot2 != 0 && hasSecondaryPortal && cmd.windowBaseIntensity > 1000f) {
+      val secMaxComp = if (cmd.sunEntersPortal) {
+        if (secThrowDist > 12f) 10.0f else 2.80f
+      } else {
+        if (secThrowDist > 12f) 16.0f else 3.40f
+      }
+      val secThrowComp = ((secThrowDist / 5.4f) * (secThrowDist / 5.4f) * (1.78f / d2)).coerceIn(0.65f, secMaxComp)
+      val sunlitWingAtten = if (cmd.sunEntersPortal) 0.72f else 1.0f
+      val secIntensity = cmd.windowBaseIntensity * d2 * secThrowComp * secAreaScale * apertureFactor * sunlitWingAtten
       syncLightPresence(windowSpot2, secIntensity > 0.01f)
       val inst2 = lm.getInstance(windowSpot2)
       lm.setPosition(inst2, secSpotPos[0], secSpotPos[1], secSpotPos[2])

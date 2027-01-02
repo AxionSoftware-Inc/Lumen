@@ -92,15 +92,18 @@ internal class VisualizationPostProcessing(
         preset == "night" -> 0.90f
         preset == "evening" -> 0.93f
         preset == "golden" -> 0.97f
-        else -> 1.02f
+        // Lift the interior mid/shadow range so dark floors retain texture and a
+        // white wall corner gets a natural luminance gradient instead of a flat
+        // white face beside a crushed-black seam.
+        else -> 0.96f
       }
       val look = when (preset) {
         "golden" -> ToneMapper.Agx.AgxLook.GOLDEN
         else -> ToneMapper.Agx.AgxLook.NONE
       }
-      val liftR = 0.0001f
-      val liftG = 0.0001f
-      val liftB = 0.0001f
+      val liftR = if (dusk) 0.00035f else 0.0011f
+      val liftG = if (dusk) 0.00035f else 0.0011f
+      val liftB = if (dusk) 0.00040f else 0.0012f
       ColorGrading.Builder()
         .quality(ColorGrading.QualityLevel.HIGH)
         .toneMapper(ToneMapper.Agx(look))
@@ -113,9 +116,9 @@ internal class VisualizationPostProcessing(
         )
         .curves(FloatArray(3) { shadowGamma }, FloatArray(3) { 0.18f }, FloatArray(3) { 1.0f })
         .whiteBalance(wbTemp * 0.35f + warmth, wbTint * 0.35f)
-        .contrast(1.17f + (seasonContrast - 1.0f) * 0.18f - if (dusk) 0.04f else 0.0f)
-        .vibrance(1.07f)
-        .saturation(1.02f + (seasonSaturation - 1.0f) * 0.20f - if (dusk) 0.04f else 0.0f)
+        .contrast(1.07f + (seasonContrast - 1.0f) * 0.14f - if (dusk) 0.03f else 0.0f)
+        .vibrance(1.03f)
+        .saturation(1.0f + (seasonSaturation - 1.0f) * 0.16f - if (dusk) 0.03f else 0.0f)
         .build(engine)
     }
 

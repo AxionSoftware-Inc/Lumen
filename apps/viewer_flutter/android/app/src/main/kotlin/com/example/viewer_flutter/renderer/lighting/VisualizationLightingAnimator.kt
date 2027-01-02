@@ -54,6 +54,12 @@ internal class VisualizationLightingAnimator {
 
   fun currentState(): LightingState? = current
 
+  /** Clears a one-shot [LightingState.reBakeShadows] trigger once consumed so later camera/Clay refreshes keep cached composites. */
+  fun consumeRebakeFlag() {
+    current = current?.let { if (it.reBakeShadows) it.copy(reBakeShadows = false) else it }
+    target = target?.let { if (it.reBakeShadows) it.copy(reBakeShadows = false) else it }
+  }
+
   /** Immediately sets the lighting state without animation (used for drag/initial/kiosk). */
   fun snapTo(state: LightingState): LightingState {
     current = state

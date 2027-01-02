@@ -355,9 +355,13 @@ internal object InteriorRoomBoundsAnalyzer {
     // Keep camera orbit center at furniture/eye height rather than near high ceilings.
     val cy = ((y10 + y90) * 0.5f).coerceIn(floorY + 0.9f, floorY + 2.0f)
     val cz = roomAnchorZ ?: ((z10 + z90) * 0.5f)
-    val hx = ((x90 - x10) * 0.62f).coerceIn(1.0f, 14.0f)
+    val slabHalfX = if (bestSlabIdx >= 0) ((wMaxXs[bestSlabIdx] - wMinXs[bestSlabIdx]) * 0.5f).coerceIn(1.0f, 48.0f) else 0f
+    val slabHalfZ = if (bestSlabIdx >= 0) ((wMaxZs[bestSlabIdx] - wMinZs[bestSlabIdx]) * 0.5f).coerceIn(1.0f, 48.0f) else 0f
+    val rawHx = ((x90 - x10) * 0.62f).coerceIn(1.0f, 48.0f)
+    val rawHz = ((z90 - z10) * 0.62f).coerceIn(1.0f, 48.0f)
+    val hx = max(rawHx, slabHalfX * 0.72f).coerceIn(1.0f, 48.0f)
     val hy = ((y90 - y10) * 0.62f).coerceIn(1.1f, ((ceilingY - floorY) * 0.5f).coerceAtLeast(1.1f))
-    val hz = ((z90 - z10) * 0.62f).coerceIn(1.0f, 14.0f)
+    val hz = max(rawHz, slabHalfZ * 0.72f).coerceIn(1.0f, 48.0f)
     val bounds = Box(cx, cy, cz, hx, hy, hz)
     val envelopeBounds = if (bestSlabIdx >= 0) {
       val envMinX = kotlin.math.min(cx - hx, wMinXs[bestSlabIdx])
@@ -366,8 +370,8 @@ internal object InteriorRoomBoundsAnalyzer {
       val envMaxZ = kotlin.math.max(cz + hz, wMaxZs[bestSlabIdx])
       val envCx = (envMinX + envMaxX) * 0.5f
       val envCz = (envMinZ + envMaxZ) * 0.5f
-      val envHx = ((envMaxX - envMinX) * 0.5f).coerceIn(1.0f, 14.0f)
-      val envHz = ((envMaxZ - envMinZ) * 0.5f).coerceIn(1.0f, 14.0f)
+      val envHx = ((envMaxX - envMinX) * 0.5f).coerceIn(1.0f, 48.0f)
+      val envHz = ((envMaxZ - envMinZ) * 0.5f).coerceIn(1.0f, 48.0f)
       val envCy = (floorY + ceilingY) * 0.5f
       val envHy = ((ceilingY - floorY) * 0.5f).coerceAtLeast(1.2f)
       Box(envCx, envCy, envCz, envHx, envHy, envHz)
@@ -377,11 +381,11 @@ internal object InteriorRoomBoundsAnalyzer {
     val envCy = (floorY + ceilingY) * 0.5f
     val envHy = ((ceilingY - floorY) * 0.5f).coerceAtLeast(1.2f)
     val structuralBounds = if (bestSlabIdx >= 0) {
-      val sx = ((wMaxXs[bestSlabIdx] - wMinXs[bestSlabIdx]) * 0.5f).coerceIn(1.0f, 14.0f)
-      val sz = ((wMaxZs[bestSlabIdx] - wMinZs[bestSlabIdx]) * 0.5f).coerceIn(1.0f, 14.0f)
+      val sx = ((wMaxXs[bestSlabIdx] - wMinXs[bestSlabIdx]) * 0.5f).coerceIn(1.0f, 48.0f)
+      val sz = ((wMaxZs[bestSlabIdx] - wMinZs[bestSlabIdx]) * 0.5f).coerceIn(1.0f, 48.0f)
       Box((wMinXs[bestSlabIdx] + wMaxXs[bestSlabIdx]) * 0.5f, envCy, (wMinZs[bestSlabIdx] + wMaxZs[bestSlabIdx]) * 0.5f, sx, envHy, sz)
     } else {
-      Box(cx, envCy, cz, ((x90 - x10) * 0.52f).coerceIn(1.0f, 14.0f), envHy, ((z90 - z10) * 0.52f).coerceIn(1.0f, 14.0f))
+      Box(cx, envCy, cz, ((x90 - x10) * 0.52f).coerceIn(1.0f, 48.0f), envHy, ((z90 - z10) * 0.52f).coerceIn(1.0f, 48.0f))
     }
     Log.i(
       "LumenSample",

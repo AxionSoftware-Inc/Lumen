@@ -24,6 +24,8 @@ internal class SunLightController(
   private var shadowsActive = true
   private var enclosedRoomActive = false
   private var installedSceneDistance = 10.0
+  private var installedCameraDistance: Double? = null
+  private var installedSceneScale: Float = 1.0f
   private var lastSunR = 1.0f
   private var lastSunG = 0.95f
   private var lastSunB = 0.86f
@@ -48,11 +50,12 @@ internal class SunLightController(
     lastAngularRadius = 3.2f
     direction = floatArrayOf(-0.42f, -0.78f, -0.46f)
 
-    val settledRes = 1024
-    val settledCascades = 2
+    val settledRes = if (isExterior) 1536 else 2048
+    // Interiors render with a single crisp 2048px cascade to avoid floor cascade-split seams.
+    val settledCascades = if (isExterior) 2 else 1
     buildSunEntity(sun, buildShadowOptions(baseSceneDistance, motion = false, resolution = settledRes, cascades = settledCascades))
 
-    val studioRes = if (isExterior) 2048 else 1536
+    val studioRes = 2048
     val studioCascades = if (isExterior) 3 else 1
     buildSunEntity(
       sunStudio,
@@ -153,6 +156,31 @@ internal class SunLightController(
     buildSunEntity(sunStudio, buildShadowOptions(baseSceneDistance, motion = false, resolution = 2048, cascades = 3, studioExport = true))
   }
 
+  /**
+   * Adapts directional shadow frustum & cascade splits dynamically to the active camera
+   * distance and scene scale so close-up table/chair shots sharpen and giant 10x halls never
+   * clip shadows short. Quantized so micro camera ticks never churn GPU shadow resources.
+   */
+  fun updateCameraDistance(
+    cameraFocusDistance: Double,
+    sceneScale: Float = 1.0f,
+    motion: Boolean = false,
+  ): Boolean {
+    if (!installed || !cameraFocusDistance.isFinite() || cameraFocusDistance <= 0.3) return false
+    val clampedScale = sceneScale.coerceIn(1.0f, 12.0f)
+    val prevCam = installedCameraDistance
+    val distChanged = prevCam == null ||
+      kotlin.math.abs(cameraFocusDistance - prevCam) / kotlin.math.max(1.5, prevCam) >= (if (motion) 0.28 else 0.16)
+    val scaleChanged = kotlin.math.abs(clampedScale - installedSceneScale) / installedSceneScale >= 0.15f
+    if (!distChanged && !scaleChanged) return false
+    installedCameraDistance = cameraFocusDistance
+    installedSceneScale = clampedScale
+    val settledRes = if (isExterior) 1536 else 2048
+    val cascades = if (isExterior) 2 else 1
+    buildSunEntity(sun, buildShadowOptions(installedSceneDistance, motion = motion, resolution = settledRes, cascades = cascades))
+    return true
+  }
+
   fun setStudioExport(enabled: Boolean) {
     if (!installed || studioExportActive == enabled) return
     val prev = activeLiveEntity
@@ -178,6 +206,8 @@ internal class SunLightController(
     cascades = cascades,
     studioExport = studioExport,
     enclosedRoom = enclosedRoomActive,
+    cameraFocusDistance = installedCameraDistance,
+    sceneScale = installedSceneScale,
   )
 
   fun destroy() {

@@ -57,12 +57,18 @@ internal object GlbTextureAtlas {
   private val protectedAtlasWords = setOf(
     "window", "windows", "glass", "glazing", "oyna", "shisha", "vitraj", "okno", "deraza",
     "curtain", "curtains", "sheer", "tulle", "parda", "floor", "floors", "ceiling", "ceilings",
+    "hidden", "cutter",
   )
+
   private val excludedAtlasBrickWords = setOf("brick", "glazed", "fiber", "fiberglass", "wool")
 
   internal fun isProtectedOpeningOrSlab(matName: String): Boolean {
     if (matName.isEmpty()) return false
-    val words = wordSplitRegex.findAll(matName.lowercase()).map { it.value }.toSet()
+    val lower = matName.lowercase()
+    if (lower.contains("hidden_material") || lower.contains("bool_cutter") || lower.contains("boolean_cutter")) {
+      return true
+    }
+    val words = wordSplitRegex.findAll(lower).map { it.value }.toSet()
     if (words.any { it in excludedAtlasBrickWords }) return false
     return words.any { it in protectedAtlasWords } || ("main" in words && "room" in words)
   }

@@ -2,6 +2,8 @@ package com.example.viewer_flutter.renderer.materials.enhancement
 
 import android.util.Log
 import com.google.android.filament.Engine
+import com.google.android.filament.Box
+import com.google.android.filament.Scene
 import com.google.android.filament.gltfio.FilamentAsset
 import com.example.viewer_flutter.renderer.materials.VisualizationGlbMaterials
 import com.example.viewer_flutter.renderer.materials.detail.VisualizationInteriorDetail
@@ -21,7 +23,10 @@ import com.example.viewer_flutter.renderer.materials.detail.VisualizationPbrCali
  * specialized renderers can consume the same taxonomy without changing this library's
  * texture-detail path.
  */
-internal class VisualizationMaterialEnhancementLibrary(private val engine: Engine) {
+internal class VisualizationMaterialEnhancementLibrary(
+  private val engine: Engine,
+  scene: Scene,
+) {
   enum class MaterialType {
     WOOD,
     PLASTER,
@@ -62,6 +67,7 @@ internal class VisualizationMaterialEnhancementLibrary(private val engine: Engin
 
   private val interiorDetail = VisualizationInteriorDetail(engine)
   private val pbrCalibrator = VisualizationPbrCalibrator(engine)
+  private val architecturalBevel = ArchitecturalBevelController(engine, scene)
 
   /**
    * Enhances imported PBR materials without taking ownership of scene, light or camera
@@ -72,6 +78,7 @@ internal class VisualizationMaterialEnhancementLibrary(private val engine: Engin
     asset: FilamentAsset,
     layout: VisualizationGlbMaterials?,
     isExterior: Boolean,
+    structuralBounds: Box? = null,
   ): Set<Long> {
     if (layout == null) return emptySet()
     val detailed = interiorDetail.apply(asset, layout)
@@ -81,6 +88,9 @@ internal class VisualizationMaterialEnhancementLibrary(private val engine: Engin
       skipRoughnessMapFor = detailed,
       isExterior = isExterior,
     )
+    if (!isExterior && structuralBounds != null) {
+      architecturalBevel.apply(asset, layout, structuralBounds)
+    }
     Log.i(
       "LumenSample",
       "MaterialEnhancementLibrary types=${catalog.size} detailed=${detailed.size} calibrated=${calibrated.size} ext=$isExterior",
@@ -91,5 +101,6 @@ internal class VisualizationMaterialEnhancementLibrary(private val engine: Engin
   fun destroy() {
     interiorDetail.destroy()
     pbrCalibrator.destroy()
+    architecturalBevel.destroy()
   }
 }

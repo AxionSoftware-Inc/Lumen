@@ -226,7 +226,6 @@ class ShadowSystemModuleTest {
     assertFalse(extNight.sunCastShadows)
     assertFalse(extNight.windowSpotCastShadows)
 
-    // Sunlit interior: SUN casts shadows, windowSpot does NOT, 2D black floor decal cache stays disabled.
     val intSunlit = ShadowSystemModule.resolveShadowPlan(
       ShadowSceneContext(
         isExterior = false, preset = "daylight", altitudeDegrees = 28.0,
@@ -235,12 +234,11 @@ class ShadowSystemModuleTest {
     )
     assertEquals(RealtimeShadowCaster.SUN, intSunlit.primaryCaster)
     assertTrue(intSunlit.sunCastShadows)
-    assertFalse(intSunlit.windowSpotCastShadows)
+    assertTrue(intSunlit.windowSpotCastShadows)
     assertEquals(1.0f, intSunlit.sunInteriorDirectScale, 1e-5f)
-    assertFalse(intSunlit.cachePolicy.enabled)
+    assertFalse("Sunlit interior must not paste 2D floor decals over real 3D lighting", intSunlit.cachePolicy.enabled)
 
-    // Shaded interior: WINDOW_PORTAL casts shadows, SUN shadow & direct intensity are 0 (zero light leak),
-    // and 3D ambient/contact cache softens under-furniture occlusion with zero 2D directional decals.
+    // Shaded interior: WINDOW_PORTAL casts 1024px 3D soft sky shadows + high-res GTAO/SSCT with zero 2D floor stickers.
     val intShaded = ShadowSystemModule.resolveShadowPlan(
       ShadowSceneContext(
         isExterior = false, preset = "daylight", altitudeDegrees = 28.0,
@@ -251,11 +249,7 @@ class ShadowSystemModuleTest {
     assertFalse(intShaded.sunCastShadows)
     assertTrue(intShaded.windowSpotCastShadows)
     assertEquals(0.0f, intShaded.sunInteriorDirectScale, 1e-5f)
-    assertTrue("Sunless interior enables soft 3D under-furniture ambient cushion", intShaded.cachePolicy.enabled)
-    assertEquals(0.0f, intShaded.cachePolicy.directionalMidWeight, 1e-5f)
-    assertEquals(0.0f, intShaded.cachePolicy.directionalFarWeight, 1e-5f)
-    assertTrue(intShaded.cachePolicy.ambientWeight > 0.3f)
-    assertTrue(intShaded.cachePolicy.contactWeight > 0.25f)
+    assertFalse("Sunless interior relies on real 3D window shadows + GTAO/SSCT without 2D floor stickers", intShaded.cachePolicy.enabled)
 
     // Evening / Night interior always uses WINDOW_PORTAL with zero direct sun leak.
     for (preset in listOf("evening", "night")) {
@@ -302,7 +296,8 @@ class ShadowSystemModuleTest {
     assertTrue(noPortalDay.sunCastShadows)
     assertFalse(noPortalDay.windowSpotCastShadows)
 
-    // Exhaustive invariant sweep: NEVER enable both SUN and WINDOW_PORTAL shadow maps together.
+    // Invariant sweep: shaded/night/evening interiors keep sunCastShadows=false and direct scale=0
+    // so blocked sun beams never leak through opaque walls.
     for (ext in listOf(false, true)) {
       for (preset in listOf("daylight", "golden", "studio", "evening", "night")) {
         for (dot in listOf(-0.8f, 0.0f, 0.12f, 0.20f, 0.9f)) {
@@ -314,7 +309,9 @@ class ShadowSystemModuleTest {
                 maxPortalSunDot = dot, previousCaster = prev,
               ),
             )
-            assertFalse("Both shadow casters enabled for $ext/$preset/$dot/$prev", plan.sunCastShadows && plan.windowSpotCastShadows)
+            if (ext) {
+              assertFalse("Exterior must never enable interior window portal shadow caster", plan.windowSpotCastShadows)
+            }
             if (!ext && !plan.sunCastShadows) {
               assertEquals(0.0f, plan.sunInteriorDirectScale, 1e-5f)
             }
@@ -416,6 +413,121 @@ class ShadowSystemModuleTest {
       ShadowCasterLodPolicy.isDetachedExteriorBackdrop(
         minX = -9.2f, maxX = 8.1f, minZ = -4.0f, maxZ = 3.4f, envelope = env,
       ),
+    )
+  }
+
+  @Test
+  fun clayModePreserves3dShadowsAndStrengthensSsctContactWithout2dDecals() {
+    val claySun = ShadowSystemModule.resolveShadowPlan(
+      ShadowSceneContext(
+        isExterior = false,
+        preset = "daylight",
+        altitudeDegrees = 28.0,
+        cloudCover = 0.2f,
+        hasPortals = true,
+        primaryPortalSkyVis = 0.9f,
+        maxPortalSunDot = 0.65f,
+        clayMode = true,
+      ),
+    )
+    val normalSun = ShadowSystemModule.resolveShadowPlan(
+      ShadowSceneContext(
+        isExterior = false,
+        preset = "daylight",
+        altitudeDegrees = 28.0,
+        cloudCover = 0.2f,
+        hasPortals = true,
+        primaryPortalSkyVis = 0.9f,
+        maxPortalSunDot = 0.65f,
+        clayMode = false,
+      ),
+    )
+    assertEquals(RealtimeShadowCaster.SUN, claySun.primaryCaster)
+    assertTrue(claySun.sunCastShadows)
+    assertFalse("Clay mode must use real 3D shadows without flat 2D floor decals", claySun.cachePolicy.enabled)
+    assertTrue("Clay SSCT should boost sculptural contact strength", claySun.ssctSpec.intensity > normalSun.ssctSpec.intensity && claySun.ssctSpec.intensity >= 0.56f)
+
+    val clayShade = ShadowSystemModule.resolveShadowPlan(
+      ShadowSceneContext(
+        isExterior = false,
+        preset = "daylight",
+        altitudeDegrees = 28.0,
+        cloudCover = 0.2f,
+        hasPortals = true,
+        primaryPortalSkyVis = 0.9f,
+        maxPortalSunDot = -0.3f,
+        clayMode = true,
+      ),
+    )
+    assertEquals(RealtimeShadowCaster.WINDOW_PORTAL, clayShade.primaryCaster)
+    assertTrue(clayShade.windowSpotCastShadows)
+    assertFalse(clayShade.cachePolicy.enabled)
+
+    val atriumSsct = ShadowSystemModule.resolveSsctSpec(
+      aoEnabled = true,
+      sceneDistance = 32.0,
+      isExterior = false,
+      motionTier = false,
+      studioQuality = 0,
+      sceneScale = 4.0f,
+      clayMode = true,
+    )
+    assertTrue("Large hall SSCT must tighten shadowDistance <= 1.2m to avoid multi-meter striping", atriumSsct.shadowDistance <= 1.2f)
+    assertTrue("Large hall SSCT must keep contactDistanceMax crisp <= 0.35m", atriumSsct.contactDistanceMax <= 0.35f)
+  }
+
+  @Test
+  fun cameraBasedSunShadowAdaptsToCloseZoomAndGiantHalls() {
+    val closeZoom = ShadowSystemModule.resolveSunShadowSpec(
+      isExterior = false,
+      baseSceneDistance = 8.0,
+      motion = false,
+      resolution = 1024,
+      cascades = 2,
+      cameraFocusDistance = 2.0,
+      sceneScale = 1.0f,
+    )
+    val defaultOverview = ShadowSystemModule.resolveSunShadowSpec(
+      isExterior = false,
+      baseSceneDistance = 8.0,
+      motion = false,
+      resolution = 1024,
+      cascades = 2,
+    )
+    assertTrue(
+      "Close interior camera zoom should focus shadowFar tighter (${closeZoom.shadowFar} < ${defaultOverview.shadowFar})",
+      closeZoom.shadowFar < defaultOverview.shadowFar,
+    )
+    assertEquals(0.22f, closeZoom.cascadeSplits[0], 1e-5f)
+
+    val giantAtrium = ShadowSystemModule.resolveSunShadowSpec(
+      isExterior = false,
+      baseSceneDistance = 42.0,
+      motion = false,
+      resolution = 1024,
+      cascades = 2,
+      cameraFocusDistance = 38.0,
+      sceneScale = 8.0f,
+    )
+    assertTrue(
+      "Oversized 10x atrium hall must expand shadowFar beyond 22m (${giantAtrium.shadowFar})",
+      giantAtrium.shadowFar > 50f,
+    )
+
+    val singleCascadeInterior = ShadowSystemModule.resolveSunShadowSpec(
+      isExterior = false,
+      baseSceneDistance = 22.34,
+      motion = false,
+      resolution = 2048,
+      cascades = 1,
+      cameraFocusDistance = 4.86,
+      sceneScale = 1.0f,
+    )
+    assertEquals(1, singleCascadeInterior.cascades)
+    assertEquals(2048, singleCascadeInterior.mapSize)
+    assertTrue(
+      "Close furniture view in large hall keeps tight shadowFar (${singleCascadeInterior.shadowFar})",
+      singleCascadeInterior.shadowFar in 22f..32f,
     )
   }
 }

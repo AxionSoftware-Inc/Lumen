@@ -5,9 +5,12 @@ import com.example.viewer_flutter.renderer.contracts.VisualizationCameraPose
 import com.google.android.filament.Box
 import com.google.android.filament.Engine
 import com.google.android.filament.gltfio.FilamentAsset
+import java.util.Locale
 import kotlin.math.abs
+import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.sqrt
 
 /**
  * Interior spatial navigator providing:
@@ -24,6 +27,7 @@ internal class VisualizationInteriorNavigator(
   private val anchorZ: Double,
   private val isExterior: Boolean = false,
   private val sceneFloorY: Double = 0.0,
+  gltfAsset: TexturedGltfAsset? = null,
 ) {
   data class ColliderBox(
     val minX: Double,
@@ -43,6 +47,8 @@ internal class VisualizationInteriorNavigator(
   )
 
   private val colliders: List<ColliderBox>
+  private val wallTriangles: FloatArray
+  private val wallTriCount: Int
   private val walkRadius: Double
   private val boundMinX: Double
   private val boundMaxX: Double
@@ -75,6 +81,7 @@ internal class VisualizationInteriorNavigator(
     val bodyMaxY = eyeY + 0.35 * heightScale
 
     for (entity in asset.renderableEntities) {
+      if (!isExterior && gltfAsset?.isLightPassthroughEntity(entity) == true) continue
       val ri = rm.getInstance(entity)
       if (ri == 0) continue
       rm.getAxisAlignedBoundingBox(ri, localBox)
@@ -149,7 +156,162 @@ internal class VisualizationInteriorNavigator(
       }
     }
     colliders = builtColliders
+    if (!isExterior && gltfAsset != null && gltfAsset.materialsLayout != null) {
+      val layout = gltfAsset.materialsLayout!!
+      val maxWallTris = 16_384
+      val tris = FloatArray(maxWallTris * 9)
+      var triCount = 0
+      val bandMinY = (eyeY - 0.55 * heightScale).toFloat()
+      val bandMaxY = (eyeY + 0.65 * heightScale).toFloat()
+      val wf = FloatArray(16)
+      for (entity in asset.renderableEntities) {
+        if (triCount >= maxWallTris) break
+        val ri = rm.getInstance(entity)
+        if (ri == 0) continue
+        if (gltfAsset.isLightPassthroughEntity(entity)) continue
+        val eName = gltfAsset.nameOf(entity).lowercase(Locale.ROOT)
+        if (eName.contains("curtain") || eName.contains("parda") ||
+          eName.contains("drape") || eName.contains("ceiling") || eName.contains("roof") ||
+          eName.contains("floor") || eName.contains("rug") || eName.contains("carpet") ||
+          eName.contains("lamp") || eName.contains("light") || eName.contains("chandelier") ||
+          eName.contains("chair") || eName.contains("table") || eName.contains("sofa")
+        ) continue
+        val ti = tm.getInstance(entity)
+        if (ti != 0) {
+          tm.getWorldTransform(ti, wf)
+        } else {
+          wf.fill(0f); wf[0] = 1f; wf[5] = 1f; wf[10] = 1f; wf[15] = 1f
+        }
+        val primCount = rm.getPrimitiveCount(ri)
+        val matNames = List(primCount) { p -> rm.getMaterialInstanceAt(ri, p).name.orEmpty() }
+        val slots = gltfAsset.giPrimitives(entity) ?: layout.primitives(gltfAsset.nameOf(entity), matNames) ?: continue
+        for (p in 0 until primCount) {
+          if (triCount >= maxWallTris) break
+          val prim = slots.getOrNull(p) ?: continue
+          val desc = layout.description(prim.material) ?: continue
+          if (desc.transparent || desc.transmission || desc.masked || desc.unlit) continue
+          val mLower = matNames.getOrElse(p) { "" }.lowercase(Locale.ROOT)
+          if (TexturedGltfAsset.isGlazingMaterialName(mLower) ||
+            mLower.contains("curtain") || mLower.contains("sheer") || mLower.contains("tulle") || mLower.contains("parda")
+          ) continue
+          if (prim.positions == null) continue
+          layout.forEachShadowTriangle(prim, maxTriangles = 1800) { ax, ay, az, bx, by, bz, cxT, cyT, czT ->
+            if (triCount >= maxWallTris) return@forEachShadowTriangle
+            val wax = wf[0] * ax + wf[4] * ay + wf[8] * az + wf[12]
+            val way = wf[1] * ax + wf[5] * ay + wf[9] * az + wf[13]
+            val waz = wf[2] * ax + wf[6] * ay + wf[10] * az + wf[14]
+            val wbx = wf[0] * bx + wf[4] * by + wf[8] * bz + wf[12]
+            val wby = wf[1] * bx + wf[5] * by + wf[9] * bz + wf[13]
+            val wbz = wf[2] * bx + wf[6] * by + wf[10] * bz + wf[14]
+            val wcx = wf[0] * cxT + wf[4] * cyT + wf[8] * czT + wf[12]
+            val wcy = wf[1] * cxT + wf[5] * cyT + wf[9] * czT + wf[13]
+            val wcz = wf[2] * cxT + wf[6] * cyT + wf[10] * czT + wf[14]
+            val tMinY = min(way, min(wby, wcy))
+            val tMaxY = max(way, max(wby, wcy))
+            if (tMaxY < bandMinY || tMinY > bandMaxY) return@forEachShadowTriangle
+            // Keep vertical / steeply sloped wall & partition faces (`|ny| <= 0.72`); ignore flat slabs/tops.
+            val e1x = wbx - wax; val e1y = wby - way; val e1z = wbz - waz
+            val e2x = wcx - wax; val e2y = wcy - way; val e2z = wcz - waz
+            val nx = e1y * e2z - e1z * e2y
+            val ny = e1z * e2x - e1x * e2z
+            val nz = e1x * e2y - e1y * e2x
+            val nLen = sqrt((nx * nx + ny * ny + nz * nz).toDouble()).toFloat()
+            if (nLen < 1e-6f || abs(ny) / nLen > 0.72f) return@forEachShadowTriangle
+            val base = triCount * 9
+            tris[base] = wax; tris[base + 1] = way; tris[base + 2] = waz
+            tris[base + 3] = wbx; tris[base + 4] = wby; tris[base + 5] = wbz
+            tris[base + 6] = wcx; tris[base + 7] = wcy; tris[base + 8] = wcz
+            triCount++
+          }
+        }
+      }
+      wallTriangles = tris
+      wallTriCount = triCount
+    } else {
+      wallTriangles = FloatArray(0)
+      wallTriCount = 0
+    }
     rooms = if (isExterior) emptyList() else discoverRooms(engine, asset)
+  }
+
+  /**
+   * Returns the maximum unobstructed horizontal-to-eye sightline distance from `(fromX, fromY, fromZ)`
+   * toward `(toX, toY, toZ)` across actual 3D vertical wall triangles (including lateral frustum offsets
+   * so the spawn camera never clips diagonally into a wall or partition edge).
+   */
+  fun maxClearSightDistance(
+    fromX: Double,
+    fromY: Double,
+    fromZ: Double,
+    toX: Double,
+    toY: Double,
+    toZ: Double,
+    lateralRadius: Double = 0.30,
+  ): Double {
+    val dx = toX - fromX
+    val dy = toY - fromY
+    val dz = toZ - fromZ
+    val totalDist = sqrt(dx * dx + dy * dy + dz * dz)
+    if (totalDist < 1e-4 || wallTriCount == 0) return totalDist
+    val dirX = (dx / totalDist).toFloat()
+    val dirY = (dy / totalDist).toFloat()
+    val dirZ = (dz / totalDist).toFloat()
+    val horizLen = hypot(dx, dz).coerceAtLeast(1e-4)
+    val sideX = (-dz / horizLen * lateralRadius).toFloat()
+    val sideZ = (dx / horizLen * lateralRadius).toFloat()
+    val origins = arrayOf(
+      floatArrayOf(fromX.toFloat(), fromY.toFloat(), fromZ.toFloat()),
+      floatArrayOf(fromX.toFloat() + sideX, fromY.toFloat(), fromZ.toFloat() + sideZ),
+      floatArrayOf(fromX.toFloat() - sideX, fromY.toFloat(), fromZ.toFloat() - sideZ),
+    )
+    var minHit = totalDist.toFloat()
+    for (orig in origins) {
+      val ox = orig[0]; val oy = orig[1]; val oz = orig[2]
+      for (ti in 0 until wallTriCount) {
+        val base = ti * 9
+        val tHit = rayIntersectsTriangle3D(
+          ox, oy, oz,
+          dirX, dirY, dirZ,
+          wallTriangles[base], wallTriangles[base + 1], wallTriangles[base + 2],
+          wallTriangles[base + 3], wallTriangles[base + 4], wallTriangles[base + 5],
+          wallTriangles[base + 6], wallTriangles[base + 7], wallTriangles[base + 8],
+          0.18f, minHit,
+        )
+        if (tHit != null && tHit < minHit) {
+          minHit = tHit
+        }
+      }
+    }
+    return minHit.toDouble()
+  }
+
+  private fun rayIntersectsTriangle3D(
+    ox: Float, oy: Float, oz: Float,
+    dx: Float, dy: Float, dz: Float,
+    v0x: Float, v0y: Float, v0z: Float,
+    v1x: Float, v1y: Float, v1z: Float,
+    v2x: Float, v2y: Float, v2z: Float,
+    minT: Float,
+    maxT: Float,
+  ): Float? {
+    val e1x = v1x - v0x; val e1y = v1y - v0y; val e1z = v1z - v0z
+    val e2x = v2x - v0x; val e2y = v2y - v0y; val e2z = v2z - v0z
+    val hx = dy * e2z - dz * e2y
+    val hy = dz * e2x - dx * e2z
+    val hz = dx * e2y - dy * e2x
+    val a = e1x * hx + e1y * hy + e1z * hz
+    if (abs(a) < 1e-6f) return null
+    val f = 1f / a
+    val sx = ox - v0x; val sy = oy - v0y; val sz = oz - v0z
+    val u = f * (sx * hx + sy * hy + sz * hz)
+    if (u < 0f || u > 1f) return null
+    val qx = sy * e1z - sz * e1y
+    val qy = sz * e1x - sx * e1z
+    val qz = sx * e1y - sy * e1x
+    val v = f * (dx * qx + dy * qy + dz * qz)
+    if (v < 0f || u + v > 1f) return null
+    val t = f * (e2x * qx + e2y * qy + e2z * qz)
+    return if (t in minT..maxT) t else null
   }
 
   /** Resolves `(toX, toZ)` from `(fromX, fromZ)` with smooth wall sliding. */

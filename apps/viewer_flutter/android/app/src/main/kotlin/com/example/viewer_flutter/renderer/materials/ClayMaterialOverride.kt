@@ -50,10 +50,10 @@ internal class ClayMaterialOverride(
               """
               void material(inout MaterialInputs material) {
                   prepareMaterial(material);
-                  material.baseColor = float4(0.64, 0.635, 0.625, 1.0);
-                  material.roughness = 0.86;
+                  material.baseColor = float4(0.62, 0.615, 0.605, 1.0);
+                  material.roughness = 0.88;
                   material.metallic = 0.0;
-                  material.reflectance = 0.28;
+                  material.reflectance = 0.24;
               }
               """.trimIndent(),
             )
@@ -74,7 +74,16 @@ internal class ClayMaterialOverride(
         if (instance == 0) continue
         val primCount = manager.getPrimitiveCount(instance)
         val names = List(primCount) { manager.getMaterialInstanceAt(instance, it).name.orEmpty() }
-        val slots = layout?.primitives(asset.getName(entity).orEmpty(), names)
+        val entityName = asset.getName(entity).orEmpty()
+        if (com.example.viewer_flutter.renderer.geometry.TexturedGltfAsset.isBooleanCutterName(
+            entityName.lowercase(Locale.ROOT),
+            names.map { it.lowercase(Locale.ROOT) },
+          )
+        ) {
+          skippedGlass++
+          continue
+        }
+        val slots = layout?.primitives(entityName, names)
         for (pIndex in 0 until primCount) {
           val cur = manager.getMaterialInstanceAt(instance, pIndex)
           val matName = cur.name.orEmpty()
@@ -102,16 +111,15 @@ internal class ClayMaterialOverride(
 
           val mat = cur.material
           val attrs = manager.getEnabledAttributesAt(instance, pIndex)
-          val hasTangents = VertexBuffer.VertexAttribute.TANGENTS in attrs
           val hasVertexColor = VertexBuffer.VertexAttribute.COLOR in attrs
           if (!mat.name.startsWith("Lumen") && mat.hasParameter("baseColorFactor") && !hasVertexColor) {
             val matKey = mat.nativeObject
             val inst = perMaterialClay.getOrPut(matKey) {
               mat.createInstance().apply {
-                setParameter("baseColorFactor", 0.64f, 0.635f, 0.625f, 1.0f)
+                setParameter("baseColorFactor", 0.62f, 0.615f, 0.605f, 1.0f)
                 if (mat.hasParameter("baseColorIndex")) setParameter("baseColorIndex", -1)
                 if (mat.hasParameter("metallicFactor")) setParameter("metallicFactor", 0.0f)
-                if (mat.hasParameter("roughnessFactor")) setParameter("roughnessFactor", 0.86f)
+                if (mat.hasParameter("roughnessFactor")) setParameter("roughnessFactor", 0.88f)
                 if (mat.hasParameter("metallicRoughnessIndex")) setParameter("metallicRoughnessIndex", -1)
                 if (mat.hasParameter("normalIndex")) setParameter("normalIndex", -1)
                 if (mat.hasParameter("aoIndex")) setParameter("aoIndex", -1)
@@ -121,13 +129,16 @@ internal class ClayMaterialOverride(
                 if (mat.hasParameter("clearcoatFactor")) setParameter("clearcoatFactor", 0f)
                 if (mat.hasParameter("clearCoatFactor")) setParameter("clearCoatFactor", 0f)
                 if (mat.hasParameter("sheenColorFactor")) setParameter("sheenColorFactor", 0f, 0f, 0f)
-                if (mat.hasParameter("reflectance")) setParameter("reflectance", 0.28f)
+                if (mat.hasParameter("reflectance")) setParameter("reflectance", 0.24f)
               }.also(createdClayInstances::add)
             }
             savedClayMaterials[entity to pIndex] = cur
             manager.setMaterialInstanceAt(instance, pIndex, inst)
             uberCount++
-          } else if (hasTangents) {
+          } else {
+            // LumenClayOverride reads neither TANGENTS nor UV/vertex colors, so every opaque
+            // primitive (consolidated Lumen buckets, vertex-color meshes, no-tangent boxes)
+            // receives uniform matte clay shading and shadow reception cleanly.
             savedClayMaterials[entity to pIndex] = cur
             manager.setMaterialInstanceAt(instance, pIndex, clay)
             overrideCount++

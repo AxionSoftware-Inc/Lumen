@@ -971,5 +971,25 @@ class InteriorLightSystemTest {
       cascades = 2,
     )
     assertTrue("Expected interior sun shadowFar >= 20m for 9m room distance, got ${sunSpec.shadowFar}", sunSpec.shadowFar >= 20f)
+
+    // Blender/CAD boolean cutters (`CTRL_Hole`, `hidden_material`) must never plug windows
+    assertTrue(
+      com.example.viewer_flutter.renderer.geometry.TexturedGltfAsset.isBooleanCutterName(
+        "ctrl_hole",
+        listOf("hidden_material"),
+      ),
+    )
+    assertFalse(
+      com.example.viewer_flutter.renderer.geometry.TexturedGltfAsset.isBooleanCutterName(
+        "plane.004",
+        listOf("curtains fabric.001"),
+      ),
+    )
+    assertFalse(
+      com.example.viewer_flutter.renderer.geometry.TexturedGltfAsset.isBooleanCutterName(
+        "old painted wall",
+        listOf("material.004"),
+      ),
+    )
   }
 }

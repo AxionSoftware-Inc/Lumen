@@ -58,7 +58,7 @@ internal object InteriorWindowPortalDetector {
     floorY: Float = roomCenter[1] - roomHalf[1],
     ceilingY: Float = roomCenter[1] + roomHalf[1],
     includeWidePerimeter: Boolean = false,
-    maxResults: Int = 4,
+    maxResults: Int = 8,
   ): List<WindowPortal> {
     val rm = engine.renderableManager
     val tm = engine.transformManager
@@ -204,10 +204,11 @@ internal object InteriorWindowPortalDetector {
 
       val entityAngle = atan2(dz.toDouble(), dx.toDouble())
       val radAtAngle = roomRadiusAt(entityAngle)
+      val minPerim = min(0.35f * radAtAngle, 2.8f)
       val inRoomPerimeter = if (includeWidePerimeter && score >= 1.5f) {
         dist >= 0.25f
       } else {
-        dist in (0.35f * radAtAngle)..(1.30f * radAtAngle)
+        dist in minPerim..(1.30f * radAtAngle)
       }
       // Allow tall multi-level glass curtain walls to register as openings on the active floor
       // instead of rejecting them when their upper glazing extends above ceilingY.
@@ -372,43 +373,48 @@ internal object InteriorWindowPortalDetector {
     }.toMutableList()
 
     // Pass B structural perimeter gap scan via exact 36-ray horizontal raycast at probeY.
+    val largeHall = max(roomHalf[0], roomHalf[2]) > 14.0f
+    val innerOccupied = if (largeHall) BooleanArray(sectorCount) else null
     if (probeTriCount > 0) {
       val sectorStep = (2.0 * PI) / sectorCount
       for (s in 0 until sectorCount) {
         val ang = s * sectorStep
         val rdx = cos(ang).toFloat()
         val rdz = sin(ang).toFloat()
-        val maxT = roomRadiusAt(ang) * 1.15f
-        var hit = false
+        val outerMaxT = roomRadiusAt(ang) * 1.15f
+        val innerMaxT = if (largeHall) min(roomRadiusAt(ang), 15.6f) * 1.12f else outerMaxT
+        var closestT = Float.POSITIVE_INFINITY
         for (ti in 0 until probeTriCount) {
           val base = ti * 9
-          if (rayIntersectsTriangleHoriz(
-              roomCenter[0], probeY, roomCenter[2],
-              rdx, rdz,
-              probeTriangles[base], probeTriangles[base + 1], probeTriangles[base + 2],
-              probeTriangles[base + 3], probeTriangles[base + 4], probeTriangles[base + 5],
-              probeTriangles[base + 6], probeTriangles[base + 7], probeTriangles[base + 8],
-              0.4f, maxT,
-            )
-          ) {
-            hit = true
-            break
+          val tHit = rayIntersectsTriangleHorizT(
+            roomCenter[0], probeY, roomCenter[2],
+            rdx, rdz,
+            probeTriangles[base], probeTriangles[base + 1], probeTriangles[base + 2],
+            probeTriangles[base + 3], probeTriangles[base + 4], probeTriangles[base + 5],
+            probeTriangles[base + 6], probeTriangles[base + 7], probeTriangles[base + 8],
+            0.4f, outerMaxT,
+          )
+          if (tHit != null && tHit < closestT) {
+            closestT = tHit
           }
         }
-        wallOccupied[s] = hit
+        wallOccupied[s] = closestT <= outerMaxT
+        if (innerOccupied != null) {
+          innerOccupied[s] = closestT <= innerMaxT
+        }
       }
     }
 
-    // ALWAYS runs alongside Pass A so wide-open sky facades are discovered even alongside glazing.
-    if (wallOccupied.any { it }) {
+    fun collectOpenRuns(occupied: BooleanArray, placeRadiusCap: Float, minDistinctDist: Float) {
+      if (!occupied.any { it }) return
       val runs = mutableListOf<Pair<Int, Int>>() // (startSector, length)
       val visited = BooleanArray(sectorCount)
       for (start in 0 until sectorCount) {
-        if (wallOccupied[start] || visited[start]) continue
+        if (occupied[start] || visited[start]) continue
         val prev = (start - 1 + sectorCount) % sectorCount
-        if (!wallOccupied[prev]) continue
+        if (!occupied[prev]) continue
         var len = 0
-        while (len < sectorCount && !wallOccupied[(start + len) % sectorCount]) {
+        while (len < sectorCount && !occupied[(start + len) % sectorCount]) {
           visited[(start + len) % sectorCount] = true
           len++
         }
@@ -423,13 +429,15 @@ internal object InteriorWindowPortalDetector {
         val wz = sin(midAngle).toFloat()
         val inX = -wx
         val inZ = -wz
-        val duplicatesPassA = wallPortals.any { existing ->
-          existing.inwardNormal[0] * inX + existing.inwardNormal[2] * inZ > 0.72f
-        }
-        if (duplicatesPassA) continue
-        val rad = roomRadiusAt(midAngle) * 0.94f
+        val rad = min(roomRadiusAt(midAngle), placeRadiusCap) * 0.94f
         val px = roomCenter[0] + wx * rad
         val pz = roomCenter[2] + wz * rad
+        val duplicatesExisting = wallPortals.any { existing ->
+          val dot = existing.inwardNormal[0] * inX + existing.inwardNormal[2] * inZ
+          val sep = hypot((existing.center[0] - px).toDouble(), (existing.center[2] - pz).toDouble()).toFloat()
+          dot > 0.72f && sep < minDistinctDist
+        }
+        if (duplicatesExisting) continue
         val py = floorY + (ceilingY - floorY) * 0.54f
         val arcWidth = (len * sectorStep * rad).toFloat().coerceIn(1.8f, max(roomHalf[0], roomHalf[2]) * 1.9f)
         val openHeight = ((ceilingY - floorY) * 0.78f).coerceIn(1.5f, 3.6f)
@@ -445,6 +453,12 @@ internal object InteriorWindowPortalDetector {
           ),
         )
       }
+    }
+
+    // ALWAYS runs alongside Pass A so wide-open sky facades are discovered even alongside glazing.
+    collectOpenRuns(wallOccupied, placeRadiusCap = Float.POSITIVE_INFINITY, minDistinctDist = Float.POSITIVE_INFINITY)
+    if (innerOccupied != null) {
+      collectOpenRuns(innerOccupied, placeRadiusCap = 15.0f, minDistinctDist = 7.5f)
     }
 
     // Score each wall portal by exact 3D sky visibility (preferring actual wall/roof triangles
@@ -795,7 +809,7 @@ internal object InteriorWindowPortalDetector {
     return tMin
   }
 
-  private fun rayIntersectsTriangleHoriz(
+  private fun rayIntersectsTriangleHorizT(
     rox: Float, roy: Float, roz: Float,
     rdx: Float, rdz: Float,
     v0x: Float, v0y: Float, v0z: Float,
@@ -803,7 +817,7 @@ internal object InteriorWindowPortalDetector {
     v2x: Float, v2y: Float, v2z: Float,
     minT: Float,
     maxT: Float,
-  ): Boolean {
+  ): Float? {
     val e1x = v1x - v0x; val e1y = v1y - v0y; val e1z = v1z - v0z
     val e2x = v2x - v0x; val e2y = v2y - v0y; val e2z = v2z - v0z
     // rd = (rdx, 0, rdz), h = rd x e2
@@ -811,17 +825,17 @@ internal object InteriorWindowPortalDetector {
     val hy = rdz * e2x - rdx * e2z
     val hz = rdx * e2y
     val a = e1x * hx + e1y * hy + e1z * hz
-    if (abs(a) < 1e-6f) return false
+    if (abs(a) < 1e-6f) return null
     val f = 1f / a
     val sx = rox - v0x; val sy = roy - v0y; val sz = roz - v0z
     val u = f * (sx * hx + sy * hy + sz * hz)
-    if (u < 0f || u > 1f) return false
+    if (u < 0f || u > 1f) return null
     val qx = sy * e1z - sz * e1y
     val qy = sz * e1x - sx * e1z
     val qz = sx * e1y - sy * e1x
     val v = f * (rdx * qx + rdz * qz)
-    if (v < 0f || u + v > 1f) return false
+    if (v < 0f || u + v > 1f) return null
     val t = f * (e2x * qx + e2y * qy + e2z * qz)
-    return t in minT..maxT
+    return if (t in minT..maxT) t else null
   }
 }

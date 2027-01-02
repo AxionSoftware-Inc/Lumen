@@ -78,8 +78,9 @@ internal object VisualizationInteriorIbl {
           var r: Float
           var g: Float
           var b: Float
-          // High-contrast architectural reflection cubemap: calm walls and rich dark floors
-          // keep stone, brass, wood, and charcoal furniture crisp while luminous HDR windows reflect cleanly.
+          // Architectural reflection cubemap: retain floor/material contrast without
+          // starving enclosed wall corners of the soft bounced light they receive in
+          // a real room.
           when {
             y > 0.25f -> {
               val t = ((y - 0.25f) / 0.75f).coerceIn(0f, 1f)
@@ -89,14 +90,14 @@ internal object VisualizationInteriorIbl {
             }
             y < -0.18f -> {
               val t = ((-0.18f - y) / 0.82f).coerceIn(0f, 1f)
-              r = flR * 0.42f * (1.0f - t * 0.24f)
-              g = flG * 0.42f * (1.0f - t * 0.24f)
-              b = flB * 0.42f * (1.0f - t * 0.24f)
+              r = flR * 0.54f * (1.0f - t * 0.20f)
+              g = flG * 0.54f * (1.0f - t * 0.20f)
+              b = flB * 0.54f * (1.0f - t * 0.20f)
             }
             else -> {
               val sideVar = 0.90f + 0.10f * cos(sDot * 4f)
               val backBoost = 0.45f + 0.55f * ((wDot + 1f) * 0.5f)
-              val shade = (0.34f + 0.26f * backBoost) * sideVar
+              val shade = (0.40f + 0.22f * backBoost) * sideVar
               r = shade * (0.55f + 0.45f * wlR)
               g = shade * (0.55f + 0.45f * wlG)
               b = shade * (0.55f + 0.45f * wlB)

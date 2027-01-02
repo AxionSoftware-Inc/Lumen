@@ -91,6 +91,15 @@ internal class VisualizationShadowCache(
   private var cachedStaticBake: StaticBakeState? = null
   private var lastBakedKey: String = ""
   private var lastBakedTileKey: String = ""
+  private val bakedComposites = LinkedHashMap<String, CachedComposite>(6, 0.75f, true)
+
+  private class CachedComposite(
+    val captureRef: GeometryCapture,
+    val staticRef: StaticBakeState,
+    val floorData: ByteArray,
+    val nonZeroFloorPx: Int,
+    val atlasData: ByteArray?,
+  )
 
   val isInstalled: Boolean
     get() = entity != 0
@@ -98,9 +107,10 @@ internal class VisualizationShadowCache(
   /** Invalidates only the dynamic light composite (keeps static contact/ambient/tabletop masks). */
   fun invalidate() {
     lastBakedKey = ""
+    bakedComposites.clear()
   }
 
-  /** Invalidates both static geometry masks and dynamic composite (asset/material/clay change). */
+  /** Invalidates both static geometry masks and dynamic composite (asset/scene change). */
   fun invalidateGeometry() {
     bakeGeneration++
     pendingTask?.cancel(true)
@@ -108,6 +118,33 @@ internal class VisualizationShadowCache(
     cachedCapture = null
     cachedStaticBake = null
     lastBakedKey = ""
+    lastBakedTileKey = ""
+    bakedComposites.clear()
+  }
+
+  /** Temporarily removes GPU shadow overlays without permanently disposing the cache. */
+  fun deactivate() {
+    bakeGeneration++
+    pendingTask?.cancel(true)
+    pendingTask = null
+    handler.removeCallbacksAndMessages(null)
+    destroyFloorEntityOnly()
+    destroySurfaceEntityOnly()
+    lastBakedKey = ""
+    lastBakedTileKey = ""
+  }
+
+  private fun computeSceneScale(assetBounds: Box?, roomBounds: Box): Float {
+    val box = assetBounds ?: roomBounds
+    val half = box.halfExtent
+    val sx = half[0] * 2.0f
+    val sy = half[1] * 2.0f
+    val sz = half[2] * 2.0f
+    return when {
+      sx > 36.0f && sz > 36.0f && sy > 15.0f -> (min(sx, sz) / 14.0f).coerceIn(2.0f, 4.5f)
+      sy > 7.5f && min(sx, sz) > 20.0f -> (sy / 5.5f).coerceIn(1.0f, 10.0f)
+      else -> 1.0f
+    }
   }
 
   fun updateIfLightsChanged(
@@ -127,32 +164,89 @@ internal class VisualizationShadowCache(
     cachePolicy: ShadowSystemModule.ShadowCachePolicy,
     giPrimitivesFor: (Int) -> List<VisualizationGlbMaterials.Primitive>? = { null },
     focusCenter: FloatArray? = null,
+    clayMode: Boolean = false,
+    cameraFocusDistance: Double? = null,
   ) {
     if (disposed) return
     if (isExterior || !cachePolicy.enabled) {
-      if (isInstalled || cachedStaticBake != null) destroy()
+      if (isInstalled || surfaceEntity != 0 || pendingTask != null) deactivate()
       return
     }
+    val sceneScale = computeSceneScale(asset.filamentAsset.boundingBox, bounds)
     val tileSpanX = bounds.halfExtent[0] * 2f
     val tileSpanZ = bounds.halfExtent[2] * 2f
-    val tileKey = if (focusCenter != null && (tileSpanX > 18.5f || tileSpanZ > 18.5f)) {
-      "${(focusCenter[0] / 3.0f).roundToInt()}_${(focusCenter[2] / 3.0f).roundToInt()}"
+    val assetHalf = asset.filamentAsset.boundingBox.halfExtent
+    val largeAssetSpan = assetHalf[0] * 2f > 16.5f * sceneScale || assetHalf[2] * 2f > 16.5f * sceneScale
+    val useLocalTile = focusCenter != null && (
+      tileSpanX > 16.5f * sceneScale ||
+        tileSpanZ > 16.5f * sceneScale ||
+        largeAssetSpan ||
+        (cameraFocusDistance != null && cameraFocusDistance < 6.5 * sceneScale && max(tileSpanX, tileSpanZ) > 10.5f * sceneScale)
+      )
+    val tileHalf = if (useLocalTile) {
+      val baseHalf = ((cameraFocusDistance ?: 7.5) * 1.45).coerceIn(7.5, 11.5).toFloat()
+      val snapHalf = (baseHalf / 2.0f).roundToInt().coerceAtLeast(4) * 2.0f
+      snapHalf * sceneScale
     } else {
-      "full"
+      0f
+    }
+    val tileKey = if (useLocalTile && focusCenter != null) {
+      val step = 2.5f * sceneScale
+      val qx = (focusCenter[0] / step).roundToInt()
+      val qz = (focusCenter[2] / step).roundToInt()
+      "${qx}_${qz}_${tileHalf.roundToInt()}_${(sceneScale * 10).toInt()}"
+    } else {
+      "full_${(sceneScale * 10).toInt()}"
     }
     if (tileKey != lastBakedTileKey) {
       cachedCapture = null
       cachedStaticBake = null
+      bakedComposites.clear()
       lastBakedKey = ""
       lastBakedTileKey = tileKey
     }
-    val dirKey = "$tileKey|$lightKey|${cachePolicy.cacheKey()}|" +
+    val dirKey = "$tileKey|clay=$clayMode|$lightKey|${cachePolicy.cacheKey()}|" +
       "${(dominantLightDir[0] * 25).toInt()}_${(dominantLightDir[1] * 25).toInt()}_${(dominantLightDir[2] * 25).toInt()}|" +
       "${(sunStrength * 10).toInt()}_${(skyStrength * 10).toInt()}"
     if (dirKey == lastBakedKey && (isInstalled || pendingTask != null)) return
+
+    val cachedComp = bakedComposites[dirKey]
+    if (cachedComp != null && cachedComp.captureRef === cachedCapture && cachedComp.staticRef === cachedStaticBake) {
+      lastBakedKey = dirKey
+      pendingTask?.cancel(true)
+      pendingTask = null
+      val floorBuf = ByteBuffer.allocateDirect(cachedComp.floorData.size).order(ByteOrder.nativeOrder()).apply {
+        put(cachedComp.floorData); flip()
+      }
+      val atlasBuf = cachedComp.atlasData?.let { arr ->
+        ByteBuffer.allocateDirect(arr.size).order(ByteOrder.nativeOrder()).apply {
+          put(arr); flip()
+        }
+      }
+      applyUploadOnMainThread(
+        cachedComp.captureRef,
+        cachedComp.staticRef,
+        UploadPayload(floorBuf, cachedComp.nonZeroFloorPx, atlasBuf),
+      )
+      Log.i(
+        TAG,
+        "ShadowCache hit (clay=$clayMode, tile=$tileKey, nonZeroPx=${cachedComp.nonZeroFloorPx}, tables=${cachedComp.staticRef.elevatedSurfaces.size})",
+      )
+      onCacheReady()
+      return
+    }
     lastBakedKey = dirKey
 
-    val capture = cachedCapture ?: captureGeometry(asset, materialsLayout, bounds, floorY, giPrimitivesFor, focusCenter).also {
+    val capture = cachedCapture ?: captureGeometry(
+      asset = asset,
+      materialsLayout = materialsLayout,
+      bounds = bounds,
+      floorY = floorY,
+      giPrimitivesFor = giPrimitivesFor,
+      focusCenter = if (useLocalTile) focusCenter else null,
+      tileHalfOverride = tileHalf,
+      sceneScale = sceneScale,
+    ).also {
       cachedCapture = it
     }
     val existingStatic = cachedStaticBake
@@ -182,16 +276,37 @@ internal class VisualizationShadowCache(
         policy = cachePolicy,
         isCancelled = isCancelled,
       ) ?: return@submit
+      val floorCopy = ByteArray(upload.floorBytes.remaining()).also {
+        val dup = upload.floorBytes.duplicate()
+        dup.get(it)
+      }
+      val atlasCopy = upload.atlasBytes?.let { buf ->
+        ByteArray(buf.remaining()).also {
+          val dup = buf.duplicate()
+          dup.get(it)
+        }
+      }
       val dynMs = (System.nanoTime() - tDyn) / 1_000_000L
       val totalMs = (System.nanoTime() - t0) / 1_000_000L
 
       handler.post {
         if (disposed || gen != bakeGeneration) return@post
         cachedStaticBake = staticState
+        bakedComposites[dirKey] = CachedComposite(
+          captureRef = capture,
+          staticRef = staticState,
+          floorData = floorCopy,
+          nonZeroFloorPx = upload.nonZeroFloorPx,
+          atlasData = atlasCopy,
+        )
+        while (bakedComposites.size > 4) {
+          val oldest = bakedComposites.keys.firstOrNull() ?: break
+          bakedComposites.remove(oldest)
+        }
         applyUploadOnMainThread(capture, staticState, upload)
         Log.i(
           TAG,
-          "ShadowCache baked async (${if (existingStatic == null) "static=${staticMs}ms + " else "static=cached, "}" +
+          "ShadowCache baked async (clay=$clayMode, tile=$tileKey, ${if (existingStatic == null) "static=${staticMs}ms + " else "static=cached, "}" +
             "dyn=${dynMs}ms, total=${totalMs}ms, nonZeroPx=${upload.nonZeroFloorPx}, tables=${staticState.elevatedSurfaces.size})",
         )
         onCacheReady()
@@ -249,6 +364,7 @@ internal class VisualizationShadowCache(
     val maxZ: Float,
     val spanX: Float,
     val spanZ: Float,
+    val sceneScale: Float,
     val floorLayoutKey: String,
   )
 
@@ -289,12 +405,14 @@ internal class VisualizationShadowCache(
     floorY: Float,
     giPrimitivesFor: (Int) -> List<VisualizationGlbMaterials.Primitive>? = { null },
     focusCenter: FloatArray? = null,
+    tileHalfOverride: Float = 0f,
+    sceneScale: Float = computeSceneScale(asset.filamentAsset.boundingBox, bounds),
   ): GeometryCapture {
     val fullHalf = bounds.halfExtent
     val fullCenter = bounds.center
     val fullSpanX = fullHalf[0] * 2.0f
     val fullSpanZ = fullHalf[2] * 2.0f
-    val useLocalTile = focusCenter != null && (fullSpanX > 18.5f || fullSpanZ > 18.5f)
+    val useLocalTile = focusCenter != null && (tileHalfOverride > 0f || fullSpanX > 16.5f * sceneScale || fullSpanZ > 16.5f * sceneScale)
     val minX: Float
     val maxX: Float
     val minZ: Float
@@ -302,9 +420,10 @@ internal class VisualizationShadowCache(
     val center: FloatArray
     val half: FloatArray
     if (useLocalTile && focusCenter != null) {
-      val qx = (focusCenter[0] / 3.0f).roundToInt() * 3.0f
-      val qz = (focusCenter[2] / 3.0f).roundToInt() * 3.0f
-      val tileHalf = 9.0f
+      val step = 2.5f * sceneScale
+      val qx = (focusCenter[0] / step).roundToInt() * step
+      val qz = (focusCenter[2] / step).roundToInt() * step
+      val tileHalf = if (tileHalfOverride > 0f) tileHalfOverride else 9.0f * sceneScale
       minX = qx - tileHalf
       maxX = qx + tileHalf
       minZ = qz - tileHalf
@@ -314,14 +433,14 @@ internal class VisualizationShadowCache(
     } else {
       half = fullHalf.clone()
       center = fullCenter.clone()
-      val maxXZ = max(half[0], half[2]).coerceAtLeast(1.0f)
-      val pad = (maxXZ * 0.08f).coerceIn(0.3f, 1.0f)
+      val maxXZ = max(half[0], half[2]).coerceAtLeast(1.0f * sceneScale)
+      val pad = (maxXZ * 0.08f).coerceIn(0.3f * sceneScale, 1.0f * sceneScale)
       minX = center[0] - half[0] - pad
       maxX = center[0] + half[0] + pad
       minZ = center[2] - half[2] - pad
       maxZ = center[2] + half[2] + pad
     }
-    val groundY = floorY + 0.008f
+    val groundY = floorY + (0.008f * sceneScale).coerceIn(0.008f, 0.045f)
     val spanX = (maxX - minX).coerceAtLeast(0.1f)
     val spanZ = (maxZ - minZ).coerceAtLeast(0.1f)
 
@@ -436,6 +555,7 @@ internal class VisualizationShadowCache(
       rugEntitySet = rugBoxes.mapTo(HashSet(rugBoxes.size)) { it.entity },
       center = center, half = half, floorY = floorY, groundY = groundY,
       minX = minX, maxX = maxX, minZ = minZ, maxZ = maxZ, spanX = spanX, spanZ = spanZ,
+      sceneScale = sceneScale,
       floorLayoutKey = floorKey,
     )
   }
@@ -450,7 +570,8 @@ internal class VisualizationShadowCache(
     fun toGridX(wx: Float): Float = ShadowCacheRasterizer.toGridCoord(wx, capture.minX, capture.spanX, texSize)
     fun toGridZ(wz: Float): Float = ShadowCacheRasterizer.toGridCoord(wz, capture.minZ, capture.spanZ, texSize)
 
-    val roomH = (capture.half[1] * 2.0f).coerceAtLeast(2.4f)
+    val s = capture.sceneScale
+    val roomH = max(capture.half[1] * 2.0f, 3.2f * s)
     val layout = capture.layout
 
     for (snap in capture.snapshots) {
@@ -461,9 +582,9 @@ internal class VisualizationShadowCache(
       if (snap.entity in capture.rugEntitySet) continue
 
       val localGroundY = localGroundYFor(snap, capture)
-      if (!shouldCastOntoFloor(snap, localGroundY, capture.half)) continue
+      if (!shouldCastOntoFloor(snap, localGroundY, capture.half, s)) continue
 
-      val wallBaseOnly = isWallBaseOnly(snap, roomH, capture.spanX, capture.spanZ)
+      val wallBaseOnly = isWallBaseOnly(snap, roomH, capture.spanX, capture.spanZ, s)
       val isConsolidatedBucket = eName.contains("lumen") || eName.contains("unified") ||
         eName.contains("atlas") || eName.contains("merged") || eName.contains("batch")
       val xf = snap.xform
@@ -484,7 +605,7 @@ internal class VisualizationShadowCache(
             val wcy = xf[1] * cx + xf[5] * cy + xf[9] * cz + xf[13]
             val wcz = xf[2] * cx + xf[6] * cy + xf[10] * cz + xf[14]
             val maxY = max(way, max(wby, wcy))
-            if (maxY <= localGroundY + 0.008f) return@forEachShadowTriangle
+            if (maxY <= localGroundY + 0.008f * s) return@forEachShadowTriangle
             val lowY = min(way, min(wby, wcy))
 
             // In consolidated GLB buckets, walls and furniture share one renderable; filter per-triangle
@@ -496,8 +617,8 @@ internal class VisualizationShadowCache(
               val vx = wcx - wax; val vy = wcy - way; val vz = wcz - waz
               val crx = uy * vz - uz * vy; val cry = uz * vx - ux * vz; val crz = ux * vy - uy * vx
               val len = sqrt(crx * crx + cry * cry + crz * crz).coerceAtLeast(1e-5f)
-              val isFlatFloorPiece = abs(cry) / len >= 0.85f && maxY <= localGroundY + 0.025f
-              val isCeilingOrUpperWall = lowY > localGroundY + 1.85f ||
+              val isFlatFloorPiece = abs(cry) / len >= 0.85f && maxY <= localGroundY + 0.025f * s
+              val isCeilingOrUpperWall = lowY > localGroundY + 1.85f * s ||
                 (maxY > localGroundY + roomH * 0.68f && abs(cry) / len < 0.35f)
               isFlatFloorPiece || isCeilingOrUpperWall
             } else {
@@ -505,19 +626,19 @@ internal class VisualizationShadowCache(
             }
 
             if (triWallOnly) {
-              if (lowY <= localGroundY + 0.35f && maxY > localGroundY + 0.025f) {
+              if (lowY <= localGroundY + 0.35f * s && maxY > localGroundY + 0.025f * s) {
                 val gx0 = toGridX(wax); val gz0 = toGridZ(waz)
                 val gx1 = toGridX(wbx); val gz1 = toGridZ(wbz)
                 val gx2 = toGridX(wcx); val gz2 = toGridZ(wcz)
-                if (way <= localGroundY + 0.25f && wby <= localGroundY + 0.25f) {
+                if (way <= localGroundY + 0.25f * s && wby <= localGroundY + 0.25f * s) {
                   ShadowCacheRasterizer.rasterEdgeSegment(contactGrid, texSize, gx0, gz0, gx1, gz1, 0.62f)
                   ShadowCacheRasterizer.rasterEdgeSegment(ambientGrid, texSize, gx0, gz0, gx1, gz1, 0.56f)
                 }
-                if (wby <= localGroundY + 0.25f && wcy <= localGroundY + 0.25f) {
+                if (wby <= localGroundY + 0.25f * s && wcy <= localGroundY + 0.25f * s) {
                   ShadowCacheRasterizer.rasterEdgeSegment(contactGrid, texSize, gx1, gz1, gx2, gz2, 0.62f)
                   ShadowCacheRasterizer.rasterEdgeSegment(ambientGrid, texSize, gx1, gz1, gx2, gz2, 0.56f)
                 }
-                if (wcy <= localGroundY + 0.25f && way <= localGroundY + 0.25f) {
+                if (wcy <= localGroundY + 0.25f * s && way <= localGroundY + 0.25f * s) {
                   ShadowCacheRasterizer.rasterEdgeSegment(contactGrid, texSize, gx2, gz2, gx0, gz0, 0.62f)
                   ShadowCacheRasterizer.rasterEdgeSegment(ambientGrid, texSize, gx2, gz2, gx0, gz0, 0.56f)
                 }
@@ -525,7 +646,7 @@ internal class VisualizationShadowCache(
               return@forEachShadowTriangle
             }
 
-            if (lowY <= localGroundY + 0.18f) {
+            if (lowY <= localGroundY + 0.18f * s) {
               ShadowCacheRasterizer.rasterTriangle(
                 contactGrid, texSize,
                 toGridX(wax), toGridZ(waz), toGridX(wbx), toGridZ(wbz), toGridX(wcx), toGridZ(wcz), 0.86f,
@@ -533,8 +654,8 @@ internal class VisualizationShadowCache(
             }
 
             val avgY = (way + wby + wcy) / 3f
-            val h = (avgY - localGroundY).coerceAtLeast(0f)
-            if (isConsolidatedBucket || snap.wMinY <= localGroundY + 1.15f) {
+            val h = (avgY - localGroundY).coerceAtLeast(0f) / s
+            if (isConsolidatedBucket || snap.wMinY <= localGroundY + 1.15f * s) {
               if (h in 0.03f..0.42f) {
                 ShadowCacheRasterizer.rasterTriangle(
                   ambientGrid, texSize,
@@ -570,7 +691,7 @@ internal class VisualizationShadowCache(
         val gcz = (gz0 + gz1) * 0.5f
         val rxHalf = ((gx1 - gx0) * 0.5f).coerceAtLeast(1.0f)
         val rzHalf = ((gz1 - gz0) * 0.5f).coerceAtLeast(1.0f)
-        if (snap.wMinY <= localGroundY + 0.18f) {
+        if (snap.wMinY <= localGroundY + 0.18f * s) {
           for (pz in gz0..gz1) {
             val rz = (pz - gcz) / rzHalf
             val row = pz * texSize
@@ -806,7 +927,8 @@ internal class VisualizationShadowCache(
     fun toDirX(wx: Float): Float = ShadowCacheRasterizer.toGridCoord(wx, capture.minX, capture.spanX, dirSize)
     fun toDirZ(wz: Float): Float = ShadowCacheRasterizer.toGridCoord(wz, capture.minZ, capture.spanZ, dirSize)
 
-    val roomH = (capture.half[1] * 2.0f).coerceAtLeast(2.4f)
+    val s = capture.sceneScale
+    val roomH = max(capture.half[1] * 2.0f, 3.2f * s)
     val layout = capture.layout
 
     for (snap in capture.snapshots) {
@@ -817,8 +939,8 @@ internal class VisualizationShadowCache(
       if (snap.entity in capture.rugEntitySet) continue
 
       val localGroundY = localGroundYFor(snap, capture)
-      if (!shouldCastOntoFloor(snap, localGroundY, capture.half)) continue
-      if (isWallBaseOnly(snap, roomH, capture.spanX, capture.spanZ)) continue
+      if (!shouldCastOntoFloor(snap, localGroundY, capture.half, s)) continue
+      if (isWallBaseOnly(snap, roomH, capture.spanX, capture.spanZ, s)) continue
 
       val xf = snap.xform
       var usedTriangles = false
@@ -836,43 +958,44 @@ internal class VisualizationShadowCache(
             val wcx = xf[0] * cx + xf[4] * cy + xf[8] * cz + xf[12]
             val wcy = xf[1] * cx + xf[5] * cy + xf[9] * cz + xf[13]
             val wcz = xf[2] * cx + xf[6] * cy + xf[10] * cz + xf[14]
-            if (max(way, max(wby, wcy)) <= localGroundY + 0.008f) return@forEachShadowTriangle
+            if (max(way, max(wby, wcy)) <= localGroundY + 0.008f * s) return@forEachShadowTriangle
             val avgX = (wax + wbx + wcx) / 3f
             val avgY = (way + wby + wcy) / 3f
             val avgZ = (waz + wbz + wcz) / 3f
-            val h = (avgY - localGroundY).coerceAtLeast(0f)
+            val rawH = (avgY - localGroundY).coerceAtLeast(0f)
+            val hNorm = rawH / s
 
-            if (h in 0.06f..1.05f) {
-              val offX = projX * h * 0.85f
-              val offZ = projZ * h * 0.85f
+            if (hNorm in 0.06f..1.05f) {
+              val offX = projX * rawH * 0.85f
+              val offZ = projZ * rawH * 0.85f
               ShadowCacheRasterizer.rasterTriangle(
                 midGrid, dirSize,
                 toDirX(wax + offX), toDirZ(waz + offZ),
                 toDirX(wbx + offX), toDirZ(wbz + offZ),
                 toDirX(wcx + offX), toDirZ(wcz + offZ),
-                (1f - h / 1.25f).coerceIn(0.42f, 1.0f) * 0.60f,
+                (1f - hNorm / 1.25f).coerceIn(0.42f, 1.0f) * 0.60f,
                 maxBoxPixels = 7000,
               )
             }
-            if (h in 0.65f..2.50f) {
-              val offX = projX * h * 1.02f
-              val offZ = projZ * h * 1.02f
+            if (hNorm in 0.65f..2.50f) {
+              val offX = projX * rawH * 1.02f
+              val offZ = projZ * rawH * 1.02f
               ShadowCacheRasterizer.rasterTriangle(
                 farGrid, dirSize,
                 toDirX(wax + offX), toDirZ(waz + offZ),
                 toDirX(wbx + offX), toDirZ(wbz + offZ),
                 toDirX(wcx + offX), toDirZ(wcz + offZ),
-                (1f - (h - 0.65f) / 2.35f).coerceIn(0.36f, 1.0f) * 0.44f,
+                (1f - (hNorm - 0.65f) / 2.35f).coerceIn(0.36f, 1.0f) * 0.44f,
                 maxBoxPixels = 7000,
               )
             }
-            if (h in 0.05f..2.00f) {
-              val isFarPortalBand = h >= 0.55f
-              val hFalloff = (1f - h / 2.25f).coerceIn(0.26f, 1.0f)
+            if (hNorm in 0.05f..2.00f) {
+              val isFarPortalBand = hNorm >= 0.55f
+              val hFalloff = (1f - hNorm / 2.25f).coerceIn(0.26f, 1.0f)
               val targetGrid = if (isFarPortalBand) portalFarGrid else portalGrid
               for (src in secondaryDirs) {
-                val offX = src.projX * h * 0.90f
-                val offZ = src.projZ * h * 0.90f
+                val offX = src.projX * rawH * 0.90f
+                val offZ = src.projZ * rawH * 0.90f
                 ShadowCacheRasterizer.rasterTriangle(
                   targetGrid, dirSize,
                   toDirX(wax + offX), toDirZ(waz + offZ),
@@ -883,9 +1006,9 @@ internal class VisualizationShadowCache(
                 )
               }
               for (fix in radialFixtures) {
-                val dy = (fix.originY - avgY).coerceAtLeast(0.45f)
-                val offX = (((avgX - fix.originX) / dy) * h).coerceIn(-1.4f * h, 1.4f * h)
-                val offZ = (((avgZ - fix.originZ) / dy) * h).coerceIn(-1.4f * h, 1.4f * h)
+                val dy = (fix.originY - avgY).coerceAtLeast(0.45f * s)
+                val offX = (((avgX - fix.originX) / dy) * rawH).coerceIn(-1.4f * rawH, 1.4f * rawH)
+                val offZ = (((avgZ - fix.originZ) / dy) * rawH).coerceIn(-1.4f * rawH, 1.4f * rawH)
                 ShadowCacheRasterizer.rasterTriangle(
                   targetGrid, dirSize,
                   toDirX(wax + offX), toDirZ(waz + offZ),
@@ -901,8 +1024,8 @@ internal class VisualizationShadowCache(
       }
 
       if (!usedTriangles) {
-        val boxH = ((snap.wMinY + snap.wMaxY) * 0.5f - localGroundY).coerceIn(0.10f, 2.2f)
-        if (snap.wMinY <= localGroundY + 1.05f) {
+        val boxH = ((snap.wMinY + snap.wMaxY) * 0.5f - localGroundY).coerceIn(0.10f * s, 2.2f * s)
+        if (snap.wMinY <= localGroundY + 1.05f * s) {
           val ox0 = toDirX(snap.wMinX + projX * boxH * 0.85f).toInt().coerceIn(0, dirSize - 1)
           val ox1 = toDirX(snap.wMaxX + projX * boxH * 0.85f).toInt().coerceIn(0, dirSize - 1)
           val oz0 = toDirZ(snap.wMinZ + projZ * boxH * 0.85f).toInt().coerceIn(0, dirSize - 1)
@@ -949,8 +1072,8 @@ internal class VisualizationShadowCache(
     val dirTmp = FloatArray(dirSize * dirSize)
     ShadowCacheRasterizer.dilateSquare(midGrid, dirTmp, dirSize, radius = 1)
     ShadowCacheRasterizer.dilateSquare(farGrid, dirTmp, dirSize, radius = 1)
-    ShadowCacheRasterizer.blurSquare(midGrid, dirTmp, dirSize, radius = 1, passes = 2)
-    ShadowCacheRasterizer.blurSquare(farGrid, dirTmp, dirSize, radius = 3, passes = 2)
+    ShadowCacheRasterizer.blurSquare(midGrid, dirTmp, dirSize, radius = 2, passes = 2)
+    ShadowCacheRasterizer.blurSquare(farGrid, dirTmp, dirSize, radius = 4, passes = 2)
     ShadowCacheRasterizer.blurSquare(portalGrid, dirTmp, dirSize, radius = 2, passes = 2)
     ShadowCacheRasterizer.blurSquare(portalFarGrid, dirTmp, dirSize, radius = 6, passes = 2)
 
@@ -960,10 +1083,12 @@ internal class VisualizationShadowCache(
     val portalWeight = policy.portalWeight
 
     val isAmbientOnly = policy.directionalMidWeight <= 0.01f && policy.directionalFarWeight <= 0.01f
-    val maxAlpha = if (isAmbientOnly) 0.56f else 0.74f
-    val shadowR = if (isAmbientOnly) 12.toByte() else 0.toByte()
-    val shadowG = if (isAmbientOnly) 14.toByte() else 0.toByte()
-    val shadowB = if (isAmbientOnly) 18.toByte() else 0.toByte()
+    val maxAlpha = if (isAmbientOnly) 0.56f else 0.76f
+    // Use pure black (0, 0, 0) under premultiplied BlendingMode.TRANSPARENT so alpha==0 pixels
+    // never emit an un-premultiplied pale gray haze across sunlit floors.
+    val shadowR = 0.toByte()
+    val shadowG = 0.toByte()
+    val shadowB = 0.toByte()
 
     val texSize = FLOOR_TEX_SIZE
     val floorBytes = ByteBuffer.allocateDirect(texSize * texSize * 4).order(ByteOrder.nativeOrder())
@@ -1231,16 +1356,28 @@ internal class VisualizationShadowCache(
     return bestQuadY?.let { it - 0.004f } ?: capture.groundY
   }
 
-  private fun shouldCastOntoFloor(snap: EntitySnapshot, localGroundY: Float, half: FloatArray): Boolean {
-    if (snap.wMaxY <= localGroundY + 0.02f) return false
-    if (snap.wMinY <= localGroundY + 0.05f && (snap.wMaxY - snap.wMinY) < half[1] * 0.08f) return false
-    if (snap.wMinY > localGroundY + half[1] * 1.65f) return false
+  private fun shouldCastOntoFloor(
+    snap: EntitySnapshot,
+    localGroundY: Float,
+    half: FloatArray,
+    sceneScale: Float = 1.0f,
+  ): Boolean {
+    val effectiveHalfY = max(half[1], 2.8f * sceneScale)
+    if (snap.wMaxY <= localGroundY + 0.02f * sceneScale) return false
+    if (snap.wMinY <= localGroundY + 0.05f * sceneScale && (snap.wMaxY - snap.wMinY) < effectiveHalfY * 0.08f) return false
+    if (snap.wMinY > localGroundY + effectiveHalfY * 1.65f) return false
     return true
   }
 
-  private fun isWallBaseOnly(snap: EntitySnapshot, roomH: Float, spanX: Float, spanZ: Float): Boolean {
+  private fun isWallBaseOnly(
+    snap: EntitySnapshot,
+    roomH: Float,
+    spanX: Float,
+    spanZ: Float,
+    sceneScale: Float = 1.0f,
+  ): Boolean {
     val isGiantShell = (snap.wMaxX - snap.wMinX) > spanX * 0.72f && (snap.wMaxZ - snap.wMinZ) > spanZ * 0.72f
-    val wallMinLen = max(3.5f, max(spanX, spanZ) * 0.32f)
+    val wallMinLen = max(3.5f * sceneScale, max(spanX, spanZ) * 0.32f)
     val isLongPerimeterWall = (snap.wMaxY - snap.wMinY) > roomH * 0.78f &&
       max(snap.wMaxX - snap.wMinX, snap.wMaxZ - snap.wMinZ) > wallMinLen
     return isGiantShell || isLongPerimeterWall
@@ -1250,9 +1387,10 @@ internal class VisualizationShadowCache(
     layout: VisualizationGlbMaterials,
     capture: GeometryCapture,
   ): List<SurfaceCandidate> {
-    val minYAllowed = capture.floorY + 0.34f
-    val maxYAllowed = capture.floorY + 1.38f
-    val binSize = 0.03f
+    val s = capture.sceneScale
+    val minYAllowed = capture.floorY + 0.34f * s
+    val maxYAllowed = capture.floorY + 1.38f * s
+    val binSize = 0.03f * s
     val binCount = ((maxYAllowed - minYAllowed) / binSize).toInt() + 1
 
     data class BinStats(
@@ -1397,7 +1535,6 @@ internal class VisualizationShadowCache(
     indexBuffer?.let(engine::destroyIndexBuffer); indexBuffer = null
     shadowTexture?.let(engine::destroyTexture); shadowTexture = null
     floorLayoutKey = ""
-    lastBakedTileKey = ""
   }
 
   private fun destroySurfaceEntityOnly() {
@@ -1421,11 +1558,13 @@ internal class VisualizationShadowCache(
     handler.removeCallbacksAndMessages(null)
     cachedCapture = null
     cachedStaticBake = null
+    bakedComposites.clear()
     destroyFloorEntityOnly()
     destroySurfaceEntityOnly()
     materialInstance?.let(engine::destroyMaterialInstance); materialInstance = null
     surfaceMaterialInstance?.let(engine::destroyMaterialInstance); surfaceMaterialInstance = null
     material?.let(engine::destroyMaterial); material = null
     lastBakedKey = ""
+    lastBakedTileKey = ""
   }
 }

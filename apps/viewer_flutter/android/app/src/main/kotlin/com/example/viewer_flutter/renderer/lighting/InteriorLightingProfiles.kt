@@ -99,9 +99,9 @@ internal object InteriorLightingProfiles {
 
       val skyGain = if (req.preset == "studio") 1.0f else (0.06f + 0.94f * req.outdoorLight) * (1f - 0.20f * req.cloudCover)
       val baseWin = when (req.preset) {
-        "golden" -> 65000f
-        "studio" -> 105000f
-        else -> 85000f
+        "golden" -> 42000f
+        "studio" -> 64000f
+        else -> 56000f
       }
       val winR = when (req.preset) {
         "golden" -> 0.62f
@@ -127,7 +127,7 @@ internal object InteriorLightingProfiles {
         wingColorR = if (req.preset == "golden") 0.74f else 0.86f,
         wingColorG = if (req.preset == "golden") 0.80f else 0.93f,
         wingColorB = 1.0f,
-        keyBounceScale = (0.72f - 0.30f * activeSunCov).coerceAtLeast(0.32f),
+        keyBounceScale = (0.42f - 0.20f * activeSunCov).coerceAtLeast(0.18f),
         bounceFillR = if (req.preset == "golden") 1.0f else 0.98f,
         bounceFillG = bounceG,
         bounceFillB = bounceB,
@@ -143,7 +143,7 @@ internal object InteriorLightingProfiles {
           centerIntensity = (340f + 1100f * activeSunCov),
           floorIntensity = (400f + 2400f * activeSunCov),
           wallIntensity = if (activeSunCov > 0.08f) 1150f * activeSunCov else 0f,
-          portalTotalIntensity = 9500f * portalAtten,
+          portalTotalIntensity = 3200f * portalAtten,
           portalColorR = 1.0f - 0.24f * activeSunCov,
           portalColorG = 0.84f - 0.04f * activeSunCov,
           portalColorB = 0.62f + 0.34f * activeSunCov,
@@ -160,7 +160,7 @@ internal object InteriorLightingProfiles {
           centerIntensity = (380f + 780f * activeSunCov),
           floorIntensity = (440f + 1550f * activeSunCov),
           wallIntensity = if (activeSunCov > 0.08f) 780f * activeSunCov else 0f,
-          portalTotalIntensity = 11500f * portalAtten,
+          portalTotalIntensity = 3600f * portalAtten,
           portalColorR = 0.96f - 0.12f * activeSunCov,
           portalColorG = 0.98f - 0.04f * activeSunCov,
           portalColorB = 1.0f,
@@ -179,7 +179,7 @@ internal object InteriorLightingProfiles {
             centerIntensity = (350f + 980f * activeSunCov) * gain,
             floorIntensity = (410f + 2150f * activeSunCov) * gain,
             wallIntensity = if (activeSunCov > 0.08f) 980f * activeSunCov * gain else 0f,
-            portalTotalIntensity = 10500f * (0.76f + 0.34f * daylight) * portalAtten,
+            portalTotalIntensity = 3400f * (0.76f + 0.34f * daylight) * portalAtten,
             portalColorR = 0.92f - 0.14f * activeSunCov,
             portalColorG = 0.96f - 0.04f * activeSunCov,
             portalColorB = 1.0f,
@@ -199,7 +199,7 @@ internal object InteriorLightingProfiles {
         environmentScale = envScale,
         effectiveIblIntensity = ibl,
         sunlightAdaptation = sunlightAdaptation,
-        aoIntensity = 0.78f,
+        aoIntensity = 0.80f,
         sunDirectScale = req.shadowPlan.sunInteriorDirectScale * sunBoost,
         sunColorR = sunR,
         sunColorG = sunG,
@@ -221,17 +221,17 @@ internal object InteriorLightingProfiles {
     override fun resolveFrame(req: InteriorProfileRequest): ResolvedInteriorLightingFrame {
       val openRatio = computeOpenRatio(req.portals, req.roomFootprintArea)
       val envScale = envScaleForPreset(req.preset, openRatio)
-      val ibl = req.rawIbl * envScale * req.hdriExposure
+      val ibl = req.rawIbl * envScale * req.hdriExposure * 0.70f
       val skyGain = if (req.preset == "studio") 1.0f else (0.06f + 0.94f * req.outdoorLight) * (1f - 0.20f * req.cloudCover)
       val daylight = ((req.altitudeDegrees + 4.0) / 28.0).coerceIn(0.0, 1.0).toFloat()
 
       val (baseWinInt, wR, wG, wB) = when (req.preset) {
-        "golden" -> floatArrayOf(880000f * skyGain.coerceAtLeast(0.72f), 0.98f, 0.89f, 0.78f)
-        "studio" -> floatArrayOf(1180000f, 0.96f, 0.98f, 1.00f)
-        else -> floatArrayOf(1120000f * skyGain.coerceAtLeast(0.78f), 0.94f, 0.97f, 1.00f)
+        "golden" -> floatArrayOf(1150000f * skyGain.coerceAtLeast(0.72f), 0.98f, 0.89f, 0.78f)
+        "studio" -> floatArrayOf(1480000f, 0.96f, 0.98f, 1.00f)
+        else -> floatArrayOf(1420000f * skyGain.coerceAtLeast(0.78f), 0.94f, 0.97f, 1.00f)
       }
-      // Keep directional sky portal key contrast consistent against ambient IBL regardless of
-      // glass wall openRatio or HDRI brightness so heavily glazed rooms still cast soft shadows.
+      // Keep directional sky portal key contrast dominant over ambient IBL while eliminating
+      // shadowless fill wash so 1024px DPCF portal shadows read crisply on floors and walls.
       val iblContrastScale = (ibl / 4500f).toDouble().pow(0.72).toFloat().coerceIn(0.84f, 1.58f)
       val winInt = baseWinInt * iblContrastScale
       val winCmd = WindowPortalRigCommand(
@@ -245,7 +245,7 @@ internal object InteriorLightingProfiles {
         wingColorR = if (req.preset == "golden") 0.88f else 0.90f,
         wingColorG = if (req.preset == "golden") 0.84f else 0.95f,
         wingColorB = 1.0f,
-        keyBounceScale = 0.56f,
+        keyBounceScale = 0.22f,
         bounceFillR = if (req.preset == "golden") 1.0f else 0.98f,
         bounceFillG = if (req.preset == "golden") 0.91f else 0.99f,
         bounceFillB = if (req.preset == "golden") 0.80f else 1.0f,
@@ -257,10 +257,10 @@ internal object InteriorLightingProfiles {
       val bounceCmd = when (req.preset) {
         "golden" -> BounceRigCommand(
           neutralMixWithWhite = 0.50f,
-          centerIntensity = 340f,
-          floorIntensity = 250f,
+          centerIntensity = 200f,
+          floorIntensity = 140f,
           wallIntensity = 0f,
-          portalTotalIntensity = 2000f,
+          portalTotalIntensity = 320f,
           portalColorR = 0.98f,
           portalColorG = 0.90f,
           portalColorB = 0.80f,
@@ -274,10 +274,10 @@ internal object InteriorLightingProfiles {
         )
         "studio" -> BounceRigCommand(
           neutralMixWithWhite = 0.62f,
-          centerIntensity = 440f,
-          floorIntensity = 310f,
+          centerIntensity = 240f,
+          floorIntensity = 170f,
           wallIntensity = 0f,
-          portalTotalIntensity = 2600f,
+          portalTotalIntensity = 380f,
           portalColorR = 0.96f,
           portalColorG = 0.98f,
           portalColorB = 1.0f,
@@ -291,10 +291,10 @@ internal object InteriorLightingProfiles {
         )
         else -> BounceRigCommand(
           neutralMixWithWhite = 0.58f,
-          centerIntensity = 420f * dayGain,
-          floorIntensity = 300f * dayGain,
+          centerIntensity = 220f * dayGain,
+          floorIntensity = 150f * dayGain,
           wallIntensity = 0f,
-          portalTotalIntensity = 2400f * (0.80f + 0.28f * daylight),
+          portalTotalIntensity = 360f * (0.80f + 0.28f * daylight),
           portalColorR = 0.94f,
           portalColorG = 0.97f,
           portalColorB = 1.0f,
@@ -313,7 +313,7 @@ internal object InteriorLightingProfiles {
         environmentScale = envScale,
         effectiveIblIntensity = ibl,
         sunlightAdaptation = 1.0f,
-        aoIntensity = 1.32f,
+        aoIntensity = 0.82f,
         sunDirectScale = 0f,
         sunColorR = req.sunRgb[0],
         sunColorG = req.sunRgb[1],
@@ -391,7 +391,7 @@ internal object InteriorLightingProfiles {
         environmentScale = envScale,
         effectiveIblIntensity = ibl,
         sunlightAdaptation = 1.0f,
-        aoIntensity = 1.15f,
+        aoIntensity = 0.78f,
         sunDirectScale = 0f,
         sunColorR = req.sunRgb[0],
         sunColorG = req.sunRgb[1],

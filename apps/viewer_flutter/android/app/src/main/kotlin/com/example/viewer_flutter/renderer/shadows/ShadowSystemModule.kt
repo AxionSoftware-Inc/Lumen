@@ -11,6 +11,7 @@ import com.google.android.filament.LightManager
 import com.google.android.filament.Scene
 import com.google.android.filament.View
 import kotlin.math.max
+import kotlin.math.min
 
 /**
  * Standalone Unified Shadow System Module for Lumen.
@@ -115,6 +116,8 @@ internal class ShadowSystemModule(
     cachePolicy: ShadowCachePolicy = defaultInteriorCachePolicy(sunEnters = false, lowLight = false),
     giPrimitivesFor: (Int) -> List<VisualizationGlbMaterials.Primitive>? = { null },
     focusCenter: FloatArray? = null,
+    clayMode: Boolean = false,
+    cameraFocusDistance: Double? = null,
   ) {
     runCatching {
       shadowCache.updateIfLightsChanged(
@@ -134,6 +137,8 @@ internal class ShadowSystemModule(
         cachePolicy = cachePolicy,
         giPrimitivesFor = giPrimitivesFor,
         focusCenter = focusCenter,
+        clayMode = clayMode,
+        cameraFocusDistance = cameraFocusDistance,
       )
     }.onFailure {
       Log.w("LumenSample", "Shadow cache bake failed", it)
@@ -160,6 +165,7 @@ internal class ShadowSystemModule(
     val baseSceneDistance: Double = 10.0,
     val aoEnabled: Boolean = true,
     val sunReachesInterior: Boolean = true,
+    val clayMode: Boolean = false,
   )
 
   data class ShadowCachePolicy(
@@ -242,31 +248,22 @@ internal class ShadowSystemModule(
       val minUpComponent: Float,
     )
 
-    private fun defaultInteriorCachePolicy(sunEnters: Boolean, lowLight: Boolean): ShadowCachePolicy =
-      if (sunEnters) {
-        // Real-time 2-cascade DPCF sun shadow handles all interior sunlight geometry cleanly.
-        ShadowCachePolicy(
-          enabled = false,
-          contactWeight = 0f,
-          ambientWeight = 0f,
-          directionalMidWeight = 0f,
-          directionalFarWeight = 0f,
-          portalWeight = 0f,
-          portalSecondaryBlend = 0f,
-        )
-      } else {
-        // Sunless interiors layer soft 3D under-furniture ambient & contact GI occlusion (zero 2D
-        // directional stripes) beneath real-time 1024px DPCF window-portal sky shadows + GTAO/SSCT.
-        ShadowCachePolicy(
-          enabled = true,
-          contactWeight = if (lowLight) 0.84f else 0.78f,
-          ambientWeight = if (lowLight) 0.94f else 0.90f,
-          directionalMidWeight = 0f,
-          directionalFarWeight = 0f,
-          portalWeight = 0.16f,
-          portalSecondaryBlend = 0f,
-        )
-      }
+    private fun defaultInteriorCachePolicy(
+      sunEnters: Boolean,
+      lowLight: Boolean,
+      clayMode: Boolean = false,
+    ): ShadowCachePolicy = ShadowCachePolicy(
+      // Rely purely on real-time 3D GPU shadows (2048px DPCF Sun, 1024px DPCF Window Portals,
+      // full-res GTAO, and scaled SSCT) plus cached 3D GI/proxy resources rather than pasting flat
+      // 2D unlit decal quads over floors or tabletops.
+      enabled = false,
+      contactWeight = 0f,
+      ambientWeight = 0f,
+      directionalMidWeight = 0f,
+      directionalFarWeight = 0f,
+      portalWeight = 0f,
+      portalSecondaryBlend = 0f,
+    )
 
     /**
      * Single source of truth for real-time and cached shadows across exterior,
@@ -290,6 +287,7 @@ internal class ShadowSystemModule(
         isExterior = ctx.isExterior,
         motionTier = ctx.motionTier,
         studioQuality = ctx.studioQuality,
+        clayMode = ctx.clayMode,
       )
 
       if (ctx.isExterior) {
@@ -344,11 +342,18 @@ internal class ShadowSystemModule(
       return ShadowPlan(
         primaryCaster = primary,
         sunCastShadows = primary == RealtimeShadowCaster.SUN,
-        windowSpotCastShadows = primary == RealtimeShadowCaster.WINDOW_PORTAL,
+        // Keep window-portal soft shadows active alongside sunlit beams (whenever portals exist in
+        // day/golden/studio modes) so shaded hallways & indirect corners still cast real 3D shadows.
+        windowSpotCastShadows = primary == RealtimeShadowCaster.WINDOW_PORTAL ||
+          (primary == RealtimeShadowCaster.SUN && isDayLike && ctx.hasPortals),
         sunInteriorDirectScale = if (primary == RealtimeShadowCaster.SUN) directScale else 0.0f,
         softShadowSpec = softSpec,
         ssctSpec = ssctSpec,
-        cachePolicy = defaultInteriorCachePolicy(sunEnters = sunEnters, lowLight = lowLight),
+        cachePolicy = defaultInteriorCachePolicy(
+          sunEnters = sunEnters,
+          lowLight = lowLight,
+          clayMode = ctx.clayMode,
+        ),
       )
     }
 
@@ -398,45 +403,73 @@ internal class ShadowSystemModule(
       cascades: Int,
       studioExport: Boolean = false,
       enclosedRoom: Boolean = false,
+      cameraFocusDistance: Double? = null,
+      sceneScale: Float = 1.0f,
     ): SunShadowSpec {
+      val clampedScale = sceneScale.coerceIn(1.0f, 12.0f)
       val shadowFar = if (isExterior) {
         if (enclosedRoom && !studioExport) {
           26.0f
         } else {
+          val effectiveDist = if (cameraFocusDistance != null && cameraFocusDistance > 0.5 && !studioExport) {
+            max(cameraFocusDistance * 1.25, min(baseSceneDistance, cameraFocusDistance * 2.5 + 14.0))
+          } else {
+            baseSceneDistance
+          }
           val maxDist = when {
-            studioExport -> if (baseSceneDistance > 140.0) 1800.0 else 160.0
+            studioExport -> if (effectiveDist > 140.0) 1800.0 else 160.0
             motion -> 95.0
-            baseSceneDistance > 140.0 -> 1400.0
+            effectiveDist > 140.0 -> 1400.0
             else -> 95.0
           }
           val factor = if (studioExport) 2.5 else if (motion) 1.4 else 2.0
           val minDist = if (studioExport) 55.0 else if (motion) 30.0 else 38.0
-          (baseSceneDistance * factor).coerceIn(minDist, maxDist).toFloat()
+          (effectiveDist * factor).coerceIn(minDist, maxDist).toFloat()
         }
       } else {
-        (baseSceneDistance * 2.5).coerceIn(11.0, 22.0).toFloat()
+        val camDist = cameraFocusDistance?.takeIf { it.isFinite() && it > 0.4 }
+        val effectiveDist = max(baseSceneDistance, camDist ?: 0.0)
+        when {
+          effectiveDist > 11.0 || clampedScale > 1.25f -> {
+            val wideFar = (effectiveDist * 2.25).coerceIn(22.0, 125.0)
+            if (camDist != null && camDist < 10.0 && clampedScale <= 1.25f) {
+              min(wideFar, max(24.0, camDist * 3.2 + 12.0)).toFloat()
+            } else {
+              wideFar.toFloat()
+            }
+          }
+          camDist != null && camDist < baseSceneDistance * 0.72 ->
+            (camDist * 2.75 + 4.0).coerceIn(9.0, 22.0).toFloat()
+          else ->
+            (baseSceneDistance * 2.5).coerceIn(11.0, 22.0).toFloat()
+        }
       }
+      val closeCamera = !isExterior &&
+        cameraFocusDistance != null &&
+        cameraFocusDistance < baseSceneDistance * 0.72 &&
+        clampedScale <= 1.25f
       val splits = when {
         cascades >= 3 -> if (isExterior) floatArrayOf(0.26f, 0.60f) else floatArrayOf(0.20f, 0.54f)
-        cascades == 2 -> if (isExterior) floatArrayOf(0.32f) else floatArrayOf(0.24f)
+        cascades == 2 -> if (isExterior) floatArrayOf(0.32f) else if (closeCamera) floatArrayOf(0.22f) else floatArrayOf(0.24f)
         else -> floatArrayOf(0.5f)
       }
+      val biasScale = clampedScale.coerceIn(1.0f, 2.2f)
       val normalBias = if (isExterior) {
         if (enclosedRoom) 0.18f else (0.95 + baseSceneDistance * 0.003).coerceIn(0.95, 1.85).toFloat()
       } else if (studioExport) {
-        0.024f
+        0.018f * biasScale
       } else {
-        0.020f
+        0.014f * biasScale
       }
       val constantBias = if (isExterior) {
         if (enclosedRoom) 0.00022f else (baseSceneDistance * 0.000018).coerceIn(0.00065, 0.0036).toFloat()
       } else {
-        0.000032f
+        0.000018f * biasScale
       }
       val bulbRadius = if (studioExport) {
-        if (isExterior) 0.10f else 0.032f
+        if (isExterior) 0.10f else 0.028f * biasScale
       } else {
-        if (isExterior) 0.11f else 0.026f
+        if (isExterior) 0.11f else 0.022f * biasScale
       }
       val blurWidth = if (studioExport) {
         if (isExterior) 3.4f else 3.5f
@@ -464,8 +497,20 @@ internal class ShadowSystemModule(
       cascades: Int,
       studioExport: Boolean = false,
       enclosedRoom: Boolean = false,
+      cameraFocusDistance: Double? = null,
+      sceneScale: Float = 1.0f,
     ): LightManager.ShadowOptions {
-      val spec = resolveSunShadowSpec(isExterior, baseSceneDistance, motion, resolution, cascades, studioExport, enclosedRoom)
+      val spec = resolveSunShadowSpec(
+        isExterior = isExterior,
+        baseSceneDistance = baseSceneDistance,
+        motion = motion,
+        resolution = resolution,
+        cascades = cascades,
+        studioExport = studioExport,
+        enclosedRoom = enclosedRoom,
+        cameraFocusDistance = cameraFocusDistance,
+        sceneScale = sceneScale,
+      )
       return LightManager.ShadowOptions().apply {
         mapSize = spec.mapSize
         shadowCascades = spec.cascades
@@ -482,27 +527,33 @@ internal class ShadowSystemModule(
       }
     }
 
-    fun resolveWindowPortalShadowSpec(clampedHoriz: Float): WindowShadowSpec = WindowShadowSpec(
-      mapSize = 1024,
-      cascades = 1,
-      stable = true,
-      shadowNearHint = 0.25f,
-      shadowFarHint = max(clampedHoriz * 2.4f, 16.0f),
-      normalBias = 0.007f,
-      constantBias = 0.000016f,
-      shadowBulbRadius = 0.048f,
-    )
+    fun resolveWindowPortalShadowSpec(
+      clampedHoriz: Float,
+      sceneScale: Float = 1.0f,
+    ): WindowShadowSpec {
+      val s = sceneScale.coerceIn(1.0f, 10.0f)
+      return WindowShadowSpec(
+        mapSize = 1024,
+        cascades = 1,
+        stable = true,
+        shadowNearHint = (0.25f * s).coerceIn(0.25f, 1.5f),
+        shadowFarHint = max(clampedHoriz * 2.4f, 16.0f * s),
+        normalBias = 0.0045f * s.coerceAtMost(2.2f),
+        constantBias = 0.000012f * s.coerceAtMost(2.2f),
+        shadowBulbRadius = 0.046f * s.coerceAtMost(2.0f),
+      )
+    }
 
     fun buildWindowSecondaryShadowOptions(clampedHoriz: Float): LightManager.ShadowOptions =
       LightManager.ShadowOptions().apply {
-        mapSize = 512
+        mapSize = 1024
         shadowCascades = 1
         stable = true
-        shadowNearHint = 0.20f
-        shadowFarHint = max(clampedHoriz * 2.0f, 13.5f)
-        normalBias = 0.008f
-        constantBias = 0.000022f
-        shadowBulbRadius = 0.056f
+        shadowNearHint = 0.22f
+        shadowFarHint = max(clampedHoriz * 2.2f, 15.0f)
+        normalBias = 0.005f
+        constantBias = 0.000014f
+        shadowBulbRadius = 0.048f
         screenSpaceContactShadows = false
         elvsm = false
         blurWidth = 0f
@@ -615,37 +666,44 @@ internal class ShadowSystemModule(
       isExterior: Boolean,
       motionTier: Boolean,
       studioQuality: Int,
-    ): SsctSpec = SsctSpec(
-      // Keep interior SSCT continuously active on the steady half-res GTAO pass so orbiting
-      // never triggers an SSAO shader-variant recompile or post-orbit contact-shadow pop.
-      enabled = aoEnabled && !isExterior,
-      lightConeRad = if (isExterior) 0.42f else 0.80f,
-      intensity = when {
-        isExterior -> 0.28f
-        studioQuality >= 2 -> 0.56f
-        else -> 0.50f
-      },
-      shadowDistance = when {
-        isExterior -> (sceneDistance * 0.05).coerceIn(0.25, 4.0).toFloat()
-        studioQuality >= 2 -> 0.82f
-        else -> 0.68f
-      },
-      contactDistanceMax = when {
-        isExterior -> (sceneDistance * 0.015).coerceIn(0.08, 1.5).toFloat()
-        studioQuality >= 2 -> 0.24f
-        else -> 0.20f
-      },
-      depthBias = if (isExterior) (sceneDistance * 0.00028).coerceIn(0.01, 0.055).toFloat() else 0.009f,
-      depthSlopeBias = if (isExterior) 0.02f else 0.016f,
-      sampleCount = when {
-        isExterior -> 4
-        studioQuality >= 2 -> 8
-        studioQuality == 1 -> 6
-        else -> 5
-      },
-      rayCount = if (!isExterior && studioQuality >= 2) 2 else 1,
-      minUpComponent = if (isExterior) 0.05f else 0.56f,
-    )
+      sceneScale: Float = 1.0f,
+      clayMode: Boolean = false,
+    ): SsctSpec {
+      // Keep SSCT distance tightly bounded near actual contact points so ray-marching 5 samples
+      // never stretches into visible horizontal stripes across oversized atrium floors; broad
+      // sofa/column ambient grounding is handled cleanly by scaled GTAO.
+      val ssctScale = if (isExterior) 1.0f else sceneScale.coerceIn(1.0f, 1.35f)
+      return SsctSpec(
+        enabled = aoEnabled && !isExterior,
+        lightConeRad = if (isExterior) 0.42f else 0.72f,
+        intensity = when {
+          isExterior -> 0.28f
+          studioQuality >= 2 -> if (clayMode) 0.62f else 0.56f
+          clayMode -> 0.42f
+          else -> 0.32f
+        },
+        shadowDistance = when {
+          isExterior -> (sceneDistance * 0.05).coerceIn(0.25, 4.0).toFloat()
+          studioQuality >= 2 -> (0.68f * ssctScale).coerceIn(0.62f, 1.00f)
+          else -> (0.46f * ssctScale).coerceIn(0.42f, 0.72f)
+        },
+        contactDistanceMax = when {
+          isExterior -> (sceneDistance * 0.015).coerceIn(0.08, 1.5).toFloat()
+          studioQuality >= 2 -> (0.20f * ssctScale).coerceIn(0.18f, 0.30f)
+          else -> (0.14f * ssctScale).coerceIn(0.12f, 0.22f)
+        },
+        depthBias = if (isExterior) (sceneDistance * 0.00028).coerceIn(0.01, 0.055).toFloat() else (0.012f * ssctScale),
+        depthSlopeBias = if (isExterior) 0.02f else 0.018f,
+        sampleCount = when {
+          isExterior -> 4
+          studioQuality >= 2 -> 8
+          studioQuality == 1 -> 6
+          else -> 5
+        },
+        rayCount = if (!isExterior && studioQuality >= 2) 2 else 1,
+        minUpComponent = if (isExterior) 0.05f else 0.56f,
+      )
+    }
 
     fun applySsctOptions(
       options: View.AmbientOcclusionOptions,
@@ -655,8 +713,10 @@ internal class ShadowSystemModule(
       isExterior: Boolean,
       motionTier: Boolean,
       studioQuality: Int,
+      sceneScale: Float = 1.0f,
+      clayMode: Boolean = false,
     ) {
-      val spec = resolveSsctSpec(aoEnabled, sceneDistance, isExterior, motionTier, studioQuality)
+      val spec = resolveSsctSpec(aoEnabled, sceneDistance, isExterior, motionTier, studioQuality, sceneScale, clayMode)
       options.apply {
         ssctEnabled = spec.enabled
         ssctLightDirection = floatArrayOf(

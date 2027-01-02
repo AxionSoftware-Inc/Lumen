@@ -86,13 +86,26 @@ internal class InteriorGiCoordinator(
     floorY: Float,
     ceilingY: Float,
     resetIblSync: Boolean = false,
+    invalidateShadowGeometry: Boolean = true,
+    clayMode: Boolean = false,
   ) {
-    giSolver.sampleSurfels(engine, asset, roomCenter, roomHalf, floorY, ceilingY)
-    giSolver.invalidate()
+    giSolver.sampleSurfels(
+      engine = engine,
+      asset = asset,
+      roomCenter = roomCenter,
+      roomHalf = roomHalf,
+      floorY = floorY,
+      ceilingY = ceilingY,
+      clayMode = clayMode,
+      clearCache = invalidateShadowGeometry,
+    )
+    if (invalidateShadowGeometry) {
+      giSolver.invalidate()
+      shadowModule.invalidateGeometry()
+    }
     if (resetIblSync) {
       syncedIblWithGi = false
     }
-    shadowModule.invalidateGeometry()
   }
 
   fun sync(
@@ -120,6 +133,8 @@ internal class InteriorGiCoordinator(
     cachePolicy: ShadowSystemModule.ShadowCachePolicy,
     reflectionCubemap: Texture? = null,
     focusCenter: FloatArray? = null,
+    clayMode: Boolean = false,
+    cameraFocusDistance: Double? = null,
     onCubemapBuilt: (Texture) -> Unit,
   ) {
     val roomCenter = bounds.center
@@ -145,12 +160,13 @@ internal class InteriorGiCoordinator(
       "night" -> floatArrayOf(0.28f, 0.44f, 0.94f)
       else -> floatArrayOf(0.84f, 0.92f, 1.0f)
     }
+    val sunPortals = allPortals.ifEmpty { portals }
     val giSolution = giSolver.solveIfDirty(
-      lightKey = "$lightKey|$sunStrength|$skyStrength|${(fixtureStrength * 10).toInt()}|${sunRgb.contentHashCode()}",
+      lightKey = "$lightKey|clay=$clayMode|$sunStrength|$skyStrength|${(fixtureStrength * 10).toInt()}|${sunRgb.contentHashCode()}",
       sunDirection = sunDirection,
       sunRgb = sunRgb,
       sunStrength = sunStrength,
-      portals = portals,
+      portals = sunPortals,
       skyRgb = skyRgb,
       skyStrength = skyStrength,
       roomCenter = roomCenter,
@@ -159,6 +175,7 @@ internal class InteriorGiCoordinator(
       fixturePositions = fixturePositions,
       fixtureRgb = fixtureRgb,
       fixtureStrength = fixtureStrength,
+      clayMode = clayMode,
     )
     if (giSolution != null) {
       bounceRig.applyGiSolution(giSolution, preset, altitudeDegrees, hasDedicatedFixtureRig = hasDedicatedFixtureRig)
@@ -215,6 +232,8 @@ internal class InteriorGiCoordinator(
       cachePolicy = cachePolicy,
       giPrimitivesFor = asset::giPrimitives,
       focusCenter = focusCenter,
+      clayMode = clayMode,
+      cameraFocusDistance = cameraFocusDistance,
     )
   }
 
@@ -260,10 +279,16 @@ internal class InteriorGiCoordinator(
   }
 
   fun sunCoverage(sunDirection: FloatArray): Float =
-    giSolver.sunCoverageFraction(sunDirection, portals)
+    giSolver.sunCoverageFraction(sunDirection, allPortals.ifEmpty { portals })
 
   fun sunReachesInterior(sunDirection: FloatArray): Boolean =
-    giSolver.sunReachesInterior(sunDirection, portals)
+    giSolver.sunReachesInterior(sunDirection, allPortals.ifEmpty { portals })
+
+  fun sunReachesCameraZone(
+    sunDirection: FloatArray,
+    focusCenter: FloatArray?,
+    zoneRadius: Float,
+  ): Boolean = giSolver.sunReachesCameraZone(sunDirection, allPortals.ifEmpty { portals }, focusCenter, zoneRadius)
 
   fun destroy() {
     giSolver.destroy()

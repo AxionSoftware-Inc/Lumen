@@ -54,7 +54,25 @@ android {
         versionName = flutter.versionName
     }
 
+    signingConfigs {
+        if (hasReleaseSigning) {
+            create("lumen") {
+                storeFile = file(releaseStoreFile!!)
+                storePassword = releaseStorePassword
+                keyAlias = releaseKeyAlias
+                keyPassword = releaseKeyPassword
+            }
+        }
+    }
+
     buildTypes {
+        getByName("debug") {
+            signingConfig = if (hasReleaseSigning) {
+                signingConfigs.getByName("lumen")
+            } else {
+                signingConfigs.getByName("debug")
+            }
+        }
         release {
             isMinifyEnabled = true
             isShrinkResources = true
@@ -62,18 +80,17 @@ android {
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro",
             )
-            if (hasReleaseSigning) {
-                signingConfigs.create("release") {
-                    storeFile = file(releaseStoreFile!!)
-                    storePassword = releaseStorePassword
-                    keyAlias = releaseKeyAlias
-                    keyPassword = releaseKeyPassword
-                }
-                signingConfig = signingConfigs.getByName("release")
+            signingConfig = if (hasReleaseSigning) {
+                signingConfigs.getByName("lumen")
             } else {
                 // Local verification remains possible. The release script sets
                 // REQUIRE_RELEASE_SIGNING=true and will refuse this fallback.
-                signingConfig = signingConfigs.getByName("debug")
+                signingConfigs.getByName("debug")
+            }
+        }
+        configureEach {
+            if (hasReleaseSigning) {
+                signingConfig = signingConfigs.getByName("lumen")
             }
         }
     }

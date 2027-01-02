@@ -191,23 +191,23 @@ internal class ViewportFrameScheduler(
     filamentView.dynamicResolutionOptions = View.DynamicResolutionOptions().apply {
       enabled = true
       homogeneousScaling = true
-      // Lock interiors at a single crisp 0.60x scale across drag and rest so lifting a finger
-      // never causes a blurry-to-sharp resolution pop or TAA reprojection reset while staying fast.
       minScale = when {
-        !isExterior -> 0.60f
+        !isExterior && (drag || motion) -> 0.62f
+        !isExterior -> 0.85f
         drag -> 0.52f
         motion -> 0.54f
         ambientLocked -> 0.74f
         else -> 0.64f
       }
       maxScale = when {
-        !isExterior -> 0.60f
+        !isExterior && (drag || motion) -> 0.72f
+        !isExterior -> 1.00f
         drag -> 0.74f
         motion -> 0.78f
         ambientLocked -> 0.74f
         else -> 0.86f
       }
-      sharpness = if (isExterior) 0.55f else 0.65f
+      sharpness = if (isExterior) 0.55f else 0.60f
       quality = View.QualityLevel.MEDIUM
     }
     // Keep YCoCg + ACCURATE box-clipping enabled during drag too so TAA rejects grazing specular/sheen
@@ -233,7 +233,10 @@ internal class ViewportFrameScheduler(
     }
     val settleTarget = if (isExterior) 5 else 3
     if (!motion && !ambientLocked && settleFrames < settleTarget) settleFrames = settleTarget
-    onUpdateInteractiveEffects()
+    // Do not rebuild SSR/AO/shadow pipelines on a gesture edge. On mobile GPUs a motion-tier
+    // toggle can compile a new shader variant and block the first or last drag frame for
+    // hundreds of milliseconds. Dynamic resolution + TAA switch immediately; lighting
+    // changes and export/material actions still call the lighting director explicitly.
     requestRender()
   }
 
@@ -255,7 +258,12 @@ internal class ViewportFrameScheduler(
     if (settleFrames > 0 && !interactionResolution) {
       settleFrames--
       requestRender()
-    } else if (busyNow) {
+    } else if (interactionResolution || busyNow) {
+      // Keep the viewport VSync-driven for the whole active gesture. Without
+      // this branch an interior scene with no ambient animation can render one
+      // frame and then wait for the next touch event, which appears as a
+      // freeze-then-jump when input events arrive unevenly. Dynamic resolution
+      // and TAA motion settings above still protect the GPU during the gesture.
       requestRender()
     } else if (hasAmbient) {
       // Keep ambient clouds, water waves, and swaying 3D trees running nonstop even while

@@ -32,6 +32,7 @@ import kotlin.math.atan2
 import kotlin.math.cos
 import kotlin.math.hypot
 import kotlin.math.max
+import kotlin.math.min
 import kotlin.math.sin
 
 /**
@@ -140,6 +141,24 @@ internal class SceneLightingDirector(
   private var wasMotionInteractive = false
   private var lastCameraFocus: FloatArray? = null
   private var lastCacheFocus: FloatArray? = null
+  private var lastCacheFocusDistance: Double = 10.0
+  private var lastCameraFocusDistance: Double = 10.0
+  private var clayMode: Boolean = false
+
+  private fun computeInteriorSceneScale(bounds: Box? = interiorEnvelopeBounds ?: sampleProvider()?.bounds): Float {
+    val fullBox = sampleProvider()?.bounds ?: bounds ?: return 1.0f
+    val half = fullBox.halfExtent
+    val sx = half[0] * 2.0f
+    val sy = half[1] * 2.0f
+    val sz = half[2] * 2.0f
+    return if (sx > 36.0f && sz > 36.0f && sy > 15.0f) {
+      (min(sx, sz) / 14.0f).coerceIn(2.0f, 4.5f)
+    } else if (sy > 7.5f && min(sx, sz) > 20.0f) {
+      (sy / 5.5f).coerceIn(1.0f, 10.0f)
+    } else {
+      1.0f
+    }
+  }
 
   var lightingPreview = false
     private set
@@ -250,11 +269,16 @@ internal class SceneLightingDirector(
 
   fun configureAoForBounds(half: FloatArray) {
     // Ground columns, furniture legs, full dining tables, and wall-ceiling coves cleanly.
+    val scale = if (isExterior) 1.0f else computeInteriorSceneScale()
     exteriorBaseAoRadius = (half[1] * 0.085f).coerceIn(0.18f, 2.5f)
     aoRadius = if (isExterior) {
       exteriorBaseAoRadius
     } else {
-      (half[1] * 0.70f).coerceIn(0.86f, 1.24f)
+      // Interior GTAO is a local contact effect. A room-sized radius makes wall/ceiling
+      // corners read as black holes, especially in compact rooms where the old 0.86 m
+      // minimum covered most of the room. Keep the radius physical and bounded; direct
+      // lights, portal shadows, and the baked GI cache still provide the larger-scale tone.
+      (half[1] * 0.28f).coerceIn(0.28f, 0.60f)
     }
     aoIntensity = if (isExterior) 0.76f else 0.78f
     globalIllumination.applyGtao(
@@ -265,13 +289,19 @@ internal class SceneLightingDirector(
       sunDirection = sunController.direction,
       sceneDistance = baseSceneDistanceProvider(),
       isExterior = isExterior,
+      sceneScale = scale,
+      clayMode = clayMode,
     )
   }
 
-  private var profileAoIntensity: Float = 0.78f
+  private var profileAoIntensity: Float = 0.94f
 
   private fun effectiveAoIntensity(): Float =
-    if (!isExterior) profileAoIntensity else aoIntensity
+    if (!isExterior) {
+      if (clayMode) (profileAoIntensity * 1.22f).coerceAtMost(1.85f) else profileAoIntensity
+    } else {
+      aoIntensity
+    }
 
   fun setupInteriorLighting(
     asset: TexturedGltfAsset,
@@ -383,6 +413,7 @@ internal class SceneLightingDirector(
   fun renderLightingState(
     state: VisualizationLightingAnimator.LightingState,
     interactive: Boolean,
+    suppressRebake: Boolean = false,
   ) {
     val preset = state.preset
     lastLightingPreset = preset
@@ -465,7 +496,11 @@ internal class SceneLightingDirector(
       val sunDir = floatArrayOf(dx, dy, dz)
       interiorLightRig.evaluateSunCoupling(dx, dy, dz)
       interiorSunCoverage = interiorGi.sunCoverage(sunDir)
-      sunReachesInteriorNow = interiorGi.sunReachesInterior(sunDir)
+      val sceneScale = computeInteriorSceneScale(sample?.bounds)
+      val env = interiorEnvelopeBounds ?: sample?.bounds
+      val spanRoom = env?.let { max(it.halfExtent[0], it.halfExtent[2]) * 1.35f } ?: 7.0f
+      val zoneRadius = max(6.5f * sceneScale, min(spanRoom, 28.0f * sceneScale))
+      sunReachesInteriorNow = interiorGi.sunReachesCameraZone(sunDir, lastCameraFocus, zoneRadius)
     } else {
       interiorSunCoverage = if (universalPortals.isEmpty()) {
         0.35f
@@ -491,6 +526,7 @@ internal class SceneLightingDirector(
         baseSceneDistance = baseSceneDistanceProvider(),
         aoEnabled = !lightingPreview,
         sunReachesInterior = sunReachesInteriorNow,
+        clayMode = clayMode,
       ),
     )
     val casterChanged = activeShadowCaster != shadowPlan.primaryCaster
@@ -533,7 +569,7 @@ internal class SceneLightingDirector(
         lampWarmth = buildingLighting.warmth,
       )
       resolvedInterior = InteriorLightingProfiles.resolve(req)
-      effectiveIblIntensity = resolvedInterior.effectiveIblIntensity
+      effectiveIblIntensity = if (clayMode) resolvedInterior.effectiveIblIntensity * 0.72f else resolvedInterior.effectiveIblIntensity
       sunlightAdaptation = resolvedInterior.sunlightAdaptation
       profileAoIntensity = resolvedInterior.aoIntensity
     }
@@ -547,6 +583,11 @@ internal class SceneLightingDirector(
     }
 
     sunController.setShadowsEnabled(shadowPlan.sunCastShadows)
+    sunController.updateCameraDistance(
+      cameraFocusDistance = lastCameraFocusDistance,
+      sceneScale = if (isExterior) 1.0f else computeInteriorSceneScale(sample?.bounds),
+      motion = interactive,
+    )
     if (isExterior) {
       sunController.update(dx, dy, dz, sunR, sunG, sunB, sunIntensity, cloudCover, state.baseAngularRadius, directIntensityScale = 1.0f)
       bounceRig.updateMood(
@@ -628,6 +669,8 @@ internal class SceneLightingDirector(
         isExterior = !universalUseInteriorSh,
         motionTier = isInteractingOrPresenting() && studioExportQuality == 0,
         studioQuality = studioExportQuality,
+        sceneScale = if (isExterior) 1.0f else computeInteriorSceneScale(sample?.bounds),
+        clayMode = clayMode,
       )
     }
     waterReflectionProvider()?.invalidate()
@@ -673,8 +716,10 @@ internal class SceneLightingDirector(
       altitude, cloudCover.toDouble(), skyHaze.toDouble(), preset == "golden", lightingPreview,
     )
     if (!interactive && !isExterior) {
+      val doRebake = state.reBakeShadows && !suppressRebake
+      if (state.reBakeShadows) lightingAnimator.consumeRebakeFlag()
       sample?.takeUnless { it.isLoading }?.let { loaded ->
-        syncInteriorGiAndShadows(loaded, forceRebake = state.reBakeShadows)
+        syncInteriorGiAndShadows(loaded, forceRebake = doRebake)
       }
     }
     if (previewChanged) updateInteractiveEffects()
@@ -729,18 +774,54 @@ internal class SceneLightingDirector(
         ceilingY = interiorCeilingY,
         resetIblSync = false,
       )
-      val primaryWall = InteriorWindowPortalDetector.selectPrimaryWallPortal(
+      val candidateWallPortals = (portals + interiorGi.allPortals)
+        .filter { !it.isSkylight && it.area >= 0.8f }
+        .distinctBy { "${(it.center[0] * 2).toInt()}_${(it.center[2] * 2).toInt()}" }
+        .sortedByDescending { it.area * (0.35f + 0.65f * it.skyVisibility) }
+        .take(8)
+      var bestWall = InteriorWindowPortalDetector.selectPrimaryWallPortal(
         portals,
         roomMidY = (interiorFloorY + interiorCeilingY) * 0.5f,
         roomHeight = interiorCeilingY - interiorFloorY,
       ) ?: portals.firstOrNull { !it.isSkylight }
+      var bestAzimuth = bestWall?.let {
+        Math.toDegrees(atan2(-it.inwardNormal[2].toDouble(), -it.inwardNormal[0].toDouble()))
+      }
+      var bestCoverage = -1f
+      fun testSunCovAt(azDeg: Double): Float {
+        val azRadCand = Math.toRadians(azDeg)
+        val altRadCand = Math.toRadians(32.0)
+        val cosAltCand = cos(altRadCand)
+        val testDir = floatArrayOf(
+          -(cosAltCand * cos(azRadCand)).toFloat(),
+          -sin(altRadCand).toFloat(),
+          -(cosAltCand * sin(azRadCand)).toFloat(),
+        )
+        return interiorGi.sunCoverage(testDir)
+      }
+      for (cand in candidateWallPortals) {
+        val az = Math.toDegrees(atan2(-cand.inwardNormal[2].toDouble(), -cand.inwardNormal[0].toDouble()))
+        val cov = testSunCovAt(az)
+        if (cov > bestCoverage + 0.002f) {
+          bestCoverage = cov
+          bestWall = cand
+          bestAzimuth = az
+        }
+      }
+      if (bestCoverage <= 0.01f) {
+        for (step in 0 until 8) {
+          val az = step * 45.0
+          val cov = testSunCovAt(az)
+          if (cov > bestCoverage + 0.002f) {
+            bestCoverage = cov
+            bestAzimuth = az
+          }
+        }
+      }
       lastCameraFocus = null
       lastCacheFocus = null
-      if (lastLightingPreset == "daylight" && primaryWall != null) {
-        val portalAz = Math.toDegrees(
-          atan2(-primaryWall.inwardNormal[2].toDouble(), -primaryWall.inwardNormal[0].toDouble()),
-        )
-        applyLighting("daylight", lightingAnimator.currentState()?.season ?: "summer", portalAz, 32.0, 0.0, true)
+      if (lastLightingPreset == "daylight" && bestAzimuth != null) {
+        applyLighting("daylight", lightingAnimator.currentState()?.season ?: "summer", bestAzimuth, 32.0, 0.0, true)
       } else {
         val currentState = lightingAnimator.currentState()
         if (currentState != null) {
@@ -786,6 +867,7 @@ internal class SceneLightingDirector(
   }
 
   fun setClayMode(enabled: Boolean) {
+    clayMode = enabled
     val asset = sampleProvider()?.takeUnless { it.isLoading } ?: return
     asset.setClayMode(enabled)
     if (!isExterior) {
@@ -799,9 +881,20 @@ internal class SceneLightingDirector(
         floorY = interiorFloorY,
         ceilingY = interiorCeilingY,
         resetIblSync = true,
+        invalidateShadowGeometry = false,
+        clayMode = enabled,
       )
-      syncInteriorGiAndShadows(asset)
+      lightingAnimator.currentState()?.let { state ->
+        renderLightingState(state, interactive = false, suppressRebake = true)
+      } ?: syncInteriorGiAndShadows(asset)
+      setSettleFrames(6)
+    } else {
+      lightingAnimator.currentState()?.let { state ->
+        renderLightingState(state, interactive = false)
+      }
+      setSettleFrames(4)
     }
+    requestRender()
   }
 
   fun setInteriorBackdrop(mode: String) {
@@ -812,7 +905,12 @@ internal class SceneLightingDirector(
   }
 
   private fun resolveCameraFocus(pose: VisualizationCameraPose): FloatArray {
-    val targetDist = if (pose.walk) 3.8 else pose.focusDistance.coerceIn(1.5, 10.0)
+    val scale = if (isExterior) 1.0f else computeInteriorSceneScale()
+    val targetDist = if (pose.walk) {
+      (3.8 * scale).coerceIn(3.2, 28.0)
+    } else {
+      pose.focusDistance.coerceIn(1.5 * scale, 12.0 * scale)
+    }
     val flat = targetDist * cos(pose.pitch)
     return floatArrayOf(
       (pose.x - flat * cos(pose.yaw)).toFloat(),
@@ -822,10 +920,18 @@ internal class SceneLightingDirector(
   }
 
   fun updateCamera(pose: VisualizationCameraPose, moving: Boolean) {
-    if (isExterior) return
+    lastCameraFocusDistance = pose.focusDistance
+    val sceneScale = if (isExterior) 1.0f else computeInteriorSceneScale()
+    var requestUpdate = sunController.updateCameraDistance(pose.focusDistance, sceneScale, moving)
+    if (isExterior) {
+      if (requestUpdate) {
+        setSettleFrames(2)
+        requestRender()
+      }
+      return
+    }
     val focus = resolveCameraFocus(pose)
     lastCameraFocus = focus
-    var requestUpdate = false
     if (!moving || pose.walk) {
       if (interiorLightRig.updateCameraFocus(focus[0], focus[1], focus[2], moving = moving)) {
         lightingAnimator.currentState()?.let { state ->
@@ -834,18 +940,31 @@ internal class SceneLightingDirector(
         requestUpdate = true
       }
       val envHalf = interiorEnvelopeBounds?.halfExtent
-      val needsLocalTile = envHalf != null && (envHalf[0] * 2f > 18.5f || envHalf[2] * 2f > 18.5f)
-      if (needsLocalTile) {
-        val prev = lastCacheFocus
-        val movedCache = prev == null ||
-          hypot((focus[0] - prev[0]).toDouble(), (focus[2] - prev[2]).toDouble()) >= 4.5 ||
-          abs(focus[1] - prev[1]) >= 2.0f
-        if (movedCache) {
-          lastCacheFocus = focus.clone()
-          sampleProvider()?.takeUnless { it.isLoading }?.let { loaded ->
+      val spanX = if (envHalf != null) envHalf[0] * 2f else 0f
+      val spanZ = if (envHalf != null) envHalf[2] * 2f else 0f
+      val needsLocalTile = envHalf != null && (
+        spanX > 15.5f * sceneScale ||
+          spanZ > 15.5f * sceneScale ||
+          (pose.focusDistance < 6.5 * sceneScale && max(spanX, spanZ) > 10.5f * sceneScale)
+        )
+      val prev = lastCacheFocus
+      val moveThreshold = max(3.2, 3.8 * sceneScale)
+      val movedZone = prev == null ||
+        hypot((focus[0] - prev[0]).toDouble(), (focus[2] - prev[2]).toDouble()) >= moveThreshold ||
+        abs(focus[1] - prev[1]) >= 2.0f * sceneScale
+      val zoomShifted = needsLocalTile &&
+        abs(pose.focusDistance - lastCacheFocusDistance) / max(2.0, lastCacheFocusDistance) >= 0.35
+      if (movedZone || zoomShifted) {
+        lastCacheFocus = focus.clone()
+        lastCacheFocusDistance = pose.focusDistance
+        sampleProvider()?.takeUnless { it.isLoading }?.let { loaded ->
+          val curState = lightingAnimator.currentState()
+          if (!moving && curState != null) {
+            renderLightingState(curState, interactive = false)
+          } else {
             syncInteriorGiAndShadows(loaded)
-            requestUpdate = true
           }
+          requestUpdate = true
         }
       }
     }
@@ -862,12 +981,14 @@ internal class SceneLightingDirector(
         view = view,
         enabled = !lightingPreview,
         radius = aoRadius,
-        intensity = aoIntensity,
+        intensity = effectiveAoIntensity(),
         sunDirection = effectiveSsctDirection(),
         sceneDistance = baseSceneDistanceProvider(),
         isExterior = false,
         motionTier = moving && studioExportQuality == 0,
         studioQuality = studioExportQuality,
+        sceneScale = sceneScale,
+        clayMode = clayMode,
       )
     }
     val nextSig =
@@ -1022,6 +1143,8 @@ internal class SceneLightingDirector(
       isExterior = effectiveExterior,
       motionTier = motion && studioExportQuality == 0,
       studioQuality = studioExportQuality,
+      sceneScale = if (isExterior) 1.0f else computeInteriorSceneScale(),
+      clayMode = clayMode,
     )
     if (effectiveExterior && exitedMotion && studioExportQuality == 0) {
       view.clearFrameHistory(engine)
@@ -1047,12 +1170,14 @@ internal class SceneLightingDirector(
       view = view,
       enabled = true,
       radius = aoRadius,
-      intensity = aoIntensity,
+      intensity = effectiveAoIntensity(),
       sunDirection = effectiveSsctDirection(),
       sceneDistance = baseSceneDistanceProvider(),
       isExterior = !universalUseInteriorSh,
       motionTier = false,
       studioQuality = tier,
+      sceneScale = if (isExterior) 1.0f else computeInteriorSceneScale(),
+      clayMode = clayMode,
     )
     setScreenSpaceReflections(enabled || !isInteractingOrPresenting(), motionTier = false)
     updateBloom()
@@ -1119,6 +1244,8 @@ internal class SceneLightingDirector(
       cachePolicy = lastCachePolicy,
       reflectionCubemap = iblTexture,
       focusCenter = lastCameraFocus,
+      clayMode = clayMode,
+      cameraFocusDistance = lastCameraFocusDistance,
       onCubemapBuilt = ::replaceIblTexture,
     )
   }

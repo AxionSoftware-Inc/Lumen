@@ -119,6 +119,7 @@ internal object GlbDrawCallConsolidator {
     val allRefs = mutableListOf<GlbMaterialTierPlanner.PrimRef>()
     val passthrough = mutableListOf<Triple<String, FloatArray, JSONObject>>()
 
+    val origMaterialsForCutters = root.optJSONArray("materials") ?: JSONArray()
     for (inst in partition.staticNodes) {
       val prims = meshes.optJSONObject(inst.meshIndex)?.optJSONArray("primitives") ?: continue
       for (p in 0 until prims.length()) {
@@ -139,7 +140,20 @@ internal object GlbDrawCallConsolidator {
           posAcc.count
         }
         if (posAcc.count <= 0 || idxCount < 3) continue
-        allRefs.add(GlbMaterialTierPlanner.PrimRef(prim, inst.world, inst.name, prim.optInt("material", -1), idxCount / 3))
+        val matIdx = prim.optInt("material", -1)
+        val matNameLower = if (matIdx in 0 until origMaterialsForCutters.length()) {
+          origMaterialsForCutters.optJSONObject(matIdx)?.optString("name", "").orEmpty().lowercase()
+        } else ""
+        if (idxCount / 3 <= 256 &&
+          com.example.viewer_flutter.renderer.geometry.TexturedGltfAsset.isBooleanCutterName(
+            inst.name.lowercase(),
+            listOf(matNameLower),
+          )
+        ) {
+          // Strip invisible CAD/Blender boolean cutter dummies instead of merging them into solids.
+          continue
+        }
+        allRefs.add(GlbMaterialTierPlanner.PrimRef(prim, inst.world, inst.name, matIdx, idxCount / 3))
       }
     }
 

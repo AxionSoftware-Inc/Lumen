@@ -186,16 +186,52 @@ internal class VisualizationCameraRig(
         backDirZ = sin(resolvedWindowAngle)
         backOffset = (roomMinSpan * 0.42).coerceIn(0.55, 2.2)
       }
-      val rawSpawnX = center[0].toDouble() + backDirX * backOffset
-      val rawSpawnZ = center[2].toDouble() + backDirZ * backOffset
-      val (safeX, safeZ) = nav.resolveMove(center[0].toDouble(), center[2].toDouble(), rawSpawnX, rawSpawnZ)
+      var bestSafeX = center[0].toDouble() + backDirX * backOffset
+      var bestSafeZ = center[2].toDouble() + backDirZ * backOffset
+      var bestScore = -1.0
+      val angleOffsets = doubleArrayOf(
+        0.0, 0.393, -0.393, 0.785, -0.785, 1.178, -1.178, 1.571, -1.571,
+        1.963, -1.963, 2.356, -2.356, 2.749, -2.749, Math.PI,
+      )
+      val baseAz = kotlin.math.atan2(backDirZ, backDirX)
+      val searchOffset = max(backOffset, roomMinSpan * 0.90).coerceIn(2.2, 5.4)
+      val lookY = (center[1].toDouble() + 0.18).coerceIn(floor + 0.75, max(floor + 0.75, ceiling - 0.35))
+      for (angOff in angleOffsets) {
+        val candX = center[0].toDouble() + cos(baseAz + angOff) * searchOffset
+        val candZ = center[2].toDouble() + sin(baseAz + angOff) * searchOffset
+        val (sx, sz) = nav.resolveMove(center[0].toDouble(), center[2].toDouble(), candX, candZ)
+        val aabbDist = hypot(sx - center[0].toDouble(), sz - center[2].toDouble())
+        val clear3D = nav.maxClearSightDistance(
+          fromX = center[0].toDouble(),
+          fromY = lookY,
+          fromZ = center[2].toDouble(),
+          toX = sx,
+          toY = eyeY,
+          toZ = sz,
+          lateralRadius = 0.32,
+        )
+        val hit3DWall = clear3D < aabbDist - 0.05
+        val clippedWall = abs(aabbDist - searchOffset) > 0.18 || hit3DWall
+        val safeDist = if (hit3DWall) {
+          (clear3D - 0.48).coerceAtLeast(0.45)
+        } else {
+          aabbDist * (if (clippedWall) 0.80 else 0.90)
+        }
+        val dirX = if (aabbDist > 1e-4) (sx - center[0].toDouble()) / aabbDist else cos(baseAz + angOff)
+        val dirZ = if (aabbDist > 1e-4) (sz - center[2].toDouble()) / aabbDist else sin(baseAz + angOff)
+        // Strongly prefer unoccluded sightlines looking cleanly into the center without wall clipping.
+        val score = safeDist - (if (clippedWall) 1.35 else 0.0) - abs(angOff) * 0.06
+        if (score > bestScore + 0.05) {
+          bestScore = score
+          bestSafeX = center[0].toDouble() + dirX * safeDist
+          bestSafeZ = center[2].toDouble() + dirZ * safeDist
+        }
+      }
+      val safeX = bestSafeX
+      val safeZ = bestSafeZ
       val resolvedSpanDist = hypot(safeX - center[0].toDouble(), safeZ - center[2].toDouble())
       val initialYaw = kotlin.math.atan2(safeZ - center[2].toDouble(), safeX - center[0].toDouble())
-      val initDist = if (openOffsetLen > 0.9) {
-        resolvedSpanDist.coerceIn(1.6, 4.6)
-      } else {
-        (roomMinSpan * 0.58).coerceIn(1.0, 2.6)
-      }
+      val initDist = (resolvedSpanDist / cos(0.14)).coerceIn(0.85, 5.2)
 
       val startPose = VisualizationCameraPose(
         x = safeX,

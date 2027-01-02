@@ -54,6 +54,7 @@ internal class VisualizationGlbMaterials private constructor(
     val diffuseMean: List<Float>? = null,
     val textureClass: TextureClass = TextureClass.NONE,
     val metallicOmitted: Boolean = false,
+    val missingPbrBlock: Boolean = false,
   ) {
     val canTuneFinish get() = !transparent && !masked && !unlit && !hasSurfaceMaps && !authoredFinish
     val canReplaceSurface get() = canTuneFinish && !hasColorMap
@@ -733,6 +734,7 @@ internal class VisualizationGlbMaterials private constructor(
           diffuseMean = image?.let { imageMeans[it] },
           textureClass = texClass,
           metallicOmitted = pbr == null || !pbr.has("metallicFactor"),
+          missingPbrBlock = pbr == null,
         )
       }
       fun accessor(index: Int, kind: Int): Accessor? {

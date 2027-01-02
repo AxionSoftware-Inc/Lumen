@@ -136,9 +136,13 @@ internal class VisualizationGlobalIllumination(
     isExterior: Boolean = true,
     motionTier: Boolean = false,
     studioQuality: Int = 0, // 0=viewport fast, 1=video studio, 2=photo studio ultra
+    sceneScale: Float = 1.0f,
+    clayMode: Boolean = false,
   ) {
     val effectiveMotion = isExterior && motionTier
-    val aoKey = "$isExterior|$enabled|$effectiveMotion|$studioQuality|${(radius * 100).toInt()}|${(intensity * 100).toInt()}|" +
+    val s = if (isExterior) 1.0f else sceneScale.coerceIn(1.0f, 6.0f)
+    val aoKey = "$isExterior|$enabled|$effectiveMotion|$studioQuality|$clayMode|${(s * 10).toInt()}|" +
+      "${(radius * 100).toInt()}|${(intensity * 100).toInt()}|" +
       "${(sunDirection[0] * 50).toInt()}_${(sunDirection[1] * 50).toInt()}_${(sunDirection[2] * 50).toInt()}|" +
       "${sceneDistance.toInt()}"
     if (aoKey == lastAoKey) return
@@ -149,13 +153,23 @@ internal class VisualizationGlobalIllumination(
       aoType = View.AmbientOcclusionOptions.AmbientOcclusionType.GTAO
       this.radius = radius
       this.intensity = intensity
-      power = if (isExterior) 0.96f else 1.24f
-      bias = 0.0024f
-      minHorizonAngleRad = if (isExterior) 0.04f else 0.025f
-      // Keep interior viewport GTAO on a steady half-res bilateral-upsampled pass across both
-      // drag and rest (4x cheaper on Adreno, zero SSAO shader-variant/target rebind on orbit);
-      // photo/video studio export still renders full-res 1.0x GTAO.
-      resolution = if (studioQuality >= 1) 1.0f else 0.5f
+      power = when {
+        isExterior -> 0.96f
+        // Interior GTAO is only the short-range contact layer. Lower power keeps a
+        // knife-edge wall seam from becoming a painted black stripe; SSCT and the
+        // baked GI cache still provide furniture grounding.
+        clayMode -> 1.06f
+        else -> 0.98f
+      }
+      bias = if (isExterior) 0.0022f else 0.0065f
+      minHorizonAngleRad = if (isExterior) 0.04f else 0.065f
+      // Keep interior viewport GTAO on a steady 0.75x bilateral pass across both drag and rest
+      // (2.25x sharper contact creases under legs/vases than 0.5x without rebinding targets on drag).
+      resolution = when {
+        studioQuality >= 1 -> 1.0f
+        !isExterior -> 0.75f
+        else -> 0.5f
+      }
       quality = when {
         studioQuality >= 2 -> View.QualityLevel.HIGH
         studioQuality == 1 -> View.QualityLevel.MEDIUM
@@ -171,7 +185,7 @@ internal class VisualizationGlobalIllumination(
         studioQuality >= 1 || !isExterior -> View.QualityLevel.HIGH
         else -> View.QualityLevel.LOW
       }
-      bilateralThreshold = if (isExterior) 0.056f else 0.044f
+      bilateralThreshold = if (isExterior) 0.056f else 0.036f
       // Keep bentNormals & visibility bitmasks off: on mobile Adreno ES they darken curved chair/cushion rims.
       bentNormals = false
       gtaoSampleSliceCount = when {
@@ -181,13 +195,13 @@ internal class VisualizationGlobalIllumination(
       }
       gtaoSampleStepsPerSlice = when {
         studioQuality >= 2 -> 4
-        studioQuality == 1 || !isExterior -> 3
+        studioQuality == 1 || !isExterior -> 4
         else -> 2
       }
       gtaoUseVisibilityBitmasks = false
-      gtaoConstThickness = if (isExterior) 0.40f else 0.44f
+      gtaoConstThickness = if (isExterior) 0.40f else (0.11f * s).coerceIn(0.09f, 0.30f)
       gtaoLinearThickness = false
-      gtaoThicknessHeuristic = if (isExterior) 0.012f else 0.010f
+      gtaoThicknessHeuristic = if (isExterior) 0.012f else 0.009f
       ShadowSystemModule.applySsctOptions(
         options = this,
         aoEnabled = enabled,
@@ -196,6 +210,8 @@ internal class VisualizationGlobalIllumination(
         isExterior = isExterior,
         motionTier = effectiveMotion,
         studioQuality = studioQuality,
+        sceneScale = s,
+        clayMode = clayMode,
       )
     }
   }

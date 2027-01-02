@@ -27,7 +27,15 @@ internal class InteriorGiSolver {
     val avgCeilingRgb: FloatArray,
   )
 
-  internal var transport = InteriorLightTransfer()
+  private data class CachedSurfelTransport(
+    val transfer: InteriorLightTransfer,
+    val floorRgb: FloatArray,
+    val wallRgb: FloatArray,
+    val ceilRgb: FloatArray,
+  )
+
+  internal var transport: InteriorLightTransfer = InteriorLightTransfer()
+  private val transportByClay = HashMap<Boolean, CachedSurfelTransport>(2)
   private val surfelCount get() = transport.patches.size
 
   private var avgFloorRgb = floatArrayOf(0.45f, 0.39f, 0.32f)
@@ -37,10 +45,14 @@ internal class InteriorGiSolver {
   private var lastKey: String = ""
   private var lastSunDiagKey: String = ""
   private var cachedSolution: GiSolution? = null
+  private val solutionCache = object : LinkedHashMap<String, GiSolution>(8, 0.75f, true) {
+    override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, GiSolution>?): Boolean = size > 6
+  }
 
   fun invalidate() {
     lastKey = ""
     lastSunDiagKey = ""
+    solutionCache.clear()
   }
 
   fun sampleSurfels(
@@ -50,7 +62,24 @@ internal class InteriorGiSolver {
     roomHalf: FloatArray,
     floorY: Float,
     ceilingY: Float,
+    clayMode: Boolean = false,
+    clearCache: Boolean = true,
   ) {
+    if (clearCache) {
+      transportByClay.clear()
+      solutionCache.clear()
+    } else {
+      transportByClay[clayMode]?.let { cached ->
+        transport = cached.transfer
+        avgFloorRgb = cached.floorRgb
+        avgWallRgb = cached.wallRgb
+        avgCeilingRgb = cached.ceilRgb
+        lastKey = ""
+        lastSunDiagKey = ""
+        Log.i("LumenSample", "GI surfel cache hit (clay=$clayMode, patches=$surfelCount)")
+        return
+      }
+    }
     transport = InteriorLightTransfer()
     lastKey = ""
     cachedSolution = null
@@ -202,6 +231,7 @@ internal class InteriorGiSolver {
     if (fArea > 0.05f) avgFloorRgb = floatArrayOf(fSumR / fArea, fSumG / fArea, fSumB / fArea)
     if (wArea > 0.05f) avgWallRgb = floatArrayOf(wSumR / wArea, wSumG / wArea, wSumB / wArea)
     if (cArea > 0.05f) avgCeilingRgb = floatArrayOf(cSumR / cArea, cSumG / cArea, cSumB / cArea)
+    transportByClay[clayMode] = CachedSurfelTransport(transport, avgFloorRgb, avgWallRgb, avgCeilingRgb)
   }
 
   fun solveIfDirty(
@@ -218,8 +248,16 @@ internal class InteriorGiSolver {
     fixturePositions: List<FloatArray> = emptyList(),
     fixtureRgb: FloatArray = floatArrayOf(1.0f, 0.78f, 0.54f),
     fixtureStrength: Float = 0f,
+    clayMode: Boolean = false,
   ): GiSolution? {
-    if (lightKey == lastKey) return cachedSolution
+    val key = lightKey
+    if (key == lastKey) return cachedSolution
+    solutionCache[key]?.let { hit ->
+      lastKey = key
+      cachedSolution = hit
+      Log.i("LumenSample", "InteriorGI cache hit (key=$key)")
+      return hit
+    }
     if (surfelCount == 0) return null
     val t0 = System.nanoTime()
 
@@ -331,8 +369,13 @@ internal class InteriorGiSolver {
     } else {
       floatArrayOf(roomCenter[0], floorY + 0.42f, roomCenter[2])
     }
-    val floorBleedRgb = normalizeChroma(flR, flG, flB, floatArrayOf(1.0f, 0.90f, 0.78f))
-    val floorPower = (flW / (footprint * 0.35f)).coerceIn(0f, 1.85f)
+    val bounceGain = if (clayMode) 0.42f else 1.0f
+    val floorBleedRgb = if (clayMode) {
+      floatArrayOf(0.97f, 0.96f, 0.94f)
+    } else {
+      normalizeChroma(flR, flG, flB, floatArrayOf(1.0f, 0.90f, 0.78f))
+    }
+    val floorPower = ((flW / (footprint * 0.35f)) * bounceGain).coerceIn(0f, 1.85f)
 
     val wallBleedPos = if (wlW > 1e-4f) {
       val nLen = sqrt(wlNx * wlNx + wlNz * wlNz).coerceAtLeast(1e-4f)
@@ -344,8 +387,12 @@ internal class InteriorGiSolver {
     } else {
       floatArrayOf(roomCenter[0], roomCenter[1] + roomHalf[1] * 0.15f, roomCenter[2])
     }
-    val wallBleedRgb = normalizeChroma(wlR, wlG, wlB, floatArrayOf(0.98f, 0.95f, 0.91f))
-    val wallPower = (wlW / (footprint * 0.40f)).coerceIn(0f, 1.75f)
+    val wallBleedRgb = if (clayMode) {
+      floatArrayOf(0.98f, 0.97f, 0.96f)
+    } else {
+      normalizeChroma(wlR, wlG, wlB, floatArrayOf(0.98f, 0.95f, 0.91f))
+    }
+    val wallPower = ((wlW / (footprint * 0.40f)) * bounceGain).coerceIn(0f, 1.75f)
 
     val deepFillPos = if (dpW > 1e-4f) {
       floatArrayOf(
@@ -356,8 +403,12 @@ internal class InteriorGiSolver {
     } else {
       floatArrayOf(roomCenter[0], roomCenter[1] + roomHalf[1] * 0.25f, roomCenter[2])
     }
-    val deepFillRgb = normalizeChroma(dpR, dpG, dpB, floatArrayOf(0.96f, 0.94f, 0.92f))
-    val deepPower = (dpW / (footprint * 0.12f)).coerceIn(0f, 1.65f)
+    val deepFillRgb = if (clayMode) {
+      floatArrayOf(0.96f, 0.96f, 0.96f)
+    } else {
+      normalizeChroma(dpR, dpG, dpB, floatArrayOf(0.96f, 0.94f, 0.92f))
+    }
+    val deepPower = ((dpW / (footprint * 0.12f)) * (if (clayMode) 0.38f else 1.0f)).coerceIn(0f, 1.65f)
 
     val solution = GiSolution(
       floorBleedPos = floorBleedPos,
@@ -375,6 +426,7 @@ internal class InteriorGiSolver {
     )
     lastKey = lightKey
     cachedSolution = solution
+    solutionCache[lightKey] = solution
     val elapsedMs = (System.nanoTime() - t0) / 1_000_000L
     Log.i(
       "LumenSample",
@@ -386,7 +438,12 @@ internal class InteriorGiSolver {
     return solution
   }
 
-  private fun measureSunlitSurfels(sunDirection: FloatArray, portals: List<WindowPortal>): Pair<Int, Float> {
+  private fun measureSunlitSurfels(
+    sunDirection: FloatArray,
+    portals: List<WindowPortal>,
+    focusCenter: FloatArray? = null,
+    zoneRadius: Float = Float.POSITIVE_INFINITY,
+  ): Pair<Int, Float> {
     if (surfelCount == 0 || portals.isEmpty()) return 0 to 0f
     val sx = -sunDirection[0]
     val sy = -sunDirection[1]
@@ -399,7 +456,15 @@ internal class InteriorGiSolver {
     var failPortal = 0
     var failInner = 0
     var failOuter = 0
+    val rSq = if (zoneRadius.isFinite()) zoneRadius * zoneRadius else Float.POSITIVE_INFINITY
+    var checked = 0
     for (p in transport.patches) {
+      if (focusCenter != null && rSq.isFinite()) {
+        val dx = p.x - focusCenter[0]
+        val dz = p.z - focusCenter[2]
+        if (dx * dx + dz * dz > rSq) continue
+      }
+      checked++
       val cosine = p.nx * sx + p.ny * sy + p.nz * sz
       if (cosine <= 0.08f) {
         failCos++
@@ -429,15 +494,19 @@ internal class InteriorGiSolver {
         else -> failSkyVis++
       }
     }
-    val threshold = max(6, surfelCount / 16)
-    val diagKey = "${(sx * 20).toInt()}_${(sy * 20).toInt()}_${(sz * 20).toInt()}|${portals.size}|$surfelCount"
-    if (diagKey != lastSunDiagKey) {
-      lastSunDiagKey = diagKey
-      Log.i(
-        "LumenSample",
-        "GI SunCheck: lit=$lit/$surfelCount area=${"%.2f".format(Locale.US, litArea)}m2 (need>=$threshold or >=3 & 0.50m2) " +
-          "failCos=$failCos failSkyVis=$failSkyVis failPortal=$failPortal failInner=$failInner failOuter=$failOuter",
-      )
+    if (focusCenter == null || !zoneRadius.isFinite()) {
+      val threshold = max(6, surfelCount / 16)
+      val diagKey = "${(sx * 20).toInt()}_${(sy * 20).toInt()}_${(sz * 20).toInt()}|${portals.size}|$surfelCount"
+      if (diagKey != lastSunDiagKey) {
+        lastSunDiagKey = diagKey
+        Log.i(
+          "LumenSample",
+          "GI SunCheck: lit=$lit/$surfelCount area=${"%.2f".format(Locale.US, litArea)}m2 (need>=$threshold or >=3 & 0.50m2) " +
+            "failCos=$failCos failSkyVis=$failSkyVis failPortal=$failPortal failInner=$failInner failOuter=$failOuter",
+        )
+      }
+    } else if (checked < 8) {
+      return measureSunlitSurfels(sunDirection, portals)
     }
     return lit to litArea
   }
@@ -457,7 +526,28 @@ internal class InteriorGiSolver {
     if (portals.isEmpty()) return false
     val (lit, litArea) = measureSunlitSurfels(sunDirection, portals)
     val threshold = max(6, surfelCount / 16)
-    return lit >= threshold || (lit >= 3 && litArea >= 0.50f)
+    return lit >= threshold || (lit >= 3 && litArea >= 0.50f) || (lit >= 2 && litArea >= 4.0f)
+  }
+
+  /**
+   * Evaluates direct sunlight reach specifically within the camera's active zone/room
+   * so moving into a windowless or shaded wing switches to window-portal shadows even
+   * when another wing of the building receives sunlight.
+   */
+  fun sunReachesCameraZone(
+    sunDirection: FloatArray,
+    portals: List<WindowPortal>,
+    focusCenter: FloatArray?,
+    zoneRadius: Float,
+  ): Boolean {
+    if (surfelCount == 0) return true
+    if (portals.isEmpty()) return false
+    if (focusCenter == null || !zoneRadius.isFinite()) {
+      return sunReachesInterior(sunDirection, portals)
+    }
+    val (lit, litArea) = measureSunlitSurfels(sunDirection, portals, focusCenter, zoneRadius)
+    val scale = (zoneRadius / 7.0f).coerceAtLeast(1.0f)
+    return lit >= 3 || (lit >= 2 && litArea >= 0.30f * scale * scale) || (zoneRadius >= 16f && lit >= 1 && litArea >= 2.5f)
   }
 
   fun destroy() {
@@ -465,5 +555,6 @@ internal class InteriorGiSolver {
     lastKey = ""
     lastSunDiagKey = ""
     cachedSolution = null
+    solutionCache.clear()
   }
 }

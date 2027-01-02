@@ -4,6 +4,7 @@ import android.os.Handler
 import android.os.Looper
 import android.os.Process
 import android.util.Log
+import android.view.Choreographer
 import com.example.viewer_flutter.renderer.contracts.ShadowContracts
 import com.example.viewer_flutter.renderer.materials.LumenMaterialCache
 import com.example.viewer_flutter.renderer.materials.VisualizationGlbMaterials
@@ -75,6 +76,13 @@ internal class ShadowProxyController(private val engine: Engine, private val sce
       val node = nameOf(entity)
       if (node.startsWith("HLOD_Proxy_")) return@mapNotNull null
       val names = importedNames[entity] ?: return@mapNotNull null
+      if (com.example.viewer_flutter.renderer.geometry.TexturedGltfAsset.isBooleanCutterName(
+          node.lowercase(java.util.Locale.ROOT),
+          names.map { it.lowercase(java.util.Locale.ROOT) },
+        )
+      ) {
+        return@mapNotNull null
+      }
       val slots = layout.shadowProxyPrimitives(node, names) ?: return@mapNotNull null
       if (slots.any { layout.description(it.material)?.let { mat ->
           mat.transparent || mat.masked || mat.transmission || mat.unlit
@@ -102,10 +110,12 @@ internal class ShadowProxyController(private val engine: Engine, private val sce
       // sqrt(||M||1 * ||M||inf) bounds local-to-world distance even under shear.
       val row = (0..2).maxOf { i -> abs(world[i]) + abs(world[i + 4]) + abs(world[i + 8]) }
       val col = (0..2).maxOf { i -> abs(world[4*i]) + abs(world[4*i + 1]) + abs(world[4*i + 2]) }
-      val errorBudget = if (structural || isExterior) {
-        0.06f
+      val errorBudget = if (isExterior) {
+        0.045f
+      } else if (structural) {
+        0.018f
       } else {
-        (width[2] * 0.015f).coerceIn(0.008f, 0.026f)
+        (width[2] * 0.009f).coerceIn(0.005f, 0.016f)
       }
       Candidate(entity, slots, sqrt(row * col), triangles.toInt(), errorBudget)
     }.sortedByDescending { it.triangles }.toList()
@@ -172,7 +182,13 @@ internal class ShadowProxyController(private val engine: Engine, private val sce
         }
       }
       if (end < results.size) {
-        installBatch(results, end, before, after, candidatesCount, elapsedMs, isVisible, onReady)
+        // Handler.post() can drain the next batch immediately in the same main-loop turn.
+        // That made the nominal per-frame limit ineffective: a large scene could install
+        // every shadow proxy back-to-back and block the viewport for hundreds of ms. Wait
+        // for the next real VSync before installing the next small batch instead.
+        Choreographer.getInstance().postFrameCallback {
+          installBatch(results, end, before, after, candidatesCount, elapsedMs, isVisible, onReady)
+        }
       } else {
         Log.i(TAG, "Shadow proxy meshes=${proxies.size}/$candidatesCount, replaced triangles=$before -> $after, CPU=${elapsedMs}ms")
         if (proxies.isNotEmpty()) onReady()
@@ -322,7 +338,10 @@ internal class ShadowProxyController(private val engine: Engine, private val sce
     const val TAG = "LumenSample"
     const val MAX_ENTITY_TRIANGLES = 600_000
     const val MAX_SCENE_TRIANGLES = 1_600_000
-    const val MAX_INSTALLS_PER_FRAME = 6
+    // One GPU resource batch per VSync keeps scene loading responsive. The original
+    // renderables keep their shadows until each proxy is ready, so final image quality
+    // and shadow coverage are unchanged; only the transition is spread over frames.
+    const val MAX_INSTALLS_PER_FRAME = 1
     val STRUCTURE = Regex("wall|slab|roof|floor|ceiling|facade|devor|qavat|beton|стен|кровл|перекрыт", RegexOption.IGNORE_CASE)
     val IDENTITY = floatArrayOf(1f, 0f, 0f, 0f, 0f, 1f, 0f, 0f, 0f, 0f, 1f, 0f, 0f, 0f, 0f, 1f)
     val executor = Executors.newSingleThreadExecutor { runnable ->

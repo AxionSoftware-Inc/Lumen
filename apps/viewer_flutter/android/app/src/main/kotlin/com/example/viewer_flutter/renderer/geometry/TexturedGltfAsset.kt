@@ -87,7 +87,7 @@ internal class TexturedGltfAsset private constructor(
   private val materialLibrary = VisualizationMaterialLibrary(engine, optics, openMaterialAsset, materialPreferences)
   private val autoFacade = VisualizationAutoFacade(engine)
   private val autoInterior = VisualizationAutoInterior(engine)
-  private val materialEnhancement = VisualizationMaterialEnhancementLibrary(engine)
+  private val materialEnhancement = VisualizationMaterialEnhancementLibrary(engine, scene)
   private val clayOverride = ClayMaterialOverride(engine)
   val interiorFixturePositions: List<FloatArray>
     get() = autoInterior.fixturePositions
@@ -175,6 +175,32 @@ internal class TexturedGltfAsset private constructor(
           var hasAnyGlazing = false
           var glazingPrimCount = 0
           val entityLower = asset.getName(entity).orEmpty().lowercase(Locale.ROOT)
+          val entityTriCount = sourceSlots?.sumOf {
+            (it.indices?.count ?: it.positions?.count ?: 0) / if (it.mode == 4) 3 else 1
+          } ?: Int.MAX_VALUE
+          val lowerMatNames = names.map { it.lowercase(Locale.ROOT) }
+          val isHelperVolume = isHelperVolumeCube(
+            engine = engine,
+            entity = entity,
+            instance = instance,
+            entityLower = entityLower,
+            triCount = entityTriCount,
+            primCount = manager.getPrimitiveCount(instance),
+            layout = layout,
+            matNames = names,
+            sourceSlots = sourceSlots,
+            isExterior = isExterior,
+            interiorEnvelope = interiorEnvelope,
+            scratchBox = casterBox,
+            scratchWorld = casterWorld,
+          )
+          if ((isBooleanCutterName(entityLower, lowerMatNames) && entityTriCount <= 256) || isHelperVolume) {
+            manager.setLayerMask(instance, 0xFF, 0x00)
+            manager.setCastShadows(instance, false)
+            manager.setReceiveShadows(instance, false)
+            lightPassthroughEntities.add(entity)
+            return@forEach
+          }
           val primCount = manager.getPrimitiveCount(instance)
           for (index in 0 until primCount) {
             val imported = manager.getMaterialInstanceAt(instance, index)
@@ -224,9 +250,8 @@ internal class TexturedGltfAsset private constructor(
           val mostlyGlazing = primCount > 0 && glazingPrimCount * 2 >= primCount
           val passWindowLight = !isExterior && hasAnyGlazing && !nonOpeningFurniture &&
             (openingName || mostlyGlazing)
-          val entityTriCount = sourceSlots?.sumOf {
-            (it.indices?.count ?: it.positions?.count ?: 0) / if (it.mode == 4) 3 else 1
-          } ?: Int.MAX_VALUE
+          val envSpan = interiorEnvelope?.let { maxOf(it.halfExtent[0], it.halfExtent[2]) } ?: 0f
+          val dynamicMargin = maxOf(28.0f, envSpan * 1.4f)
           val shadowDecision = ShadowCasterLodPolicy.applyToRenderable(
             engine = engine,
             entity = entity,
@@ -234,12 +259,12 @@ internal class TexturedGltfAsset private constructor(
             isExterior = isExterior,
             glazingOnly = glazingOnly,
             passWindowLight = passWindowLight,
-            minorCutoff = if (isExterior) 0.22f else 0.05f,
+            minorCutoff = if (isExterior) 0.22f else 0.03f,
             exteriorMinorCutoff = 0.22f,
             scratchBox = casterBox,
             scratchWorld = casterWorld,
             interiorEnvelope = interiorEnvelope,
-            backdropMargin = 28.0f,
+            backdropMargin = dynamicMargin,
             triCount = entityTriCount,
           )
           // Record shadowCasters and lightPassthroughEntities AFTER LOD/window-glazing/shell policy
@@ -259,7 +284,7 @@ internal class TexturedGltfAsset private constructor(
         asset.renderableEntities.any { nameOf(it).startsWith("Floor_", ignoreCase = true) }
       autoFacade.applyIfExterior(asset, layout, isExterior, skipForAuthoredArchitecture = hasAuthoredArchitecture)
       enhanced += autoInterior.applyIfInterior(asset, layout, isExterior)
-      enhanced += materialEnhancement.enhance(asset, layout, isExterior)
+      enhanced += materialEnhancement.enhance(asset, layout, isExterior, interiorEnvelope)
       if (layout != null) {
         materialEditor = VisualizationMaterialEditor(
           engine = engine,
@@ -440,6 +465,7 @@ internal class TexturedGltfAsset private constructor(
       anchorZ = anchorZ,
       isExterior = isExterior,
       sceneFloorY = explicitFloorY ?: (b.center[1] - b.halfExtent[1]).toDouble(),
+      gltfAsset = this,
     )
   }
 
@@ -691,6 +717,103 @@ internal class TexturedGltfAsset private constructor(
 
     fun isNonOpeningFurnitureEntity(entityLower: String): Boolean =
       nonOpeningEntityKeywords.any { entityLower.contains(it) }
+
+    /**
+     * Detects Blender/CAD boolean subtraction cutters (`CTRL_Hole`, `hidden_material`,
+     * `bool_cutter`) accidentally exported as opaque meshes blocking window apertures.
+     */
+    /**
+     * Detects untextured Cycles/render-engine helper volume boxes (`Cube.xxx` without PBR surface
+     * shaders, or single untextured 12-tri bounding cubes enclosing an entire room shell) exported
+     * accidentally as solid meshes intersecting or sealing the room.
+     */
+    private fun isHelperVolumeCube(
+      engine: Engine,
+      entity: Int,
+      instance: Int,
+      entityLower: String,
+      triCount: Int,
+      primCount: Int,
+      layout: VisualizationGlbMaterials?,
+      matNames: List<String>,
+      sourceSlots: List<VisualizationGlbMaterials.Primitive>?,
+      isExterior: Boolean,
+      interiorEnvelope: Box?,
+      scratchBox: Box,
+      scratchWorld: FloatArray,
+    ): Boolean {
+      if (isExterior || triCount > 36 || primCount != 1) return false
+      val isGenericBox = entityLower.startsWith("cube") || entityLower.startsWith("box") ||
+        entityLower.contains("volume") || entityLower.contains("domain") || entityLower.contains("bound")
+      if (!isGenericBox) return false
+      val desc = sourceSlots?.firstOrNull()?.let { layout?.description(it.material) }
+        ?: matNames.firstOrNull()?.let { layout?.description(it) }
+        ?: return false
+      if (desc.transparent || desc.transmission || desc.masked || desc.unlit ||
+        desc.emissiveR > 0f || desc.emissiveG > 0f || desc.emissiveB > 0f ||
+        desc.hasColorMap || desc.hasSurfaceMaps || desc.authoredFinish
+      ) return false
+
+      engine.renderableManager.getAxisAlignedBoundingBox(instance, scratchBox)
+      val tm = engine.transformManager
+      val ti = tm.getInstance(entity)
+      val lc = scratchBox.center
+      val lh = scratchBox.halfExtent
+      val wx: Float; val wy: Float; val wz: Float
+      val hx: Float; val hy: Float; val hz: Float
+      if (ti != 0) {
+        tm.getWorldTransform(ti, scratchWorld)
+        wx = scratchWorld[0] * lc[0] + scratchWorld[4] * lc[1] + scratchWorld[8] * lc[2] + scratchWorld[12]
+        wy = scratchWorld[1] * lc[0] + scratchWorld[5] * lc[1] + scratchWorld[9] * lc[2] + scratchWorld[13]
+        wz = scratchWorld[2] * lc[0] + scratchWorld[6] * lc[1] + scratchWorld[10] * lc[2] + scratchWorld[14]
+        hx = kotlin.math.abs(scratchWorld[0]) * lh[0] + kotlin.math.abs(scratchWorld[4]) * lh[1] + kotlin.math.abs(scratchWorld[8]) * lh[2]
+        hy = kotlin.math.abs(scratchWorld[1]) * lh[0] + kotlin.math.abs(scratchWorld[5]) * lh[1] + kotlin.math.abs(scratchWorld[9]) * lh[2]
+        hz = kotlin.math.abs(scratchWorld[2]) * lh[0] + kotlin.math.abs(scratchWorld[6]) * lh[1] + kotlin.math.abs(scratchWorld[10]) * lh[2]
+      } else {
+        wx = lc[0]; wy = lc[1]; wz = lc[2]; hx = lh[0]; hy = lh[1]; hz = lh[2]
+      }
+      val minSpan = minOf(hx, hy, hz) * 2f
+      val maxSpan = maxOf(hx, hy, hz) * 2f
+      if (minSpan < 0.45f || maxSpan < 1.5f) return false
+
+      // 1. Volume/holdout box missing any surface BSDF (`pbrMetallicRoughness` absent in glTF).
+      if (desc.missingPbrBlock) return true
+
+      // 2. Closed 12-triangle default grey domain cube strictly enclosing the interior room envelope.
+      val env = interiorEnvelope ?: return false
+      return triCount <= 24 &&
+        (wx - hx) <= (env.center[0] - env.halfExtent[0]) - 0.5f &&
+        (wx + hx) >= (env.center[0] + env.halfExtent[0]) + 0.5f &&
+        (wz - hz) <= (env.center[2] - env.halfExtent[2]) - 0.5f &&
+        (wz + hz) >= (env.center[2] + env.halfExtent[2]) + 0.5f
+    }
+
+    internal fun isBooleanCutterName(
+      entityLower: String,
+      matNamesLower: List<String> = emptyList(),
+    ): Boolean {
+      if (entityLower.contains("ctrl_hole") ||
+        entityLower.contains("ctrl_bool") ||
+        entityLower.contains("bool_cutter") ||
+        entityLower.contains("boolean_cutter") ||
+        entityLower.contains("hollow_ctrl")
+      ) {
+        return true
+      }
+      if (entityLower.startsWith("ctrl_") &&
+        (entityLower.contains("hole") || entityLower.contains("cut") ||
+          entityLower.contains("bool") || entityLower.contains("void"))
+      ) {
+        return true
+      }
+      return matNamesLower.any { m ->
+        m.contains("hidden_material") ||
+          m.contains("bool_cutter") ||
+          m.contains("boolean_cutter") ||
+          m == "hidden" ||
+          m == "cutter"
+      }
+    }
 
     private val finishRoughness = mapOf(
       "concrete" to .77f, "paving" to .70f, "black pave" to .76f, "street" to .84f,
